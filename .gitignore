@@ -1,0 +1,8 @@
+# 依赖与构建产物
+server/target/
+**/target/
+.env
+*.log
+.DS_Store
+.idea/
+*.iml

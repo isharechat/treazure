@@ -1,0 +1,76 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: treazure-server
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/treazure}
+    username: ${DB_USER:treazure}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    serialization:
+      write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+treazure:
+  jwt:
+    # 必填：至少 32 字节的随机串；未配置时服务端拒绝启动
+    secret: ${JWT_SECRET}
+    issuer: treazure
+    access-ttl: 15m
+    refresh-ttl: 30d
+  sync:
+    min-protocol-version: 1
+  snapshot:
+    dir: ${SNAPSHOT_DIR:/var/lib/treazure/snapshots}
+    # Base64 编码的 32 字节 AES 密钥；仅在执行快照任务时必需
+    encryption-key: ${SNAPSHOT_ENCRYPTION_KEY:}
+    format-version: 1
+  ops:
+    enabled: ${TREAZURE_OPS_ENABLED:false}
+    batch-retention: 7d
+    tombstone-retention: 90d
+    metadata-retention: 90d
+    auto-daily-retention: 30d
+    guard-retention: 90d
+    client-upload-retention: 30d
+    manual-keep: 20
+    cron:
+      batches: "0 10 3 * * *"
+      tombstones: "0 20 3 * * *"
+      snapshots: "0 30 3 * * *"
+      retention: "0 40 3 * * *"
+      metadata: "0 50 3 * * *"
+      monitor: "0 */15 * * * *"
+  limits:
+    max-books-per-user: 50
+    max-members-per-book: 10
+  invite:
+    code-length: 8
+    ttl: 7d
+    max-uses: 1
+    pepper: ${INVITE_CODE_PEPPER:${JWT_SECRET}}
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{36} - %msg%n"
