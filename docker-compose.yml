@@ -1,0 +1,49 @@
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-treazure}
+      POSTGRES_USER: ${POSTGRES_USER:-treazure}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?必须在 .env 里设置 POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-treazure} -d $${POSTGRES_DB:-treazure}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  server:
+    build:
+      context: ./server
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-treazure}
+      DB_USER: ${POSTGRES_USER:-treazure}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?必须在 .env 里设置 POSTGRES_PASSWORD}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      JWT_SECRET: ${JWT_SECRET:?必须在 .env 里设置 JWT_SECRET}
+      INVITE_CODE_PEPPER: ${INVITE_CODE_PEPPER:-}
+      SNAPSHOT_DIR: /var/lib/treazure/snapshots
+      SNAPSHOT_ENCRYPTION_KEY: ${SNAPSHOT_ENCRYPTION_KEY:?必须在 .env 里设置 SNAPSHOT_ENCRYPTION_KEY}
+      TREAZURE_OPS_ENABLED: ${TREAZURE_OPS_ENABLED:-true}
+    volumes:
+      # 快照目录必须是 volume：容器重建不能丢备份
+      - snapshots:/var/lib/treazure/snapshots
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+volumes:
+  pgdata:
+  snapshots:
