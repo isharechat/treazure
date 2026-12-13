@@ -177,6 +177,17 @@ class $SyncStatesTable extends SyncStates
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _registeredAtMsMeta = const VerificationMeta(
+    'registeredAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> registeredAtMs = GeneratedColumn<int>(
+    'registered_at_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     bookId,
@@ -194,6 +205,7 @@ class $SyncStatesTable extends SyncStates
     membershipStatus,
     lastEventId,
     conflictsSyncedAtMs,
+    registeredAtMs,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -327,6 +339,15 @@ class $SyncStatesTable extends SyncStates
         ),
       );
     }
+    if (data.containsKey('registered_at_ms')) {
+      context.handle(
+        _registeredAtMsMeta,
+        registeredAtMs.isAcceptableOrUnknown(
+          data['registered_at_ms']!,
+          _registeredAtMsMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -396,6 +417,10 @@ class $SyncStatesTable extends SyncStates
         DriftSqlType.int,
         data['${effectivePrefix}conflicts_synced_at_ms'],
       ),
+      registeredAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}registered_at_ms'],
+      ),
     );
   }
 
@@ -448,6 +473,13 @@ class SyncState extends DataClass implements Insertable<SyncState> {
 
   /// `changed_since` 锚点。
   final int? conflictsSyncedAtMs;
+
+  /// 账本已在服务端注册（`POST /api/v1/books` 成功）的时刻。
+  ///
+  /// **不允许 Push 隐式建账**：首次 Push 之前必须先注册。`null` 表示尚未注册，
+  /// SyncEngine 会在冻结批次之前先走注册接口。加入已有账本的成员在建立本地文件时
+  /// 直接写入该值（服务端已存在这本账）。
+  final int? registeredAtMs;
   const SyncState({
     required this.bookId,
     required this.userId,
@@ -464,6 +496,7 @@ class SyncState extends DataClass implements Insertable<SyncState> {
     required this.membershipStatus,
     required this.lastEventId,
     this.conflictsSyncedAtMs,
+    this.registeredAtMs,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -492,6 +525,9 @@ class SyncState extends DataClass implements Insertable<SyncState> {
     map['last_event_id'] = Variable<int>(lastEventId);
     if (!nullToAbsent || conflictsSyncedAtMs != null) {
       map['conflicts_synced_at_ms'] = Variable<int>(conflictsSyncedAtMs);
+    }
+    if (!nullToAbsent || registeredAtMs != null) {
+      map['registered_at_ms'] = Variable<int>(registeredAtMs);
     }
     return map;
   }
@@ -523,6 +559,9 @@ class SyncState extends DataClass implements Insertable<SyncState> {
       conflictsSyncedAtMs: conflictsSyncedAtMs == null && nullToAbsent
           ? const Value.absent()
           : Value(conflictsSyncedAtMs),
+      registeredAtMs: registeredAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(registeredAtMs),
     );
   }
 
@@ -549,6 +588,7 @@ class SyncState extends DataClass implements Insertable<SyncState> {
       conflictsSyncedAtMs: serializer.fromJson<int?>(
         json['conflictsSyncedAtMs'],
       ),
+      registeredAtMs: serializer.fromJson<int?>(json['registeredAtMs']),
     );
   }
   @override
@@ -570,6 +610,7 @@ class SyncState extends DataClass implements Insertable<SyncState> {
       'membershipStatus': serializer.toJson<String>(membershipStatus),
       'lastEventId': serializer.toJson<int>(lastEventId),
       'conflictsSyncedAtMs': serializer.toJson<int?>(conflictsSyncedAtMs),
+      'registeredAtMs': serializer.toJson<int?>(registeredAtMs),
     };
   }
 
@@ -589,6 +630,7 @@ class SyncState extends DataClass implements Insertable<SyncState> {
     String? membershipStatus,
     int? lastEventId,
     Value<int?> conflictsSyncedAtMs = const Value.absent(),
+    Value<int?> registeredAtMs = const Value.absent(),
   }) => SyncState(
     bookId: bookId ?? this.bookId,
     userId: userId ?? this.userId,
@@ -609,6 +651,9 @@ class SyncState extends DataClass implements Insertable<SyncState> {
     conflictsSyncedAtMs: conflictsSyncedAtMs.present
         ? conflictsSyncedAtMs.value
         : this.conflictsSyncedAtMs,
+    registeredAtMs: registeredAtMs.present
+        ? registeredAtMs.value
+        : this.registeredAtMs,
   );
   SyncState copyWithCompanion(SyncStatesCompanion data) {
     return SyncState(
@@ -647,6 +692,9 @@ class SyncState extends DataClass implements Insertable<SyncState> {
       conflictsSyncedAtMs: data.conflictsSyncedAtMs.present
           ? data.conflictsSyncedAtMs.value
           : this.conflictsSyncedAtMs,
+      registeredAtMs: data.registeredAtMs.present
+          ? data.registeredAtMs.value
+          : this.registeredAtMs,
     );
   }
 
@@ -667,7 +715,8 @@ class SyncState extends DataClass implements Insertable<SyncState> {
           ..write('role: $role, ')
           ..write('membershipStatus: $membershipStatus, ')
           ..write('lastEventId: $lastEventId, ')
-          ..write('conflictsSyncedAtMs: $conflictsSyncedAtMs')
+          ..write('conflictsSyncedAtMs: $conflictsSyncedAtMs, ')
+          ..write('registeredAtMs: $registeredAtMs')
           ..write(')'))
         .toString();
   }
@@ -689,6 +738,7 @@ class SyncState extends DataClass implements Insertable<SyncState> {
     membershipStatus,
     lastEventId,
     conflictsSyncedAtMs,
+    registeredAtMs,
   );
   @override
   bool operator ==(Object other) =>
@@ -708,7 +758,8 @@ class SyncState extends DataClass implements Insertable<SyncState> {
           other.role == this.role &&
           other.membershipStatus == this.membershipStatus &&
           other.lastEventId == this.lastEventId &&
-          other.conflictsSyncedAtMs == this.conflictsSyncedAtMs);
+          other.conflictsSyncedAtMs == this.conflictsSyncedAtMs &&
+          other.registeredAtMs == this.registeredAtMs);
 }
 
 class SyncStatesCompanion extends UpdateCompanion<SyncState> {
@@ -727,6 +778,7 @@ class SyncStatesCompanion extends UpdateCompanion<SyncState> {
   final Value<String> membershipStatus;
   final Value<int> lastEventId;
   final Value<int?> conflictsSyncedAtMs;
+  final Value<int?> registeredAtMs;
   final Value<int> rowid;
   const SyncStatesCompanion({
     this.bookId = const Value.absent(),
@@ -744,6 +796,7 @@ class SyncStatesCompanion extends UpdateCompanion<SyncState> {
     this.membershipStatus = const Value.absent(),
     this.lastEventId = const Value.absent(),
     this.conflictsSyncedAtMs = const Value.absent(),
+    this.registeredAtMs = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SyncStatesCompanion.insert({
@@ -762,6 +815,7 @@ class SyncStatesCompanion extends UpdateCompanion<SyncState> {
     this.membershipStatus = const Value.absent(),
     this.lastEventId = const Value.absent(),
     this.conflictsSyncedAtMs = const Value.absent(),
+    this.registeredAtMs = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : bookId = Value(bookId),
        userId = Value(userId),
@@ -782,6 +836,7 @@ class SyncStatesCompanion extends UpdateCompanion<SyncState> {
     Expression<String>? membershipStatus,
     Expression<int>? lastEventId,
     Expression<int>? conflictsSyncedAtMs,
+    Expression<int>? registeredAtMs,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -801,6 +856,7 @@ class SyncStatesCompanion extends UpdateCompanion<SyncState> {
       if (lastEventId != null) 'last_event_id': lastEventId,
       if (conflictsSyncedAtMs != null)
         'conflicts_synced_at_ms': conflictsSyncedAtMs,
+      if (registeredAtMs != null) 'registered_at_ms': registeredAtMs,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -821,6 +877,7 @@ class SyncStatesCompanion extends UpdateCompanion<SyncState> {
     Value<String>? membershipStatus,
     Value<int>? lastEventId,
     Value<int?>? conflictsSyncedAtMs,
+    Value<int?>? registeredAtMs,
     Value<int>? rowid,
   }) {
     return SyncStatesCompanion(
@@ -839,6 +896,7 @@ class SyncStatesCompanion extends UpdateCompanion<SyncState> {
       membershipStatus: membershipStatus ?? this.membershipStatus,
       lastEventId: lastEventId ?? this.lastEventId,
       conflictsSyncedAtMs: conflictsSyncedAtMs ?? this.conflictsSyncedAtMs,
+      registeredAtMs: registeredAtMs ?? this.registeredAtMs,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -891,6 +949,9 @@ class SyncStatesCompanion extends UpdateCompanion<SyncState> {
     if (conflictsSyncedAtMs.present) {
       map['conflicts_synced_at_ms'] = Variable<int>(conflictsSyncedAtMs.value);
     }
+    if (registeredAtMs.present) {
+      map['registered_at_ms'] = Variable<int>(registeredAtMs.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -915,6 +976,7 @@ class SyncStatesCompanion extends UpdateCompanion<SyncState> {
           ..write('membershipStatus: $membershipStatus, ')
           ..write('lastEventId: $lastEventId, ')
           ..write('conflictsSyncedAtMs: $conflictsSyncedAtMs, ')
+          ..write('registeredAtMs: $registeredAtMs, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3285,6 +3347,17 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     requiredDuringInsert: false,
     defaultValue: const Constant(1),
   );
+  static const VerificationMeta _missingParentAttemptsMeta =
+      const VerificationMeta('missingParentAttempts');
+  @override
+  late final GeneratedColumn<int> missingParentAttempts = GeneratedColumn<int>(
+    'missing_parent_attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _createdByMeta = const VerificationMeta(
     'createdBy',
   );
@@ -3392,6 +3465,7 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     updatedAtMs,
     syncStatus,
     localRev,
+    missingParentAttempts,
     createdBy,
     createdByName,
     updatedBy,
@@ -3472,6 +3546,15 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
       context.handle(
         _localRevMeta,
         localRev.isAcceptableOrUnknown(data['local_rev']!, _localRevMeta),
+      );
+    }
+    if (data.containsKey('missing_parent_attempts')) {
+      context.handle(
+        _missingParentAttemptsMeta,
+        missingParentAttempts.isAcceptableOrUnknown(
+          data['missing_parent_attempts']!,
+          _missingParentAttemptsMeta,
+        ),
       );
     }
     if (data.containsKey('created_by')) {
@@ -3580,6 +3663,10 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.int,
         data['${effectivePrefix}local_rev'],
       )!,
+      missingParentAttempts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}missing_parent_attempts'],
+      )!,
       createdBy: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}created_by'],
@@ -3645,6 +3732,12 @@ class Book extends DataClass implements Insertable<Book> {
   /// 本地写入修订号：每次本地变更 +1，用于 Push 期间并发修改的条件回写。
   /// 仅客户端维护，不上传。
   final int localRev;
+
+  /// 连续收到 `REJECTED / MISSING_PARENT` 的轮数；达到 5 轮置 `sync_status = 3`。
+  ///
+  /// 必须**持久化**：只在内存里计数的话，App 重启会重置，父记录始终缺失的毒丸行
+  /// 会永远重试。仅客户端维护，不上传。
+  final int missingParentAttempts;
   final String? createdBy;
   final String? createdByName;
   final String? updatedBy;
@@ -3663,6 +3756,7 @@ class Book extends DataClass implements Insertable<Book> {
     required this.updatedAtMs,
     required this.syncStatus,
     required this.localRev,
+    required this.missingParentAttempts,
     this.createdBy,
     this.createdByName,
     this.updatedBy,
@@ -3686,6 +3780,7 @@ class Book extends DataClass implements Insertable<Book> {
     map['updated_at_ms'] = Variable<int>(updatedAtMs);
     map['sync_status'] = Variable<int>(syncStatus);
     map['local_rev'] = Variable<int>(localRev);
+    map['missing_parent_attempts'] = Variable<int>(missingParentAttempts);
     if (!nullToAbsent || createdBy != null) {
       map['created_by'] = Variable<String>(createdBy);
     }
@@ -3722,6 +3817,7 @@ class Book extends DataClass implements Insertable<Book> {
       updatedAtMs: Value(updatedAtMs),
       syncStatus: Value(syncStatus),
       localRev: Value(localRev),
+      missingParentAttempts: Value(missingParentAttempts),
       createdBy: createdBy == null && nullToAbsent
           ? const Value.absent()
           : Value(createdBy),
@@ -3758,6 +3854,9 @@ class Book extends DataClass implements Insertable<Book> {
       updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
       syncStatus: serializer.fromJson<int>(json['syncStatus']),
       localRev: serializer.fromJson<int>(json['localRev']),
+      missingParentAttempts: serializer.fromJson<int>(
+        json['missingParentAttempts'],
+      ),
       createdBy: serializer.fromJson<String?>(json['createdBy']),
       createdByName: serializer.fromJson<String?>(json['createdByName']),
       updatedBy: serializer.fromJson<String?>(json['updatedBy']),
@@ -3781,6 +3880,7 @@ class Book extends DataClass implements Insertable<Book> {
       'updatedAtMs': serializer.toJson<int>(updatedAtMs),
       'syncStatus': serializer.toJson<int>(syncStatus),
       'localRev': serializer.toJson<int>(localRev),
+      'missingParentAttempts': serializer.toJson<int>(missingParentAttempts),
       'createdBy': serializer.toJson<String?>(createdBy),
       'createdByName': serializer.toJson<String?>(createdByName),
       'updatedBy': serializer.toJson<String?>(updatedBy),
@@ -3802,6 +3902,7 @@ class Book extends DataClass implements Insertable<Book> {
     int? updatedAtMs,
     int? syncStatus,
     int? localRev,
+    int? missingParentAttempts,
     Value<String?> createdBy = const Value.absent(),
     Value<String?> createdByName = const Value.absent(),
     Value<String?> updatedBy = const Value.absent(),
@@ -3820,6 +3921,7 @@ class Book extends DataClass implements Insertable<Book> {
     updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     syncStatus: syncStatus ?? this.syncStatus,
     localRev: localRev ?? this.localRev,
+    missingParentAttempts: missingParentAttempts ?? this.missingParentAttempts,
     createdBy: createdBy.present ? createdBy.value : this.createdBy,
     createdByName: createdByName.present
         ? createdByName.value
@@ -3852,6 +3954,9 @@ class Book extends DataClass implements Insertable<Book> {
           ? data.syncStatus.value
           : this.syncStatus,
       localRev: data.localRev.present ? data.localRev.value : this.localRev,
+      missingParentAttempts: data.missingParentAttempts.present
+          ? data.missingParentAttempts.value
+          : this.missingParentAttempts,
       createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
       createdByName: data.createdByName.present
           ? data.createdByName.value
@@ -3881,6 +3986,7 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('localRev: $localRev, ')
+          ..write('missingParentAttempts: $missingParentAttempts, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdByName: $createdByName, ')
           ..write('updatedBy: $updatedBy, ')
@@ -3904,6 +4010,7 @@ class Book extends DataClass implements Insertable<Book> {
     updatedAtMs,
     syncStatus,
     localRev,
+    missingParentAttempts,
     createdBy,
     createdByName,
     updatedBy,
@@ -3926,6 +4033,7 @@ class Book extends DataClass implements Insertable<Book> {
           other.updatedAtMs == this.updatedAtMs &&
           other.syncStatus == this.syncStatus &&
           other.localRev == this.localRev &&
+          other.missingParentAttempts == this.missingParentAttempts &&
           other.createdBy == this.createdBy &&
           other.createdByName == this.createdByName &&
           other.updatedBy == this.updatedBy &&
@@ -3946,6 +4054,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<int> updatedAtMs;
   final Value<int> syncStatus;
   final Value<int> localRev;
+  final Value<int> missingParentAttempts;
   final Value<String?> createdBy;
   final Value<String?> createdByName;
   final Value<String?> updatedBy;
@@ -3965,6 +4074,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.updatedAtMs = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.localRev = const Value.absent(),
+    this.missingParentAttempts = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdByName = const Value.absent(),
     this.updatedBy = const Value.absent(),
@@ -3985,6 +4095,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     required int updatedAtMs,
     this.syncStatus = const Value.absent(),
     this.localRev = const Value.absent(),
+    this.missingParentAttempts = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdByName = const Value.absent(),
     this.updatedBy = const Value.absent(),
@@ -4008,6 +4119,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<int>? updatedAtMs,
     Expression<int>? syncStatus,
     Expression<int>? localRev,
+    Expression<int>? missingParentAttempts,
     Expression<String>? createdBy,
     Expression<String>? createdByName,
     Expression<String>? updatedBy,
@@ -4028,6 +4140,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
       if (syncStatus != null) 'sync_status': syncStatus,
       if (localRev != null) 'local_rev': localRev,
+      if (missingParentAttempts != null)
+        'missing_parent_attempts': missingParentAttempts,
       if (createdBy != null) 'created_by': createdBy,
       if (createdByName != null) 'created_by_name': createdByName,
       if (updatedBy != null) 'updated_by': updatedBy,
@@ -4050,6 +4164,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<int>? updatedAtMs,
     Value<int>? syncStatus,
     Value<int>? localRev,
+    Value<int>? missingParentAttempts,
     Value<String?>? createdBy,
     Value<String?>? createdByName,
     Value<String?>? updatedBy,
@@ -4070,6 +4185,8 @@ class BooksCompanion extends UpdateCompanion<Book> {
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       syncStatus: syncStatus ?? this.syncStatus,
       localRev: localRev ?? this.localRev,
+      missingParentAttempts:
+          missingParentAttempts ?? this.missingParentAttempts,
       createdBy: createdBy ?? this.createdBy,
       createdByName: createdByName ?? this.createdByName,
       updatedBy: updatedBy ?? this.updatedBy,
@@ -4109,6 +4226,11 @@ class BooksCompanion extends UpdateCompanion<Book> {
     }
     if (localRev.present) {
       map['local_rev'] = Variable<int>(localRev.value);
+    }
+    if (missingParentAttempts.present) {
+      map['missing_parent_attempts'] = Variable<int>(
+        missingParentAttempts.value,
+      );
     }
     if (createdBy.present) {
       map['created_by'] = Variable<String>(createdBy.value);
@@ -4154,6 +4276,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('localRev: $localRev, ')
+          ..write('missingParentAttempts: $missingParentAttempts, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdByName: $createdByName, ')
           ..write('updatedBy: $updatedBy, ')
@@ -4266,6 +4389,17 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
     defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _missingParentAttemptsMeta =
+      const VerificationMeta('missingParentAttempts');
+  @override
+  late final GeneratedColumn<int> missingParentAttempts = GeneratedColumn<int>(
+    'missing_parent_attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
   );
   static const VerificationMeta _createdByMeta = const VerificationMeta(
     'createdBy',
@@ -4415,6 +4549,7 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     updatedAtMs,
     syncStatus,
     localRev,
+    missingParentAttempts,
     createdBy,
     createdByName,
     updatedBy,
@@ -4498,6 +4633,15 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
       context.handle(
         _localRevMeta,
         localRev.isAcceptableOrUnknown(data['local_rev']!, _localRevMeta),
+      );
+    }
+    if (data.containsKey('missing_parent_attempts')) {
+      context.handle(
+        _missingParentAttemptsMeta,
+        missingParentAttempts.isAcceptableOrUnknown(
+          data['missing_parent_attempts']!,
+          _missingParentAttemptsMeta,
+        ),
       );
     }
     if (data.containsKey('created_by')) {
@@ -4637,6 +4781,10 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
         DriftSqlType.int,
         data['${effectivePrefix}local_rev'],
       )!,
+      missingParentAttempts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}missing_parent_attempts'],
+      )!,
       createdBy: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}created_by'],
@@ -4714,6 +4862,12 @@ class Account extends DataClass implements Insertable<Account> {
   /// 本地写入修订号：每次本地变更 +1，用于 Push 期间并发修改的条件回写。
   /// 仅客户端维护，不上传。
   final int localRev;
+
+  /// 连续收到 `REJECTED / MISSING_PARENT` 的轮数；达到 5 轮置 `sync_status = 3`。
+  ///
+  /// 必须**持久化**：只在内存里计数的话，App 重启会重置，父记录始终缺失的毒丸行
+  /// 会永远重试。仅客户端维护，不上传。
+  final int missingParentAttempts;
   final String? createdBy;
   final String? createdByName;
   final String? updatedBy;
@@ -4739,6 +4893,7 @@ class Account extends DataClass implements Insertable<Account> {
     required this.updatedAtMs,
     required this.syncStatus,
     required this.localRev,
+    required this.missingParentAttempts,
     this.createdBy,
     this.createdByName,
     this.updatedBy,
@@ -4765,6 +4920,7 @@ class Account extends DataClass implements Insertable<Account> {
     map['updated_at_ms'] = Variable<int>(updatedAtMs);
     map['sync_status'] = Variable<int>(syncStatus);
     map['local_rev'] = Variable<int>(localRev);
+    map['missing_parent_attempts'] = Variable<int>(missingParentAttempts);
     if (!nullToAbsent || createdBy != null) {
       map['created_by'] = Variable<String>(createdBy);
     }
@@ -4802,6 +4958,7 @@ class Account extends DataClass implements Insertable<Account> {
       updatedAtMs: Value(updatedAtMs),
       syncStatus: Value(syncStatus),
       localRev: Value(localRev),
+      missingParentAttempts: Value(missingParentAttempts),
       createdBy: createdBy == null && nullToAbsent
           ? const Value.absent()
           : Value(createdBy),
@@ -4841,6 +4998,9 @@ class Account extends DataClass implements Insertable<Account> {
       updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
       syncStatus: serializer.fromJson<int>(json['syncStatus']),
       localRev: serializer.fromJson<int>(json['localRev']),
+      missingParentAttempts: serializer.fromJson<int>(
+        json['missingParentAttempts'],
+      ),
       createdBy: serializer.fromJson<String?>(json['createdBy']),
       createdByName: serializer.fromJson<String?>(json['createdByName']),
       updatedBy: serializer.fromJson<String?>(json['updatedBy']),
@@ -4867,6 +5027,7 @@ class Account extends DataClass implements Insertable<Account> {
       'updatedAtMs': serializer.toJson<int>(updatedAtMs),
       'syncStatus': serializer.toJson<int>(syncStatus),
       'localRev': serializer.toJson<int>(localRev),
+      'missingParentAttempts': serializer.toJson<int>(missingParentAttempts),
       'createdBy': serializer.toJson<String?>(createdBy),
       'createdByName': serializer.toJson<String?>(createdByName),
       'updatedBy': serializer.toJson<String?>(updatedBy),
@@ -4891,6 +5052,7 @@ class Account extends DataClass implements Insertable<Account> {
     int? updatedAtMs,
     int? syncStatus,
     int? localRev,
+    int? missingParentAttempts,
     Value<String?> createdBy = const Value.absent(),
     Value<String?> createdByName = const Value.absent(),
     Value<String?> updatedBy = const Value.absent(),
@@ -4912,6 +5074,7 @@ class Account extends DataClass implements Insertable<Account> {
     updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     syncStatus: syncStatus ?? this.syncStatus,
     localRev: localRev ?? this.localRev,
+    missingParentAttempts: missingParentAttempts ?? this.missingParentAttempts,
     createdBy: createdBy.present ? createdBy.value : this.createdBy,
     createdByName: createdByName.present
         ? createdByName.value
@@ -4947,6 +5110,9 @@ class Account extends DataClass implements Insertable<Account> {
           ? data.syncStatus.value
           : this.syncStatus,
       localRev: data.localRev.present ? data.localRev.value : this.localRev,
+      missingParentAttempts: data.missingParentAttempts.present
+          ? data.missingParentAttempts.value
+          : this.missingParentAttempts,
       createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
       createdByName: data.createdByName.present
           ? data.createdByName.value
@@ -4985,6 +5151,7 @@ class Account extends DataClass implements Insertable<Account> {
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('localRev: $localRev, ')
+          ..write('missingParentAttempts: $missingParentAttempts, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdByName: $createdByName, ')
           ..write('updatedBy: $updatedBy, ')
@@ -5002,7 +5169,7 @@ class Account extends DataClass implements Insertable<Account> {
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     version,
     isDeleted,
@@ -5011,6 +5178,7 @@ class Account extends DataClass implements Insertable<Account> {
     updatedAtMs,
     syncStatus,
     localRev,
+    missingParentAttempts,
     createdBy,
     createdByName,
     updatedBy,
@@ -5023,7 +5191,7 @@ class Account extends DataClass implements Insertable<Account> {
     initialBalance,
     includeInNet,
     sortOrder,
-  );
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -5036,6 +5204,7 @@ class Account extends DataClass implements Insertable<Account> {
           other.updatedAtMs == this.updatedAtMs &&
           other.syncStatus == this.syncStatus &&
           other.localRev == this.localRev &&
+          other.missingParentAttempts == this.missingParentAttempts &&
           other.createdBy == this.createdBy &&
           other.createdByName == this.createdByName &&
           other.updatedBy == this.updatedBy &&
@@ -5059,6 +5228,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
   final Value<int> updatedAtMs;
   final Value<int> syncStatus;
   final Value<int> localRev;
+  final Value<int> missingParentAttempts;
   final Value<String?> createdBy;
   final Value<String?> createdByName;
   final Value<String?> updatedBy;
@@ -5081,6 +5251,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     this.updatedAtMs = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.localRev = const Value.absent(),
+    this.missingParentAttempts = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdByName = const Value.absent(),
     this.updatedBy = const Value.absent(),
@@ -5104,6 +5275,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     required int updatedAtMs,
     this.syncStatus = const Value.absent(),
     this.localRev = const Value.absent(),
+    this.missingParentAttempts = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdByName = const Value.absent(),
     this.updatedBy = const Value.absent(),
@@ -5132,6 +5304,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     Expression<int>? updatedAtMs,
     Expression<int>? syncStatus,
     Expression<int>? localRev,
+    Expression<int>? missingParentAttempts,
     Expression<String>? createdBy,
     Expression<String>? createdByName,
     Expression<String>? updatedBy,
@@ -5155,6 +5328,8 @@ class AccountsCompanion extends UpdateCompanion<Account> {
       if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
       if (syncStatus != null) 'sync_status': syncStatus,
       if (localRev != null) 'local_rev': localRev,
+      if (missingParentAttempts != null)
+        'missing_parent_attempts': missingParentAttempts,
       if (createdBy != null) 'created_by': createdBy,
       if (createdByName != null) 'created_by_name': createdByName,
       if (updatedBy != null) 'updated_by': updatedBy,
@@ -5180,6 +5355,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     Value<int>? updatedAtMs,
     Value<int>? syncStatus,
     Value<int>? localRev,
+    Value<int>? missingParentAttempts,
     Value<String?>? createdBy,
     Value<String?>? createdByName,
     Value<String?>? updatedBy,
@@ -5203,6 +5379,8 @@ class AccountsCompanion extends UpdateCompanion<Account> {
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       syncStatus: syncStatus ?? this.syncStatus,
       localRev: localRev ?? this.localRev,
+      missingParentAttempts:
+          missingParentAttempts ?? this.missingParentAttempts,
       createdBy: createdBy ?? this.createdBy,
       createdByName: createdByName ?? this.createdByName,
       updatedBy: updatedBy ?? this.updatedBy,
@@ -5245,6 +5423,11 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     }
     if (localRev.present) {
       map['local_rev'] = Variable<int>(localRev.value);
+    }
+    if (missingParentAttempts.present) {
+      map['missing_parent_attempts'] = Variable<int>(
+        missingParentAttempts.value,
+      );
     }
     if (createdBy.present) {
       map['created_by'] = Variable<String>(createdBy.value);
@@ -5299,6 +5482,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('localRev: $localRev, ')
+          ..write('missingParentAttempts: $missingParentAttempts, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdByName: $createdByName, ')
           ..write('updatedBy: $updatedBy, ')
@@ -5702,6 +5886,17 @@ class $CategoriesTable extends Categories
     requiredDuringInsert: false,
     defaultValue: const Constant(1),
   );
+  static const VerificationMeta _missingParentAttemptsMeta =
+      const VerificationMeta('missingParentAttempts');
+  @override
+  late final GeneratedColumn<int> missingParentAttempts = GeneratedColumn<int>(
+    'missing_parent_attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _createdByMeta = const VerificationMeta(
     'createdBy',
   );
@@ -5843,6 +6038,7 @@ class $CategoriesTable extends Categories
     updatedAtMs,
     syncStatus,
     localRev,
+    missingParentAttempts,
     createdBy,
     createdByName,
     updatedBy,
@@ -5926,6 +6122,15 @@ class $CategoriesTable extends Categories
       context.handle(
         _localRevMeta,
         localRev.isAcceptableOrUnknown(data['local_rev']!, _localRevMeta),
+      );
+    }
+    if (data.containsKey('missing_parent_attempts')) {
+      context.handle(
+        _missingParentAttemptsMeta,
+        missingParentAttempts.isAcceptableOrUnknown(
+          data['missing_parent_attempts']!,
+          _missingParentAttemptsMeta,
+        ),
       );
     }
     if (data.containsKey('created_by')) {
@@ -6058,6 +6263,10 @@ class $CategoriesTable extends Categories
         DriftSqlType.int,
         data['${effectivePrefix}local_rev'],
       )!,
+      missingParentAttempts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}missing_parent_attempts'],
+      )!,
       createdBy: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}created_by'],
@@ -6135,6 +6344,12 @@ class Category extends DataClass implements Insertable<Category> {
   /// 本地写入修订号：每次本地变更 +1，用于 Push 期间并发修改的条件回写。
   /// 仅客户端维护，不上传。
   final int localRev;
+
+  /// 连续收到 `REJECTED / MISSING_PARENT` 的轮数；达到 5 轮置 `sync_status = 3`。
+  ///
+  /// 必须**持久化**：只在内存里计数的话，App 重启会重置，父记录始终缺失的毒丸行
+  /// 会永远重试。仅客户端维护，不上传。
+  final int missingParentAttempts;
   final String? createdBy;
   final String? createdByName;
   final String? updatedBy;
@@ -6162,6 +6377,7 @@ class Category extends DataClass implements Insertable<Category> {
     required this.updatedAtMs,
     required this.syncStatus,
     required this.localRev,
+    required this.missingParentAttempts,
     this.createdBy,
     this.createdByName,
     this.updatedBy,
@@ -6188,6 +6404,7 @@ class Category extends DataClass implements Insertable<Category> {
     map['updated_at_ms'] = Variable<int>(updatedAtMs);
     map['sync_status'] = Variable<int>(syncStatus);
     map['local_rev'] = Variable<int>(localRev);
+    map['missing_parent_attempts'] = Variable<int>(missingParentAttempts);
     if (!nullToAbsent || createdBy != null) {
       map['created_by'] = Variable<String>(createdBy);
     }
@@ -6229,6 +6446,7 @@ class Category extends DataClass implements Insertable<Category> {
       updatedAtMs: Value(updatedAtMs),
       syncStatus: Value(syncStatus),
       localRev: Value(localRev),
+      missingParentAttempts: Value(missingParentAttempts),
       createdBy: createdBy == null && nullToAbsent
           ? const Value.absent()
           : Value(createdBy),
@@ -6272,6 +6490,9 @@ class Category extends DataClass implements Insertable<Category> {
       updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
       syncStatus: serializer.fromJson<int>(json['syncStatus']),
       localRev: serializer.fromJson<int>(json['localRev']),
+      missingParentAttempts: serializer.fromJson<int>(
+        json['missingParentAttempts'],
+      ),
       createdBy: serializer.fromJson<String?>(json['createdBy']),
       createdByName: serializer.fromJson<String?>(json['createdByName']),
       updatedBy: serializer.fromJson<String?>(json['updatedBy']),
@@ -6298,6 +6519,7 @@ class Category extends DataClass implements Insertable<Category> {
       'updatedAtMs': serializer.toJson<int>(updatedAtMs),
       'syncStatus': serializer.toJson<int>(syncStatus),
       'localRev': serializer.toJson<int>(localRev),
+      'missingParentAttempts': serializer.toJson<int>(missingParentAttempts),
       'createdBy': serializer.toJson<String?>(createdBy),
       'createdByName': serializer.toJson<String?>(createdByName),
       'updatedBy': serializer.toJson<String?>(updatedBy),
@@ -6322,6 +6544,7 @@ class Category extends DataClass implements Insertable<Category> {
     int? updatedAtMs,
     int? syncStatus,
     int? localRev,
+    int? missingParentAttempts,
     Value<String?> createdBy = const Value.absent(),
     Value<String?> createdByName = const Value.absent(),
     Value<String?> updatedBy = const Value.absent(),
@@ -6343,6 +6566,7 @@ class Category extends DataClass implements Insertable<Category> {
     updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     syncStatus: syncStatus ?? this.syncStatus,
     localRev: localRev ?? this.localRev,
+    missingParentAttempts: missingParentAttempts ?? this.missingParentAttempts,
     createdBy: createdBy.present ? createdBy.value : this.createdBy,
     createdByName: createdByName.present
         ? createdByName.value
@@ -6378,6 +6602,9 @@ class Category extends DataClass implements Insertable<Category> {
           ? data.syncStatus.value
           : this.syncStatus,
       localRev: data.localRev.present ? data.localRev.value : this.localRev,
+      missingParentAttempts: data.missingParentAttempts.present
+          ? data.missingParentAttempts.value
+          : this.missingParentAttempts,
       createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
       createdByName: data.createdByName.present
           ? data.createdByName.value
@@ -6410,6 +6637,7 @@ class Category extends DataClass implements Insertable<Category> {
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('localRev: $localRev, ')
+          ..write('missingParentAttempts: $missingParentAttempts, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdByName: $createdByName, ')
           ..write('updatedBy: $updatedBy, ')
@@ -6427,7 +6655,7 @@ class Category extends DataClass implements Insertable<Category> {
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     version,
     isDeleted,
@@ -6436,6 +6664,7 @@ class Category extends DataClass implements Insertable<Category> {
     updatedAtMs,
     syncStatus,
     localRev,
+    missingParentAttempts,
     createdBy,
     createdByName,
     updatedBy,
@@ -6448,7 +6677,7 @@ class Category extends DataClass implements Insertable<Category> {
     icon,
     colorHex,
     sortOrder,
-  );
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -6461,6 +6690,7 @@ class Category extends DataClass implements Insertable<Category> {
           other.updatedAtMs == this.updatedAtMs &&
           other.syncStatus == this.syncStatus &&
           other.localRev == this.localRev &&
+          other.missingParentAttempts == this.missingParentAttempts &&
           other.createdBy == this.createdBy &&
           other.createdByName == this.createdByName &&
           other.updatedBy == this.updatedBy &&
@@ -6484,6 +6714,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
   final Value<int> updatedAtMs;
   final Value<int> syncStatus;
   final Value<int> localRev;
+  final Value<int> missingParentAttempts;
   final Value<String?> createdBy;
   final Value<String?> createdByName;
   final Value<String?> updatedBy;
@@ -6506,6 +6737,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     this.updatedAtMs = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.localRev = const Value.absent(),
+    this.missingParentAttempts = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdByName = const Value.absent(),
     this.updatedBy = const Value.absent(),
@@ -6529,6 +6761,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     required int updatedAtMs,
     this.syncStatus = const Value.absent(),
     this.localRev = const Value.absent(),
+    this.missingParentAttempts = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdByName = const Value.absent(),
     this.updatedBy = const Value.absent(),
@@ -6558,6 +6791,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Expression<int>? updatedAtMs,
     Expression<int>? syncStatus,
     Expression<int>? localRev,
+    Expression<int>? missingParentAttempts,
     Expression<String>? createdBy,
     Expression<String>? createdByName,
     Expression<String>? updatedBy,
@@ -6581,6 +6815,8 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
       if (syncStatus != null) 'sync_status': syncStatus,
       if (localRev != null) 'local_rev': localRev,
+      if (missingParentAttempts != null)
+        'missing_parent_attempts': missingParentAttempts,
       if (createdBy != null) 'created_by': createdBy,
       if (createdByName != null) 'created_by_name': createdByName,
       if (updatedBy != null) 'updated_by': updatedBy,
@@ -6606,6 +6842,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Value<int>? updatedAtMs,
     Value<int>? syncStatus,
     Value<int>? localRev,
+    Value<int>? missingParentAttempts,
     Value<String?>? createdBy,
     Value<String?>? createdByName,
     Value<String?>? updatedBy,
@@ -6629,6 +6866,8 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       syncStatus: syncStatus ?? this.syncStatus,
       localRev: localRev ?? this.localRev,
+      missingParentAttempts:
+          missingParentAttempts ?? this.missingParentAttempts,
       createdBy: createdBy ?? this.createdBy,
       createdByName: createdByName ?? this.createdByName,
       updatedBy: updatedBy ?? this.updatedBy,
@@ -6671,6 +6910,11 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     }
     if (localRev.present) {
       map['local_rev'] = Variable<int>(localRev.value);
+    }
+    if (missingParentAttempts.present) {
+      map['missing_parent_attempts'] = Variable<int>(
+        missingParentAttempts.value,
+      );
     }
     if (createdBy.present) {
       map['created_by'] = Variable<String>(createdBy.value);
@@ -6725,6 +6969,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('localRev: $localRev, ')
+          ..write('missingParentAttempts: $missingParentAttempts, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdByName: $createdByName, ')
           ..write('updatedBy: $updatedBy, ')
@@ -6841,6 +7086,17 @@ class $TransactionsTable extends Transactions
     type: DriftSqlType.int,
     requiredDuringInsert: false,
     defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _missingParentAttemptsMeta =
+      const VerificationMeta('missingParentAttempts');
+  @override
+  late final GeneratedColumn<int> missingParentAttempts = GeneratedColumn<int>(
+    'missing_parent_attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
   );
   static const VerificationMeta _createdByMeta = const VerificationMeta(
     'createdBy',
@@ -7033,6 +7289,7 @@ class $TransactionsTable extends Transactions
     updatedAtMs,
     syncStatus,
     localRev,
+    missingParentAttempts,
     createdBy,
     createdByName,
     updatedBy,
@@ -7120,6 +7377,15 @@ class $TransactionsTable extends Transactions
       context.handle(
         _localRevMeta,
         localRev.isAcceptableOrUnknown(data['local_rev']!, _localRevMeta),
+      );
+    }
+    if (data.containsKey('missing_parent_attempts')) {
+      context.handle(
+        _missingParentAttemptsMeta,
+        missingParentAttempts.isAcceptableOrUnknown(
+          data['missing_parent_attempts']!,
+          _missingParentAttemptsMeta,
+        ),
       );
     }
     if (data.containsKey('created_by')) {
@@ -7290,6 +7556,10 @@ class $TransactionsTable extends Transactions
         DriftSqlType.int,
         data['${effectivePrefix}local_rev'],
       )!,
+      missingParentAttempts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}missing_parent_attempts'],
+      )!,
       createdBy: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}created_by'],
@@ -7384,6 +7654,12 @@ class LedgerTransaction extends DataClass
   /// 本地写入修订号：每次本地变更 +1，用于 Push 期间并发修改的条件回写。
   /// 仅客户端维护，不上传。
   final int localRev;
+
+  /// 连续收到 `REJECTED / MISSING_PARENT` 的轮数；达到 5 轮置 `sync_status = 3`。
+  ///
+  /// 必须**持久化**：只在内存里计数的话，App 重启会重置，父记录始终缺失的毒丸行
+  /// 会永远重试。仅客户端维护，不上传。
+  final int missingParentAttempts;
   final String? createdBy;
   final String? createdByName;
   final String? updatedBy;
@@ -7417,6 +7693,7 @@ class LedgerTransaction extends DataClass
     required this.updatedAtMs,
     required this.syncStatus,
     required this.localRev,
+    required this.missingParentAttempts,
     this.createdBy,
     this.createdByName,
     this.updatedBy,
@@ -7447,6 +7724,7 @@ class LedgerTransaction extends DataClass
     map['updated_at_ms'] = Variable<int>(updatedAtMs);
     map['sync_status'] = Variable<int>(syncStatus);
     map['local_rev'] = Variable<int>(localRev);
+    map['missing_parent_attempts'] = Variable<int>(missingParentAttempts);
     if (!nullToAbsent || createdBy != null) {
       map['created_by'] = Variable<String>(createdBy);
     }
@@ -7498,6 +7776,7 @@ class LedgerTransaction extends DataClass
       updatedAtMs: Value(updatedAtMs),
       syncStatus: Value(syncStatus),
       localRev: Value(localRev),
+      missingParentAttempts: Value(missingParentAttempts),
       createdBy: createdBy == null && nullToAbsent
           ? const Value.absent()
           : Value(createdBy),
@@ -7549,6 +7828,9 @@ class LedgerTransaction extends DataClass
       updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
       syncStatus: serializer.fromJson<int>(json['syncStatus']),
       localRev: serializer.fromJson<int>(json['localRev']),
+      missingParentAttempts: serializer.fromJson<int>(
+        json['missingParentAttempts'],
+      ),
       createdBy: serializer.fromJson<String?>(json['createdBy']),
       createdByName: serializer.fromJson<String?>(json['createdByName']),
       updatedBy: serializer.fromJson<String?>(json['updatedBy']),
@@ -7579,6 +7861,7 @@ class LedgerTransaction extends DataClass
       'updatedAtMs': serializer.toJson<int>(updatedAtMs),
       'syncStatus': serializer.toJson<int>(syncStatus),
       'localRev': serializer.toJson<int>(localRev),
+      'missingParentAttempts': serializer.toJson<int>(missingParentAttempts),
       'createdBy': serializer.toJson<String?>(createdBy),
       'createdByName': serializer.toJson<String?>(createdByName),
       'updatedBy': serializer.toJson<String?>(updatedBy),
@@ -7607,6 +7890,7 @@ class LedgerTransaction extends DataClass
     int? updatedAtMs,
     int? syncStatus,
     int? localRev,
+    int? missingParentAttempts,
     Value<String?> createdBy = const Value.absent(),
     Value<String?> createdByName = const Value.absent(),
     Value<String?> updatedBy = const Value.absent(),
@@ -7632,6 +7916,7 @@ class LedgerTransaction extends DataClass
     updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     syncStatus: syncStatus ?? this.syncStatus,
     localRev: localRev ?? this.localRev,
+    missingParentAttempts: missingParentAttempts ?? this.missingParentAttempts,
     createdBy: createdBy.present ? createdBy.value : this.createdBy,
     createdByName: createdByName.present
         ? createdByName.value
@@ -7671,6 +7956,9 @@ class LedgerTransaction extends DataClass
           ? data.syncStatus.value
           : this.syncStatus,
       localRev: data.localRev.present ? data.localRev.value : this.localRev,
+      missingParentAttempts: data.missingParentAttempts.present
+          ? data.missingParentAttempts.value
+          : this.missingParentAttempts,
       createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
       createdByName: data.createdByName.present
           ? data.createdByName.value
@@ -7717,6 +8005,7 @@ class LedgerTransaction extends DataClass
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('localRev: $localRev, ')
+          ..write('missingParentAttempts: $missingParentAttempts, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdByName: $createdByName, ')
           ..write('updatedBy: $updatedBy, ')
@@ -7747,6 +8036,7 @@ class LedgerTransaction extends DataClass
     updatedAtMs,
     syncStatus,
     localRev,
+    missingParentAttempts,
     createdBy,
     createdByName,
     updatedBy,
@@ -7776,6 +8066,7 @@ class LedgerTransaction extends DataClass
           other.updatedAtMs == this.updatedAtMs &&
           other.syncStatus == this.syncStatus &&
           other.localRev == this.localRev &&
+          other.missingParentAttempts == this.missingParentAttempts &&
           other.createdBy == this.createdBy &&
           other.createdByName == this.createdByName &&
           other.updatedBy == this.updatedBy &&
@@ -7803,6 +8094,7 @@ class TransactionsCompanion extends UpdateCompanion<LedgerTransaction> {
   final Value<int> updatedAtMs;
   final Value<int> syncStatus;
   final Value<int> localRev;
+  final Value<int> missingParentAttempts;
   final Value<String?> createdBy;
   final Value<String?> createdByName;
   final Value<String?> updatedBy;
@@ -7829,6 +8121,7 @@ class TransactionsCompanion extends UpdateCompanion<LedgerTransaction> {
     this.updatedAtMs = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.localRev = const Value.absent(),
+    this.missingParentAttempts = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdByName = const Value.absent(),
     this.updatedBy = const Value.absent(),
@@ -7856,6 +8149,7 @@ class TransactionsCompanion extends UpdateCompanion<LedgerTransaction> {
     required int updatedAtMs,
     this.syncStatus = const Value.absent(),
     this.localRev = const Value.absent(),
+    this.missingParentAttempts = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdByName = const Value.absent(),
     this.updatedBy = const Value.absent(),
@@ -7890,6 +8184,7 @@ class TransactionsCompanion extends UpdateCompanion<LedgerTransaction> {
     Expression<int>? updatedAtMs,
     Expression<int>? syncStatus,
     Expression<int>? localRev,
+    Expression<int>? missingParentAttempts,
     Expression<String>? createdBy,
     Expression<String>? createdByName,
     Expression<String>? updatedBy,
@@ -7917,6 +8212,8 @@ class TransactionsCompanion extends UpdateCompanion<LedgerTransaction> {
       if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
       if (syncStatus != null) 'sync_status': syncStatus,
       if (localRev != null) 'local_rev': localRev,
+      if (missingParentAttempts != null)
+        'missing_parent_attempts': missingParentAttempts,
       if (createdBy != null) 'created_by': createdBy,
       if (createdByName != null) 'created_by_name': createdByName,
       if (updatedBy != null) 'updated_by': updatedBy,
@@ -7946,6 +8243,7 @@ class TransactionsCompanion extends UpdateCompanion<LedgerTransaction> {
     Value<int>? updatedAtMs,
     Value<int>? syncStatus,
     Value<int>? localRev,
+    Value<int>? missingParentAttempts,
     Value<String?>? createdBy,
     Value<String?>? createdByName,
     Value<String?>? updatedBy,
@@ -7973,6 +8271,8 @@ class TransactionsCompanion extends UpdateCompanion<LedgerTransaction> {
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       syncStatus: syncStatus ?? this.syncStatus,
       localRev: localRev ?? this.localRev,
+      missingParentAttempts:
+          missingParentAttempts ?? this.missingParentAttempts,
       createdBy: createdBy ?? this.createdBy,
       createdByName: createdByName ?? this.createdByName,
       updatedBy: updatedBy ?? this.updatedBy,
@@ -8019,6 +8319,11 @@ class TransactionsCompanion extends UpdateCompanion<LedgerTransaction> {
     }
     if (localRev.present) {
       map['local_rev'] = Variable<int>(localRev.value);
+    }
+    if (missingParentAttempts.present) {
+      map['missing_parent_attempts'] = Variable<int>(
+        missingParentAttempts.value,
+      );
     }
     if (createdBy.present) {
       map['created_by'] = Variable<String>(createdBy.value);
@@ -8085,6 +8390,7 @@ class TransactionsCompanion extends UpdateCompanion<LedgerTransaction> {
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('localRev: $localRev, ')
+          ..write('missingParentAttempts: $missingParentAttempts, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdByName: $createdByName, ')
           ..write('updatedBy: $updatedBy, ')
@@ -8161,6 +8467,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'CREATE INDEX idx_tx_category ON transactions (category_id)',
   );
   late final LedgerDao ledgerDao = LedgerDao(this as AppDatabase);
+  late final SyncDao syncDao = SyncDao(this as AppDatabase);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -8214,6 +8521,7 @@ typedef $$SyncStatesTableCreateCompanionBuilder = SyncStatesCompanion Function({
   Value<String> membershipStatus,
   Value<int> lastEventId,
   Value<int?> conflictsSyncedAtMs,
+  Value<int?> registeredAtMs,
   Value<int> rowid,
 });
 typedef $$SyncStatesTableUpdateCompanionBuilder = SyncStatesCompanion Function({
@@ -8232,6 +8540,7 @@ typedef $$SyncStatesTableUpdateCompanionBuilder = SyncStatesCompanion Function({
   Value<String> membershipStatus,
   Value<int> lastEventId,
   Value<int?> conflictsSyncedAtMs,
+  Value<int?> registeredAtMs,
   Value<int> rowid,
 });
 
@@ -8316,6 +8625,11 @@ class $$SyncStatesTableFilterComposer
 
   ColumnFilters<int> get conflictsSyncedAtMs => $composableBuilder(
     column: $table.conflictsSyncedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get registeredAtMs => $composableBuilder(
+    column: $table.registeredAtMs,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -8403,6 +8717,11 @@ class $$SyncStatesTableOrderingComposer
     column: $table.conflictsSyncedAtMs,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get registeredAtMs => $composableBuilder(
+    column: $table.registeredAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SyncStatesTableAnnotationComposer
@@ -8478,6 +8797,11 @@ class $$SyncStatesTableAnnotationComposer
     column: $table.conflictsSyncedAtMs,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get registeredAtMs => $composableBuilder(
+    column: $table.registeredAtMs,
+    builder: (column) => column,
+  );
 }
 
 class $$SyncStatesTableTableManager
@@ -8526,6 +8850,7 @@ class $$SyncStatesTableTableManager
                 Value<String> membershipStatus = const Value.absent(),
                 Value<int> lastEventId = const Value.absent(),
                 Value<int?> conflictsSyncedAtMs = const Value.absent(),
+                Value<int?> registeredAtMs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SyncStatesCompanion(
                 bookId: bookId,
@@ -8543,6 +8868,7 @@ class $$SyncStatesTableTableManager
                 membershipStatus: membershipStatus,
                 lastEventId: lastEventId,
                 conflictsSyncedAtMs: conflictsSyncedAtMs,
+                registeredAtMs: registeredAtMs,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -8562,6 +8888,7 @@ class $$SyncStatesTableTableManager
                 Value<String> membershipStatus = const Value.absent(),
                 Value<int> lastEventId = const Value.absent(),
                 Value<int?> conflictsSyncedAtMs = const Value.absent(),
+                Value<int?> registeredAtMs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SyncStatesCompanion.insert(
                 bookId: bookId,
@@ -8579,6 +8906,7 @@ class $$SyncStatesTableTableManager
                 membershipStatus: membershipStatus,
                 lastEventId: lastEventId,
                 conflictsSyncedAtMs: conflictsSyncedAtMs,
+                registeredAtMs: registeredAtMs,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -9681,6 +10009,7 @@ typedef $$BooksTableCreateCompanionBuilder = BooksCompanion Function({
   required int updatedAtMs,
   Value<int> syncStatus,
   Value<int> localRev,
+  Value<int> missingParentAttempts,
   Value<String?> createdBy,
   Value<String?> createdByName,
   Value<String?> updatedBy,
@@ -9701,6 +10030,7 @@ typedef $$BooksTableUpdateCompanionBuilder = BooksCompanion Function({
   Value<int> updatedAtMs,
   Value<int> syncStatus,
   Value<int> localRev,
+  Value<int> missingParentAttempts,
   Value<String?> createdBy,
   Value<String?> createdByName,
   Value<String?> updatedBy,
@@ -9818,6 +10148,11 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
 
   ColumnFilters<int> get localRev => $composableBuilder(
     column: $table.localRev,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9991,6 +10326,11 @@ class $$BooksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get createdBy => $composableBuilder(
     column: $table.createdBy,
     builder: (column) => ColumnOrderings(column),
@@ -10077,6 +10417,11 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<int> get localRev =>
       $composableBuilder(column: $table.localRev, builder: (column) => column);
+
+  GeneratedColumn<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get createdBy =>
       $composableBuilder(column: $table.createdBy, builder: (column) => column);
@@ -10227,6 +10572,7 @@ class $$BooksTableTableManager
                 Value<int> updatedAtMs = const Value.absent(),
                 Value<int> syncStatus = const Value.absent(),
                 Value<int> localRev = const Value.absent(),
+                Value<int> missingParentAttempts = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 Value<String?> createdByName = const Value.absent(),
                 Value<String?> updatedBy = const Value.absent(),
@@ -10246,6 +10592,7 @@ class $$BooksTableTableManager
                 updatedAtMs: updatedAtMs,
                 syncStatus: syncStatus,
                 localRev: localRev,
+                missingParentAttempts: missingParentAttempts,
                 createdBy: createdBy,
                 createdByName: createdByName,
                 updatedBy: updatedBy,
@@ -10267,6 +10614,7 @@ class $$BooksTableTableManager
                 required int updatedAtMs,
                 Value<int> syncStatus = const Value.absent(),
                 Value<int> localRev = const Value.absent(),
+                Value<int> missingParentAttempts = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 Value<String?> createdByName = const Value.absent(),
                 Value<String?> updatedBy = const Value.absent(),
@@ -10286,6 +10634,7 @@ class $$BooksTableTableManager
                 updatedAtMs: updatedAtMs,
                 syncStatus: syncStatus,
                 localRev: localRev,
+                missingParentAttempts: missingParentAttempts,
                 createdBy: createdBy,
                 createdByName: createdByName,
                 updatedBy: updatedBy,
@@ -10416,6 +10765,7 @@ typedef $$AccountsTableCreateCompanionBuilder = AccountsCompanion Function({
   required int updatedAtMs,
   Value<int> syncStatus,
   Value<int> localRev,
+  Value<int> missingParentAttempts,
   Value<String?> createdBy,
   Value<String?> createdByName,
   Value<String?> updatedBy,
@@ -10439,6 +10789,7 @@ typedef $$AccountsTableUpdateCompanionBuilder = AccountsCompanion Function({
   Value<int> updatedAtMs,
   Value<int> syncStatus,
   Value<int> localRev,
+  Value<int> missingParentAttempts,
   Value<String?> createdBy,
   Value<String?> createdByName,
   Value<String?> updatedBy,
@@ -10586,6 +10937,11 @@ class $$AccountsTableFilterComposer
 
   ColumnFilters<int> get localRev => $composableBuilder(
     column: $table.localRev,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10792,6 +11148,11 @@ class $$AccountsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get createdBy => $composableBuilder(
     column: $table.createdBy,
     builder: (column) => ColumnOrderings(column),
@@ -10911,6 +11272,11 @@ class $$AccountsTableAnnotationComposer
 
   GeneratedColumn<int> get localRev =>
       $composableBuilder(column: $table.localRev, builder: (column) => column);
+
+  GeneratedColumn<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get createdBy =>
       $composableBuilder(column: $table.createdBy, builder: (column) => column);
@@ -11098,6 +11464,7 @@ class $$AccountsTableTableManager
                 Value<int> updatedAtMs = const Value.absent(),
                 Value<int> syncStatus = const Value.absent(),
                 Value<int> localRev = const Value.absent(),
+                Value<int> missingParentAttempts = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 Value<String?> createdByName = const Value.absent(),
                 Value<String?> updatedBy = const Value.absent(),
@@ -11120,6 +11487,7 @@ class $$AccountsTableTableManager
                 updatedAtMs: updatedAtMs,
                 syncStatus: syncStatus,
                 localRev: localRev,
+                missingParentAttempts: missingParentAttempts,
                 createdBy: createdBy,
                 createdByName: createdByName,
                 updatedBy: updatedBy,
@@ -11144,6 +11512,7 @@ class $$AccountsTableTableManager
                 required int updatedAtMs,
                 Value<int> syncStatus = const Value.absent(),
                 Value<int> localRev = const Value.absent(),
+                Value<int> missingParentAttempts = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 Value<String?> createdByName = const Value.absent(),
                 Value<String?> updatedBy = const Value.absent(),
@@ -11166,6 +11535,7 @@ class $$AccountsTableTableManager
                 updatedAtMs: updatedAtMs,
                 syncStatus: syncStatus,
                 localRev: localRev,
+                missingParentAttempts: missingParentAttempts,
                 createdBy: createdBy,
                 createdByName: createdByName,
                 updatedBy: updatedBy,
@@ -11630,6 +12000,7 @@ typedef $$CategoriesTableCreateCompanionBuilder = CategoriesCompanion Function({
   required int updatedAtMs,
   Value<int> syncStatus,
   Value<int> localRev,
+  Value<int> missingParentAttempts,
   Value<String?> createdBy,
   Value<String?> createdByName,
   Value<String?> updatedBy,
@@ -11653,6 +12024,7 @@ typedef $$CategoriesTableUpdateCompanionBuilder = CategoriesCompanion Function({
   Value<int> updatedAtMs,
   Value<int> syncStatus,
   Value<int> localRev,
+  Value<int> missingParentAttempts,
   Value<String?> createdBy,
   Value<String?> createdByName,
   Value<String?> updatedBy,
@@ -11771,6 +12143,11 @@ class $$CategoriesTableFilterComposer
 
   ColumnFilters<int> get localRev => $composableBuilder(
     column: $table.localRev,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -11945,6 +12322,11 @@ class $$CategoriesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get createdBy => $composableBuilder(
     column: $table.createdBy,
     builder: (column) => ColumnOrderings(column),
@@ -12082,6 +12464,11 @@ class $$CategoriesTableAnnotationComposer
 
   GeneratedColumn<int> get localRev =>
       $composableBuilder(column: $table.localRev, builder: (column) => column);
+
+  GeneratedColumn<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get createdBy =>
       $composableBuilder(column: $table.createdBy, builder: (column) => column);
@@ -12231,6 +12618,7 @@ class $$CategoriesTableTableManager
                 Value<int> updatedAtMs = const Value.absent(),
                 Value<int> syncStatus = const Value.absent(),
                 Value<int> localRev = const Value.absent(),
+                Value<int> missingParentAttempts = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 Value<String?> createdByName = const Value.absent(),
                 Value<String?> updatedBy = const Value.absent(),
@@ -12253,6 +12641,7 @@ class $$CategoriesTableTableManager
                 updatedAtMs: updatedAtMs,
                 syncStatus: syncStatus,
                 localRev: localRev,
+                missingParentAttempts: missingParentAttempts,
                 createdBy: createdBy,
                 createdByName: createdByName,
                 updatedBy: updatedBy,
@@ -12277,6 +12666,7 @@ class $$CategoriesTableTableManager
                 required int updatedAtMs,
                 Value<int> syncStatus = const Value.absent(),
                 Value<int> localRev = const Value.absent(),
+                Value<int> missingParentAttempts = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 Value<String?> createdByName = const Value.absent(),
                 Value<String?> updatedBy = const Value.absent(),
@@ -12299,6 +12689,7 @@ class $$CategoriesTableTableManager
                 updatedAtMs: updatedAtMs,
                 syncStatus: syncStatus,
                 localRev: localRev,
+                missingParentAttempts: missingParentAttempts,
                 createdBy: createdBy,
                 createdByName: createdByName,
                 updatedBy: updatedBy,
@@ -12427,6 +12818,7 @@ typedef $$TransactionsTableCreateCompanionBuilder =
       required int updatedAtMs,
       Value<int> syncStatus,
       Value<int> localRev,
+      Value<int> missingParentAttempts,
       Value<String?> createdBy,
       Value<String?> createdByName,
       Value<String?> updatedBy,
@@ -12455,6 +12847,7 @@ typedef $$TransactionsTableUpdateCompanionBuilder =
       Value<int> updatedAtMs,
       Value<int> syncStatus,
       Value<int> localRev,
+      Value<int> missingParentAttempts,
       Value<String?> createdBy,
       Value<String?> createdByName,
       Value<String?> updatedBy,
@@ -12594,6 +12987,11 @@ class $$TransactionsTableFilterComposer
 
   ColumnFilters<int> get localRev => $composableBuilder(
     column: $table.localRev,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -12799,6 +13197,11 @@ class $$TransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get createdBy => $composableBuilder(
     column: $table.createdBy,
     builder: (column) => ColumnOrderings(column),
@@ -12993,6 +13396,11 @@ class $$TransactionsTableAnnotationComposer
   GeneratedColumn<int> get localRev =>
       $composableBuilder(column: $table.localRev, builder: (column) => column);
 
+  GeneratedColumn<int> get missingParentAttempts => $composableBuilder(
+    column: $table.missingParentAttempts,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get createdBy =>
       $composableBuilder(column: $table.createdBy, builder: (column) => column);
 
@@ -13175,6 +13583,7 @@ class $$TransactionsTableTableManager
                 Value<int> updatedAtMs = const Value.absent(),
                 Value<int> syncStatus = const Value.absent(),
                 Value<int> localRev = const Value.absent(),
+                Value<int> missingParentAttempts = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 Value<String?> createdByName = const Value.absent(),
                 Value<String?> updatedBy = const Value.absent(),
@@ -13201,6 +13610,7 @@ class $$TransactionsTableTableManager
                 updatedAtMs: updatedAtMs,
                 syncStatus: syncStatus,
                 localRev: localRev,
+                missingParentAttempts: missingParentAttempts,
                 createdBy: createdBy,
                 createdByName: createdByName,
                 updatedBy: updatedBy,
@@ -13229,6 +13639,7 @@ class $$TransactionsTableTableManager
                 required int updatedAtMs,
                 Value<int> syncStatus = const Value.absent(),
                 Value<int> localRev = const Value.absent(),
+                Value<int> missingParentAttempts = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 Value<String?> createdByName = const Value.absent(),
                 Value<String?> updatedBy = const Value.absent(),
@@ -13255,6 +13666,7 @@ class $$TransactionsTableTableManager
                 updatedAtMs: updatedAtMs,
                 syncStatus: syncStatus,
                 localRev: localRev,
+                missingParentAttempts: missingParentAttempts,
                 createdBy: createdBy,
                 createdByName: createdByName,
                 updatedBy: updatedBy,

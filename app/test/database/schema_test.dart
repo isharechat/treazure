@@ -158,7 +158,7 @@ void main() {
     addTearDown(registry.close);
 
     expect(registry.schemaVersion, 1);
-    expect(AppDatabase.latestSchemaVersion, 1);
+    expect(AppDatabase.latestSchemaVersion, 2);
     expect(await tableNames(registry), ['book_registry']);
 
     final columns = await registry

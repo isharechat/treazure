@@ -31,6 +31,13 @@ mixin SyncableTable on Table {
   /// 仅客户端维护，不上传。
   IntColumn get localRev => integer().withDefault(const Constant(1))();
 
+  /// 连续收到 `REJECTED / MISSING_PARENT` 的轮数；达到 5 轮置 `sync_status = 3`。
+  ///
+  /// 必须**持久化**：只在内存里计数的话，App 重启会重置，父记录始终缺失的毒丸行
+  /// 会永远重试。仅客户端维护，不上传。
+  IntColumn get missingParentAttempts =>
+      integer().withDefault(const Constant(0))();
+
   // —— 归属（服务端写入，客户端只读不上传）——
   TextColumn get createdBy => text().nullable()(); // 创建者 userId，创建后不可变
   TextColumn get createdByName => text().nullable()(); // 昵称缓存

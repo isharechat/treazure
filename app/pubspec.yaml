@@ -45,6 +45,8 @@ dependencies:
   path_provider: ^2.1.5
   # 种子数据的确定性 UUIDv5 与业务行 UUIDv7
   uuid: ^4.7.0
+  dio: ^5.11.1
+  cryptography: ^2.9.0
 
 dev_dependencies:
   flutter_test:
