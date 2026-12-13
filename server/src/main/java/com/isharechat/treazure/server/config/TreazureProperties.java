@@ -43,9 +43,43 @@ public class TreazureProperties {
     public static class Sync {
         /** 服务端最低支持的 X-Sync-Protocol 版本，低于此值返回 426 CLIENT_TOO_OLD。 */
         private int minProtocolVersion = 1;
+        /** 事务开头 SET LOCAL lock_timeout；超时返回 503 UNAVAILABLE + Retry-After。 */
+        private Duration lockTimeout = Duration.ofSeconds(3);
+        private int retryAfterSeconds = 2;
+        /** 单批次上限：500 行 / 1 MB，超限返回 413 PAYLOAD_TOO_LARGE。 */
+        private int maxBatchRows = 500;
+        private long maxBatchBytes = 1024L * 1024L;
+        private int pullDefaultLimit = 500;
+        private int pullMaxLimit = 1000;
+        private int snapshotDefaultLimit = 1000;
+        private int snapshotMaxLimit = 5000;
+        /** 还原阶段 3 的 CAS 冲突重试次数（回到阶段 2 重新取基线）。 */
+        private int restoreMaxRetries = 2;
+        /** 快照上传单文件上限。 */
+        private long maxUploadBytes = 256L * 1024L * 1024L;
 
         public int getMinProtocolVersion() { return minProtocolVersion; }
         public void setMinProtocolVersion(int minProtocolVersion) { this.minProtocolVersion = minProtocolVersion; }
+        public Duration getLockTimeout() { return lockTimeout; }
+        public void setLockTimeout(Duration lockTimeout) { this.lockTimeout = lockTimeout; }
+        public int getRetryAfterSeconds() { return retryAfterSeconds; }
+        public void setRetryAfterSeconds(int retryAfterSeconds) { this.retryAfterSeconds = retryAfterSeconds; }
+        public int getMaxBatchRows() { return maxBatchRows; }
+        public void setMaxBatchRows(int maxBatchRows) { this.maxBatchRows = maxBatchRows; }
+        public long getMaxBatchBytes() { return maxBatchBytes; }
+        public void setMaxBatchBytes(long maxBatchBytes) { this.maxBatchBytes = maxBatchBytes; }
+        public int getPullDefaultLimit() { return pullDefaultLimit; }
+        public void setPullDefaultLimit(int pullDefaultLimit) { this.pullDefaultLimit = pullDefaultLimit; }
+        public int getPullMaxLimit() { return pullMaxLimit; }
+        public void setPullMaxLimit(int pullMaxLimit) { this.pullMaxLimit = pullMaxLimit; }
+        public int getSnapshotDefaultLimit() { return snapshotDefaultLimit; }
+        public void setSnapshotDefaultLimit(int snapshotDefaultLimit) { this.snapshotDefaultLimit = snapshotDefaultLimit; }
+        public int getSnapshotMaxLimit() { return snapshotMaxLimit; }
+        public void setSnapshotMaxLimit(int snapshotMaxLimit) { this.snapshotMaxLimit = snapshotMaxLimit; }
+        public int getRestoreMaxRetries() { return restoreMaxRetries; }
+        public void setRestoreMaxRetries(int restoreMaxRetries) { this.restoreMaxRetries = restoreMaxRetries; }
+        public long getMaxUploadBytes() { return maxUploadBytes; }
+        public void setMaxUploadBytes(long maxUploadBytes) { this.maxUploadBytes = maxUploadBytes; }
     }
 
     public static class Snapshot {
