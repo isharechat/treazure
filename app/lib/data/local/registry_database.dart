@@ -1,6 +1,9 @@
 import 'package:drift/drift.dart';
+import 'package:drift/internal/versioned_schema.dart';
 
+import 'registry/account_auth_state_table.dart';
 import 'registry/book_registry_table.dart';
+import 'registry_database.steps.dart';
 
 part 'registry_database.g.dart';
 
@@ -11,12 +14,12 @@ const bool _isRelease = bool.fromEnvironment('dart.vm.product');
 ///
 /// **只有 `BookRegistry` 一张表，不含任何业务数据**，因此任何账本库的
 /// Hard Reset、还原、损坏重建都不会波及它。`schemaVersion` 与账本库各自独立。
-@DriftDatabase(tables: [BookRegistry])
+@DriftDatabase(tables: [BookRegistry, AccountAuthStates])
 class RegistryDatabase extends _$RegistryDatabase {
   RegistryDatabase(super.e);
 
   /// 连接层在打开数据库前读取它，用于判断是否需要迁移前备份。
-  static const int latestSchemaVersion = 1;
+  static const int latestSchemaVersion = 2;
 
   static void Function(List<Map<String, Object?>> violations)?
   onForeignKeyViolation;
@@ -31,7 +34,18 @@ class RegistryDatabase extends _$RegistryDatabase {
     },
     onUpgrade: (m, from, to) async {
       await customStatement('PRAGMA foreign_keys = OFF;');
-      await transaction(() async {});
+      await transaction(() async {
+        await VersionedSchema.runMigrationSteps(
+          migrator: m,
+          from: from,
+          to: to,
+          steps: migrationSteps(
+            from1To2: (m, schema) async {
+              await m.createTable(schema.accountAuthStates);
+            },
+          ),
+        );
+      });
       final violations = await customSelect('PRAGMA foreign_key_check;').get();
       if (violations.isNotEmpty) {
         final data = violations.map((r) => r.data).toList();
