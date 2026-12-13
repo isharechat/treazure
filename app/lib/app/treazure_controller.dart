@@ -229,7 +229,7 @@ class TreazureController extends ChangeNotifier {
   bool get isGuest => _session.auth == null;
   String get currentUserId => _session.auth?.userId ?? kGuestUserId;
   String get currentDisplayName => _session.auth?.displayName ?? '本地游客';
-  bool get authRequired => syncEngine.authRequired;
+  bool get authRequired => syncEngine.isAuthRequiredFor(currentUserId);
 
   ThemeMode get themeMode {
     switch (_session.themeMode) {
@@ -432,8 +432,8 @@ class TreazureController extends ChangeNotifier {
 
     _session = _session.copyWith(auth: session, clearActiveBookId: true);
     await tokenStore.updateSnapshot(_session);
-    syncEngine.clearAuthRequired();
     syncEngine.setActiveUser(session.userId);
+    await syncEngine.clearAuthRequired(userId: session.userId);
 
     if (previousGuestBooks.isNotEmpty) {
       await _claimGuestBooksInto(session.userId, previousGuestBooks);
@@ -1467,7 +1467,7 @@ class TreazureController extends ChangeNotifier {
     });
   }
 
-  /// 撤销无法同步记录的本地修改（针对版本 0 直接移除或回退只读骨架修改）。
+  /// 撤销无法同步记录的本地修改（绝不执行会误删其他未同步账单的 Hard Reset）。
   Future<void> discardRejectedRow(String entityWire, String rowId) async {
     final db = _activeDb;
     if (db == null) return;
@@ -1478,17 +1478,64 @@ class TreazureController extends ChangeNotifier {
           db.transactions,
         )..where((t) => t.id.equals(rowId))).getSingleOrNull();
         if (row != null && row.version == 0) {
-          await (db.delete(
-            db.transactions,
-          )..where((t) => t.id.equals(rowId))).go();
-          await activeLedgerDao?.recalculateAllBalances();
+          await db.transaction(() async {
+            await (db.delete(
+              db.transactions,
+            )..where((t) => t.id.equals(rowId))).go();
+            await activeLedgerDao?.recalculateAllBalances();
+          });
         } else {
-          await activeSyncDao?.pause(PauseReason.resettingSoft);
+          await (db.update(db.transactions)..where((t) => t.id.equals(rowId)))
+              .write(
+                const TransactionsCompanion(
+                  syncStatus: Value(SyncStatus.synced),
+                ),
+              );
           await syncEngine.softReset(currentUserId, _activeBookId!);
         }
       } else {
-        // 骨架行在无法同步状态说明当前成员无权修改，执行安全校准拉齐云端。
-        await syncEngine.hardReset(currentUserId, _activeBookId!);
+        // 骨架行撤销：仅把该条拒收行标记退回后走安全校准（Soft Reset），保留全部未同步流水与冲突工单。
+        if (entity == SyncEntity.accounts) {
+          final acc = await (db.select(
+            db.accounts,
+          )..where((t) => t.id.equals(rowId))).getSingleOrNull();
+          if (acc != null && acc.version == 0) {
+            await db.transaction(() async {
+              await (db.delete(
+                db.accounts,
+              )..where((t) => t.id.equals(rowId))).go();
+              await activeLedgerDao?.recalculateAllBalances();
+            });
+          } else {
+            await (db.update(db.accounts)..where((t) => t.id.equals(rowId)))
+                .write(
+                  const AccountsCompanion(syncStatus: Value(SyncStatus.synced)),
+                );
+            await syncEngine.softReset(currentUserId, _activeBookId!);
+          }
+        } else if (entity == SyncEntity.categories) {
+          final cat = await (db.select(
+            db.categories,
+          )..where((t) => t.id.equals(rowId))).getSingleOrNull();
+          if (cat != null && cat.version == 0) {
+            await (db.delete(
+              db.categories,
+            )..where((t) => t.id.equals(rowId))).go();
+          } else {
+            await (db.update(db.categories)..where((t) => t.id.equals(rowId)))
+                .write(
+                  const CategoriesCompanion(
+                    syncStatus: Value(SyncStatus.synced),
+                  ),
+                );
+            await syncEngine.softReset(currentUserId, _activeBookId!);
+          }
+        } else {
+          await (db.update(db.books)..where((t) => t.id.equals(rowId))).write(
+            const BooksCompanion(syncStatus: Value(SyncStatus.synced)),
+          );
+          await syncEngine.softReset(currentUserId, _activeBookId!);
+        }
       }
       await reloadActiveBook();
     });

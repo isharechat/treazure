@@ -194,7 +194,7 @@ String conflictFieldLabel(String wireField) {
     case 'parent_id':
       return '上级分类';
     default:
-      return wireField;
+      return '其他信息';
   }
 }
 

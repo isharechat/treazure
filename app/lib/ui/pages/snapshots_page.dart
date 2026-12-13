@@ -161,13 +161,23 @@ class _SnapshotsPageState extends State<SnapshotsPage> {
                   ),
                   actionLabel: '继续查看预览',
                   onAction: () {
-                    final target = list.isNotEmpty ? list.first : null;
+                    final previewId = c.previewData?.snapshotId;
+                    RemoteSnapshot? target;
+                    if (previewId != null) {
+                      for (final snap in list) {
+                        if (snap.id == previewId) {
+                          target = snap;
+                          break;
+                        }
+                      }
+                    }
+                    target ??= list.isNotEmpty ? list.first : null;
                     if (target != null) {
                       Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => SnapshotPreviewPage(
                             controller: c,
-                            snapshot: target,
+                            snapshot: target!,
                           ),
                         ),
                       );

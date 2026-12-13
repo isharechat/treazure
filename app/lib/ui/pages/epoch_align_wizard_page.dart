@@ -56,8 +56,11 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
     }
   }
 
-  Future<void> _runChoice(EpochAlignmentChoice choice) async {
-    if (choice == EpochAlignmentChoice.discardAndAlign) {
+  Future<void> _runChoice(
+    EpochAlignmentChoice choice, {
+    bool skipConfirm = false,
+  }) async {
+    if (choice == EpochAlignmentChoice.discardAndAlign && !skipConfirm) {
       final bd = _breakdown;
       final ok = await showCriticalConfirmDialog(
         context,
@@ -191,6 +194,7 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
                               ? null
                               : () => _runChoice(
                                   EpochAlignmentChoice.discardAndAlign,
+                                  skipConfirm: true,
                                 ),
                         ),
                       ],
