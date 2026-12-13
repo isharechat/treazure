@@ -112,6 +112,7 @@ abstract interface class SyncApi {
   /// `GET /books/{book_id}/sync/conflicts`：`status` 与 `changed_since` 二选一。
   Future<List<ServerConflict>> listConflicts({
     required String bookId,
+    required int epoch,
     String? status,
     int? changedSinceMs,
   });
@@ -126,12 +127,14 @@ abstract interface class SyncApi {
   /// `POST /books/{book_id}/sync/conflicts/{conflict_id}/resolve`。
   Future<ResolveConflictResult> resolveConflict({
     required String bookId,
+    required int epoch,
     required ResolveConflictRequest request,
   });
 
   /// `GET /books/{book_id}/sync/restore/impact`。
   Future<RestoreImpact> restoreImpact({
     required String bookId,
+    required int epoch,
     required String snapshotId,
   });
 
@@ -144,11 +147,15 @@ abstract interface class SyncApi {
   });
 
   /// `GET /books/{book_id}/sync/snapshots`。
-  Future<List<RemoteSnapshot>> listSnapshots(String bookId);
+  Future<List<RemoteSnapshot>> listSnapshots({
+    required String bookId,
+    required int epoch,
+  });
 
   /// `GET /books/{book_id}/sync/snapshots/{id}/download`：流式返回文件 + 校验和。
   Future<SnapshotDownload> downloadSnapshot({
     required String bookId,
+    required int epoch,
     required String snapshotId,
   });
 }

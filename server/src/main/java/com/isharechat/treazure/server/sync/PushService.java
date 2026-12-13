@@ -250,15 +250,17 @@ public class PushService {
             // CONFLICT / GONE：服务端没有可保留的对端版本，不落 sync_conflicts
             return new RowOutcome(gone(table, change), false, seq);
         }
-        if (!insert && ((Number) existing.get("version")).longValue() != change.baseVersion()) {
-            return new RowOutcome(conflict(bookId, userId, deviceId, table, change), false, seq);
-        }
 
+        // 02 §3 第 5 步：字段校验与引用校验先于版本冲突判断，避免非法行污染 sync_conflicts
         Map<String, Object> effective = insert
                 ? writer.insertEffective(table, change.id(), provided)
                 : writer.updateEffective(table, existing, provided);
         codec.validateEffective(table, effective, insert);
         writer.checkReferences(bookId, table, effective, acceptedInBatch);
+
+        if (!insert && ((Number) existing.get("version")).longValue() != change.baseVersion()) {
+            return new RowOutcome(conflict(bookId, userId, deviceId, table, change), false, seq);
+        }
 
         long newSeq = seq + 1;
         long newVersion = insert ? 1L : ((Number) existing.get("version")).longValue() + 1;

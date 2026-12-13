@@ -126,12 +126,20 @@ public class SnapshotService {
             throw ApiException.of(HttpStatus.BAD_REQUEST, "CHECKSUM_MISMATCH", "上传文件校验和与声明不一致");
         }
 
+        byte[] plaintext;
         Map<String, Object> document;
         try {
-            document = parseDocument(storage.decrypt(fileBytes));
-        } catch (RuntimeException e) {
-            throw ApiException.of(HttpStatus.BAD_REQUEST, "SNAPSHOT_FORMAT_INVALID",
-                    "上传文件不是本服务端的快照格式");
+            // 优先按明文 JSON 解析（download 接口返回的格式）；兼容旧密文格式。
+            plaintext = fileBytes;
+            document = parseDocument(fileBytes);
+        } catch (RuntimeException plainErr) {
+            try {
+                plaintext = storage.decrypt(fileBytes);
+                document = parseDocument(plaintext);
+            } catch (RuntimeException e) {
+                throw ApiException.of(HttpStatus.BAD_REQUEST, "SNAPSHOT_FORMAT_INVALID",
+                        "上传文件不是有效的快照格式");
+            }
         }
         requireDocumentForBook(document, bookId);
 
@@ -147,18 +155,19 @@ public class SnapshotService {
             throw ApiException.of(HttpStatus.BAD_REQUEST, "SNAPSHOT_FORMAT_INVALID",
                     "上传快照的 snapshot_seq 或 epoch 非法");
         }
+        int formatVersion = ((Number) document.getOrDefault("format_version",
+                props.getSnapshot().getFormatVersion())).intValue();
         Map<String, Object> rowCounts = countRows(document);
 
         tx.executeWithoutResult(status -> jdbc.update("""
                 INSERT INTO cloud_snapshots (id, book_id, sync_epoch, snapshot_seq, format_version,
                                              trigger_type, status, created_at, source_device_id, created_by)
                 VALUES (?, ?, ?, ?, ?, 'CLIENT_UPLOAD', 'PENDING', NOW(), ?, ?)
-                """, snapshotId, bookId, epoch, snapshotSeq,
-                ((Number) document.getOrDefault("format_version", props.getSnapshot().getFormatVersion())).intValue(),
+                """, snapshotId, bookId, epoch, snapshotSeq, formatVersion,
                 deviceId, userId));
 
-        // —— 事务外文件 I/O ——
-        SnapshotStorage.WrittenFile written = storage.writeCiphertext(bookId, snapshotId, fileBytes);
+        // —— 事务外文件 I/O（服务端落盘始终 AES-256-GCM 加密） ——
+        SnapshotStorage.WrittenFile written = storage.write(bookId, snapshotId, plaintext);
 
         tx.executeWithoutResult(status -> jdbc.update("""
                 UPDATE cloud_snapshots

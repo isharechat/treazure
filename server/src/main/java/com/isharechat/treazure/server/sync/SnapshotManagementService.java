@@ -5,8 +5,11 @@ import com.isharechat.treazure.server.common.ApiException;
 import com.isharechat.treazure.server.config.TreazureProperties;
 import com.isharechat.treazure.server.ops.SnapshotService;
 import com.isharechat.treazure.server.ops.SnapshotStorage;
+import com.isharechat.treazure.server.util.Hashing;
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -130,11 +133,17 @@ public class SnapshotManagementService {
                     .orElseThrow(() -> ApiException.of(HttpStatus.NOT_FOUND, "SNAPSHOT_NOT_FOUND", "快照不存在或不可下载"));
         });
 
-        // 事务外打开文件流，严格遵守「事务/锁内不做文件 I/O」
-        InputStream stream = storage.openCiphertextStream((String) meta.get("storage_key"));
-        long size = meta.get("size_bytes") == null ? -1L : ((Number) meta.get("size_bytes")).longValue();
-        return new Download(stream, ((String) meta.get("checksum_sha256")).trim(),
-                ((Number) meta.get("format_version")).intValue(), size, snapshotId);
+        // 事务外读取密文、校验磁盘完整性并解密为明文 JSON，避免客户端持有服务端 SNAPSHOT_ENCRYPTION_KEY
+        byte[] ciphertext = storage.readCiphertext((String) meta.get("storage_key"));
+        String expectedDiskSha = ((String) meta.get("checksum_sha256")).trim();
+        String actualDiskSha = HexFormat.of().formatHex(Hashing.digest("SHA-256", ciphertext));
+        if (!actualDiskSha.equalsIgnoreCase(expectedDiskSha)) {
+            throw ApiException.of(HttpStatus.CONFLICT, "SNAPSHOT_CHECKSUM_MISMATCH", "快照文件校验和不一致");
+        }
+        byte[] plaintext = storage.decrypt(ciphertext);
+        String plaintextSha = HexFormat.of().formatHex(Hashing.digest("SHA-256", plaintext));
+        return new Download(new ByteArrayInputStream(plaintext), plaintextSha,
+                ((Number) meta.get("format_version")).intValue(), plaintext.length, snapshotId);
     }
 
     private Map<String, Object> view(UUID bookId, UUID snapshotId) {

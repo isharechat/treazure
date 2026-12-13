@@ -526,7 +526,7 @@ class SyncEngine {
 
         // 种子冲突收敛后仍须关掉服务端工单，否则噪音工单永久堆在 OPEN 集合里。
         for (final item in summary.serverConflictsToResolve) {
-          await _resolveKeepServer(bookId, item);
+          await _resolveKeepServer(bookId, state.syncEpoch, item);
         }
 
         if (summary.forbiddenEntity) {
@@ -755,9 +755,14 @@ class SyncEngine {
   ) async {
     final state = await dao.requireState();
 
-    final open = await api.listConflicts(bookId: bookId, status: 'OPEN');
+    final open = await api.listConflicts(
+      bookId: bookId,
+      epoch: state.syncEpoch,
+      status: 'OPEN',
+    );
     final changed = await api.listConflicts(
       bookId: bookId,
+      epoch: state.syncEpoch,
       changedSinceMs: state.conflictsSyncedAtMs ?? 0,
     );
     final summary = await dao.refreshConflicts(
@@ -774,11 +779,17 @@ class SyncEngine {
     for (final event in events.events) {
       switch (event.type) {
         case BookEventType.memberRemoved:
+          // 仅当被移除的是当前登录用户自己时才把本机置为终态只读副本。
+          if (event.payload['user_id'] == userId) {
+            await dao.markMembershipTerminal(
+              reason: PauseReason.memberRemoved,
+              membershipStatus: MembershipStatus.removed,
+            );
+          }
+          break;
         case BookEventType.bookDeleted:
           await dao.markMembershipTerminal(
-            reason: event.type == BookEventType.bookDeleted
-                ? PauseReason.notAMember
-                : PauseReason.memberRemoved,
+            reason: PauseReason.notAMember,
             membershipStatus: MembershipStatus.removed,
           );
           break;
@@ -895,6 +906,8 @@ class SyncEngine {
   }) async {
     final state = await dao.requireState();
     if (state.membershipStatus != MembershipStatus.active) return false;
+    // 跨纪元铁律：EPOCH_MISMATCH 硬熔断下绝不允许 Soft Reset，必须走 Hard Reset。
+    if (state.pauseReason == PauseReason.epochMismatch) return false;
 
     final resetSession = newUuidV7();
     await dao.pause(PauseReason.resettingSoft);
@@ -1139,6 +1152,7 @@ class SyncEngine {
 
           final download = await api.downloadSnapshot(
             bookId: bookId,
+            epoch: state.syncEpoch,
             snapshotId: snapshotId,
           );
           final previewFile = await _previewFileProvider(userId, bookId);
@@ -1389,8 +1403,13 @@ class SyncEngine {
           );
         }
 
+        final state = await dao.requireState();
         // 定向刷新：服务端版本可能已前进。
-        final open = await api.listConflicts(bookId: bookId, status: 'OPEN');
+        final open = await api.listConflicts(
+          bookId: bookId,
+          epoch: state.syncEpoch,
+          status: 'OPEN',
+        );
         await dao.refreshConflicts(
           openConflicts: open,
           changedConflicts: const [],
@@ -1431,6 +1450,7 @@ class SyncEngine {
         try {
           final result = await api.resolveConflict(
             bookId: bookId,
+            epoch: state.syncEpoch,
             request: request,
           );
           await dao.applyResolveSuccess(
@@ -1478,11 +1498,13 @@ class SyncEngine {
 
   Future<void> _resolveKeepServer(
     String bookId,
+    int epoch,
     SeedConflictToResolve item,
   ) async {
     try {
       await api.resolveConflict(
         bookId: bookId,
+        epoch: epoch,
         request: ResolveConflictRequest(
           conflictId: item.conflictId,
           resolution: ConflictResolution.keepServer,
