@@ -174,7 +174,7 @@ class _AccountsPageState extends State<AccountsPage> {
                                 name: name,
                                 accountType: accountType,
                                 currency: currency,
-                                initialBalance: parsed,
+                                initialBalance: signedInitial,
                                 includeInNet: includeInNet,
                               );
                             } else {
@@ -183,9 +183,7 @@ class _AccountsPageState extends State<AccountsPage> {
                                 name: name,
                                 accountType: accountType,
                                 currency: currency,
-                                initialBalance: signedInitial >= 0
-                                    ? signedInitial
-                                    : parsed,
+                                initialBalance: signedInitial,
                                 includeInNet: includeInNet,
                               );
                             }

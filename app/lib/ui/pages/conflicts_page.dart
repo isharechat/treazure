@@ -99,7 +99,12 @@ class _ConflictsPageState extends State<ConflictsPage>
           _bannerNotice = '这笔账单刚刚又被其他成员修改了，已为你刷新最新内容，请核对后再选一次。';
         });
       } else if (!outcome.resolved && outcome.detail != null) {
-        setState(() => _bannerNotice = outcome.detail);
+        final detail = outcome.detail!;
+        setState(() {
+          _bannerNotice = containsForbiddenTechnicalTerm(detail)
+              ? '这条记录在云端已不存在，请选择换新记录重建或放弃。'
+              : detail;
+        });
       } else {
         setState(() => _bannerNotice = null);
       }
@@ -114,8 +119,10 @@ class _ConflictsPageState extends State<ConflictsPage>
     try {
       await widget.controller.recreateGoneTicket(ticket);
       if (mounted) setState(() => _bannerNotice = null);
-    } on Object catch (e) {
-      if (mounted) setState(() => _bannerNotice = e.toString());
+    } on Object {
+      if (mounted) {
+        setState(() => _bannerNotice = '重建记录失败，请检查关联账户或分类后重试。');
+      }
     }
   }
 

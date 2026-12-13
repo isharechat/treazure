@@ -30,16 +30,17 @@ class SyncCenterPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
     final c = controller;
-    final syncState = c.currentSyncState;
-    final readOnly = c.isReadOnlyBook;
-    final bookName = c.currentBook?.name ?? c.activeBookEntry?.displayName ?? '未选账本';
-    final pendingCount = c.transactions
-        .where((tx) => tx.syncStatus == SyncStatus.pending)
-        .length;
 
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) {
+        final syncState = c.currentSyncState;
+        final readOnly = c.isReadOnlyBook;
+        final bookName =
+            c.currentBook?.name ?? c.activeBookEntry?.displayName ?? '未选账本';
+        final pendingCount = c.transactions
+            .where((tx) => tx.syncStatus == SyncStatus.pending)
+            .length;
         final pause = syncState?.pauseReason;
         final isEpochPaused = pause == PauseReason.epochMismatch;
         final lastSyncText = syncState?.lastSyncAtMs == null

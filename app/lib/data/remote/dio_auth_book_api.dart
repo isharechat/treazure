@@ -101,7 +101,7 @@ class DioAuthBookApi implements AuthBookApi {
       () => dio.post<dynamic>(
         '/api/v1/auth/logout',
         data: refreshToken == null ? null : {'refresh_token': refreshToken},
-        options: _baseOptions(skipAuth: true),
+        options: _baseOptions(),
       ),
     );
   }
