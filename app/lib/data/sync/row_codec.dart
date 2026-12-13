@@ -243,11 +243,10 @@ class SyncRowCodec {
       case SyncFieldKind.timestampMs:
         if (wire == null) return null;
         if (wire is int) return wire;
-        if (wire is num) return wire.toInt();
         if (wire is String) {
           return DateTime.parse(wire).toUtc().millisecondsSinceEpoch;
         }
-        throw FormatException('${field.wireField} 必须是 ISO-8601 时间');
+        throw FormatException('${field.wireField} 必须是 ISO-8601 时间或整数毫秒');
       case SyncFieldKind.jsonObject:
         if (wire == null) return '{}';
         if (wire is String) return wire;
@@ -261,10 +260,11 @@ class SyncRowCodec {
     if (value == null) return null;
     switch (field.kind) {
       case SyncFieldKind.boolean:
-        return value is bool ? value : (value as num) != 0;
+        return value is bool ? value : (value as int) != 0;
       case SyncFieldKind.integer:
       case SyncFieldKind.timestampMs:
-        return value is int ? value : (value as num).toInt();
+        if (value is int) return value;
+        throw FormatException('${field.wireField} 禁止浮点值，实际 ${value.runtimeType}');
       case SyncFieldKind.jsonObject:
         if (value is String) {
           final decoded = jsonDecode(value);
@@ -278,8 +278,7 @@ class SyncRowCodec {
 
   static int _asInt(Object value, SyncField field) {
     if (value is int) return value;
-    if (value is num) return value.toInt();
     if (value is String) return int.parse(value);
-    throw FormatException('${field.wireField} 必须是整数，实际 ${value.runtimeType}');
+    throw FormatException('${field.wireField} 必须是整数（禁止 double），实际 ${value.runtimeType}');
   }
 }

@@ -58,6 +58,9 @@ class SnapshotManagementApiTest extends SyncApiTestBase {
         assertThat(checksum).isNotBlank();
         assertThat(HexFormat.of().formatHex(Hashing.digest("SHA-256", download.getBody())))
                 .isEqualTo(checksum);
+        // 下载返回服务端解密后的明文 JSON（不含服务端密钥依赖），可直接供客户端预览库解析
+        String bodyText = new String(download.getBody(), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(bodyText).contains("\"tables\"").contains(bookId.toString());
     }
 
     @Test

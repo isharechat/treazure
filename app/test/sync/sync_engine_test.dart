@@ -837,11 +837,24 @@ void main() {
         db.transactions,
       )..where((t) => t.id.equals(txId))).getSingle();
       expect(orig.syncStatus, SyncStatus.synced);
+      expect(orig.amount, 500, reason: 'KEEP_INCOMING 不得被旧 serverRowJson 覆盖');
       final dup = await (db.select(
         db.transactions,
       )..where((t) => t.id.equals(keepBoth.recreatedRowId!))).getSingle();
       expect(dup.version, 0);
       expect(dup.amount, 800);
+    });
+
+    test('跨纪元铁律：EPOCH_MISMATCH 硬熔断下拒绝 Soft Reset', () async {
+      final db = await seedBook(epoch: 1, lastSyncSeq: 10);
+      await SyncDao(db).pause(PauseReason.epochMismatch);
+
+      await engine.softReset(_userId, _bookId);
+
+      final state = await SyncDao(db).requireState();
+      expect(state.syncPaused, isTrue);
+      expect(state.pauseReason, PauseReason.epochMismatch);
+      expect(api.snapshotCalls, 0);
     });
 
     test('还原预览：取消删除预览库并无损恢复，确认还原切换新纪元', () async {
@@ -1100,6 +1113,7 @@ class _FakeSyncApi implements SyncApi {
   @override
   Future<List<ServerConflict>> listConflicts({
     required String bookId,
+    required int epoch,
     String? status,
     int? changedSinceMs,
   }) async => status == 'OPEN' ? openConflicts : const [];
@@ -1117,6 +1131,7 @@ class _FakeSyncApi implements SyncApi {
   @override
   Future<ResolveConflictResult> resolveConflict({
     required String bookId,
+    required int epoch,
     required ResolveConflictRequest request,
   }) async {
     resolvedRequests.add(request);
@@ -1137,6 +1152,7 @@ class _FakeSyncApi implements SyncApi {
   @override
   Future<RestoreImpact> restoreImpact({
     required String bookId,
+    required int epoch,
     required String snapshotId,
   }) async => RestoreImpact(
     snapshotId: snapshotId,
@@ -1166,11 +1182,15 @@ class _FakeSyncApi implements SyncApi {
   }
 
   @override
-  Future<List<RemoteSnapshot>> listSnapshots(String bookId) async => const [];
+  Future<List<RemoteSnapshot>> listSnapshots({
+    required String bookId,
+    required int epoch,
+  }) async => const [];
 
   @override
   Future<SnapshotDownload> downloadSnapshot({
     required String bookId,
+    required int epoch,
     required String snapshotId,
   }) async {
     if (downloadHandler != null) {

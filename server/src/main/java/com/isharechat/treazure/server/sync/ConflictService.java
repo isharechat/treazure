@@ -202,14 +202,20 @@ public class ConflictService {
                         newSeq, bookId);
             }
 
+            Instant resolvedAt = Instant.now();
             jdbc.update("""
                     UPDATE sync_conflicts
                     SET status = 'RESOLVED', resolution = ?, resolved_fields = ?::jsonb, resolved_by = ?,
-                        resolved_at = NOW(), updated_at = NOW()
+                        resolved_at = ?, updated_at = ?
                     WHERE book_id = ? AND entity = ? AND row_id = ? AND status = 'OPEN'
                     """, req.resolution(),
                     resolvedFieldsJson,
-                    userId, bookId, table.tableName(), rowId);
+                    userId, Timestamp.from(resolvedAt), Timestamp.from(resolvedAt),
+                    bookId, table.tableName(), rowId);
+
+            String resolverDisplayName = jdbc.query(
+                    "SELECT display_name FROM users WHERE id = ?",
+                    (rs, n) -> rs.getString("display_name"), userId).stream().findFirst().orElse(null);
 
             events.appendBookEvent(bookId, "CONFLICT_RESOLVED", toJson(Map.of(
                     "conflict_id", conflictId.toString(),
@@ -218,12 +224,17 @@ public class ConflictService {
                     "resolution", req.resolution(),
                     "by", userId.toString())));
 
+            long finalVersion = newVersion == null ? currentVersion : newVersion;
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("conflict_id", conflictId);
             body.put("status", "RESOLVED");
             body.put("resolution", req.resolution());
-            body.put("version", newVersion == null ? currentVersion : newVersion);
+            body.put("version", finalVersion);
+            body.put("new_version", finalVersion);
             body.put("sync_seq", newSeq);
+            body.put("resolved_at", codec.normalize(resolvedAt));
+            body.put("resolved_by", userId);
+            body.put("resolved_by_display_name", resolverDisplayName);
             log.info("conflict_resolved book_id={} conflict_id={} resolution={}", bookId, conflictId, req.resolution());
             return body;
         });

@@ -160,11 +160,11 @@ public class SyncController {
                 snapshotManagement.download(bookId, AuthContext.userId(), epoch, snapshotId);
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
+        headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("X-Checksum-Sha256", download.checksumSha256());
         headers.set("X-Format-Version", String.valueOf(download.formatVersion()));
         headers.setContentDisposition(org.springframework.http.ContentDisposition.attachment()
-                .filename(download.snapshotId() + ".snap").build());
+                .filename(download.snapshotId() + ".json").build());
         if (download.sizeBytes() > 0) {
             headers.setContentLength(download.sizeBytes());
         }

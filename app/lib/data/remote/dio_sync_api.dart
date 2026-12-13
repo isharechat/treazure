@@ -185,18 +185,24 @@ class DioSyncApi implements SyncApi {
   @override
   Future<List<ServerConflict>> listConflicts({
     required String bookId,
+    required int epoch,
     String? status,
     int? changedSinceMs,
   }) async {
-    final data = await _get(
-      _syncPath(bookId, 'conflicts'),
-      _options(),
-      query: {
-        'status': ?status,
-        if (changedSinceMs != null) 'changed_since': _iso(changedSinceMs),
-      },
+    final response = await _guard(
+      () => dio.get<dynamic>(
+        _syncPath(bookId, 'conflicts'),
+        queryParameters: {
+          'status': ?status,
+          if (changedSinceMs != null) 'changed_since': _iso(changedSinceMs),
+        },
+        options: _options(epoch: epoch),
+      ),
     );
-    final items = data is List ? data : (data['items'] ?? data['conflicts']);
+    final raw = response.data;
+    final items = raw is List
+        ? raw
+        : (_asMap(raw)['items'] ?? _asMap(raw)['conflicts']);
     if (items is! List) return const [];
     return [
       for (final item in items)
@@ -236,12 +242,13 @@ class DioSyncApi implements SyncApi {
   @override
   Future<ResolveConflictResult> resolveConflict({
     required String bookId,
+    required int epoch,
     required ResolveConflictRequest request,
   }) async {
     final data = await _send(
       'POST',
       _syncPath(bookId, 'conflicts/${request.conflictId}/resolve'),
-      _options(),
+      _options(epoch: epoch),
       body: <String, Object?>{
         'resolution': request.resolution,
         if (request.fields != null) 'fields': request.fields,
@@ -255,18 +262,19 @@ class DioSyncApi implements SyncApi {
       resolution: _str(data['resolution']) ?? request.resolution,
       resolvedAtMs: _timeMs(data['resolved_at']),
       resolvedByName: _str(data['resolved_by_display_name']),
-      newVersion: _int(data['new_version']),
+      newVersion: _int(data['new_version']) ?? _int(data['version']),
     );
   }
 
   @override
   Future<RestoreImpact> restoreImpact({
     required String bookId,
+    required int epoch,
     required String snapshotId,
   }) async {
     final data = await _get(
       _syncPath(bookId, 'restore/impact'),
-      _options(),
+      _options(epoch: epoch),
       query: {'snapshot_id': snapshotId},
     );
     final disappear = _asMap(data['will_disappear']);
@@ -324,9 +332,18 @@ class DioSyncApi implements SyncApi {
   }
 
   @override
-  Future<List<RemoteSnapshot>> listSnapshots(String bookId) async {
-    final data = await _get(_syncPath(bookId, 'snapshots'), _options());
-    final items = data is List ? data : data['snapshots'];
+  Future<List<RemoteSnapshot>> listSnapshots({
+    required String bookId,
+    required int epoch,
+  }) async {
+    final response = await _guard(
+      () => dio.get<dynamic>(
+        _syncPath(bookId, 'snapshots'),
+        options: _options(epoch: epoch),
+      ),
+    );
+    final raw = response.data;
+    final items = raw is List ? raw : _asMap(raw)['snapshots'];
     if (items is! List) return const [];
     return [
       for (final item in items)
@@ -337,12 +354,13 @@ class DioSyncApi implements SyncApi {
   @override
   Future<SnapshotDownload> downloadSnapshot({
     required String bookId,
+    required int epoch,
     required String snapshotId,
   }) async {
     final response = await _guard(
       () => dio.get<ResponseBody>(
         _syncPath(bookId, 'snapshots/$snapshotId/download'),
-        options: _options().copyWith(responseType: ResponseType.stream),
+        options: _options(epoch: epoch).copyWith(responseType: ResponseType.stream),
       ),
     );
     final headers = response.headers;

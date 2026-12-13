@@ -262,6 +262,125 @@ void main() {
         ),
       );
     });
+
+    test('5 个同步接口携带 X-Sync-Epoch 且正确解析顶层 JSON 数组响应', () async {
+      final requests = <RequestOptions>[];
+      final dio = Dio();
+      dio.httpClientAdapter = _StubHttpAdapter((options) async {
+        requests.add(options);
+        if (options.path.endsWith('/sync/conflicts')) {
+          return _jsonResponse([
+            {
+              'conflict_id': 'c1',
+              'entity': 'transactions',
+              'row_id': 'tx1',
+              'base_version': 1,
+              'server_version': 2,
+              'server_row': {'id': 'tx1', 'amount': 500},
+              'incoming_fields': {'amount': 600},
+              'status': 'OPEN',
+            },
+          ]);
+        }
+        if (options.path.endsWith('/resolve')) {
+          return _jsonResponse({
+            'conflict_id': 'c1',
+            'status': 'RESOLVED',
+            'resolution': 'KEEP_SERVER',
+            'version': 2,
+            'new_version': 2,
+            'resolved_by_display_name': 'Alice',
+          });
+        }
+        if (options.path.endsWith('/restore/impact')) {
+          return _jsonResponse({
+            'snapshot_id': 's1',
+            'snapshot_seq': 5,
+            'current_seq': 9,
+            'will_disappear': {'count': 1, 'by_member': [], 'samples': []},
+            'will_revert': {'count': 0},
+            'will_resurrect': {'count': 0},
+          });
+        }
+        if (options.path.endsWith('/sync/snapshots')) {
+          return _jsonResponse([
+            {
+              'snapshot_id': 's1',
+              'sync_epoch': 3,
+              'snapshot_seq': 5,
+              'format_version': 1,
+              'trigger_type': 'MANUAL',
+              'status': 'READY',
+              'checksum_sha256': 'abc',
+              'size_bytes': 123,
+            },
+          ]);
+        }
+        return ResponseBody.fromString(
+          '{"format_version":1,"tables":{}}',
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+            'X-Checksum-Sha256': ['abc'],
+            'X-Format-Version': ['1'],
+          },
+        );
+      });
+
+      final api = DioSyncApi(dio: dio, deviceId: 'dev-1');
+      final conflicts = await api.listConflicts(
+        bookId: 'b1',
+        epoch: 3,
+        status: 'OPEN',
+      );
+      expect(conflicts, hasLength(1));
+      expect(conflicts.single.conflictId, 'c1');
+
+      final resolved = await api.resolveConflict(
+        bookId: 'b1',
+        epoch: 3,
+        request: const ResolveConflictRequest(
+          conflictId: 'c1',
+          resolution: ConflictResolution.keepServer,
+          expectedServerVersion: 2,
+          expectedOpenConflictIds: ['c1'],
+        ),
+      );
+      expect(resolved.newVersion, 2);
+      expect(resolved.resolvedByName, 'Alice');
+
+      final impact = await api.restoreImpact(
+        bookId: 'b1',
+        epoch: 3,
+        snapshotId: 's1',
+      );
+      expect(impact.willDisappearCount, 1);
+
+      final snaps = await api.listSnapshots(bookId: 'b1', epoch: 3);
+      expect(snaps, hasLength(1));
+      expect(snaps.single.id, 's1');
+
+      final dl = await api.downloadSnapshot(
+        bookId: 'b1',
+        epoch: 3,
+        snapshotId: 's1',
+      );
+      expect(dl.checksumSha256, 'abc');
+
+      expect(requests, hasLength(5));
+      for (final req in requests) {
+        expect(req.headers['X-Sync-Epoch'], '3', reason: req.path);
+      }
+    });
+
+    test('SyncRowCodec 拒绝浮点金额（底线 #1）', () {
+      expect(
+        () => SyncRowCodec.toLocalValues(SyncEntity.transactions, {
+          'amount': 12.34,
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
   });
 
   group('RestorePreviewHelper', () {

@@ -804,7 +804,11 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
           ),
         );
       }
-      await _unfreezeRowIfNoOpenTickets(SyncEntity.fromWire(entity), rowId);
+      await _unfreezeRowIfNoOpenTickets(
+        SyncEntity.fromWire(entity),
+        rowId,
+        applyServerRow: resolution == ConflictResolution.keepServer,
+      );
     });
   }
 
@@ -1437,8 +1441,7 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
     if (value is int) return Variable.withInt(value);
     if (value is bool) return Variable.withBool(value);
     if (value is String) return Variable.withString(value);
-    if (value is double) return Variable.withReal(value);
-    throw LedgerValidationException('不支持的绑定类型：${value.runtimeType}');
+    throw LedgerValidationException('不支持的绑定类型（同步表禁止浮点）：${value.runtimeType}');
   }
 
   /// 父分类先于子分类（层级最多两级）。
@@ -1783,12 +1786,14 @@ SET computed_balance = excluded.computed_balance,
     );
   }
 
-  /// 该行已无 OPEN 工单时解除冻结：`sync_status = 0`，并采用服务端最新行
-  /// （工单里的 `serverRowJson` 版本更高时立即应用，否则交给下一轮 Pull）。
+  /// 该行已无 OPEN 工单时解除冻结：`sync_status = 0`；
+  /// 仅当 [applyServerRow] 为 true（KEEP_SERVER 或服务端已消解）且工单里的
+  /// `serverRowJson` 版本更高时才覆盖本地行，避免 KEEP_INCOMING / MERGED 被旧服务端行回盖。
   Future<bool> _unfreezeRowIfNoOpenTickets(
     SyncEntity entity,
-    String rowId,
-  ) async {
+    String rowId, {
+    bool applyServerRow = true,
+  }) async {
     final open = await openTicketsForRow(entity.wireName, rowId);
     if (open.isNotEmpty) return false;
 
@@ -1798,31 +1803,33 @@ SET computed_balance = excluded.computed_balance,
 
     await _setSyncStatus(entity, rowId, SyncStatus.synced);
 
-    final tickets = await (select(syncConflicts)
-          ..where(
-            (t) => t.entity.equals(entity.wireName) & t.rowId.equals(rowId),
-          ))
-        .get();
-    for (final ticket in tickets.reversed) {
-      final serverRowJson = ticket.serverRowJson;
-      if (serverRowJson == null) continue;
-      final serverRow = jsonDecode(serverRowJson) as Map<String, Object?>;
-      final serverVersion =
-          ticket.serverVersion ?? _asIntOrNull(serverRow['version']);
-      if (serverVersion == null) continue;
-      if (serverVersion <= (local['version'] as int)) continue;
+    if (applyServerRow) {
+      final tickets = await (select(syncConflicts)
+            ..where(
+              (t) => t.entity.equals(entity.wireName) & t.rowId.equals(rowId),
+            ))
+          .get();
+      for (final ticket in tickets.reversed) {
+        final serverRowJson = ticket.serverRowJson;
+        if (serverRowJson == null) continue;
+        final serverRow = jsonDecode(serverRowJson) as Map<String, Object?>;
+        final serverVersion =
+            ticket.serverVersion ?? _asIntOrNull(serverRow['version']);
+        if (serverVersion == null) continue;
+        if (serverVersion <= (local['version'] as int)) continue;
 
-      final values = SyncRowCodec.toLocalValues(entity, serverRow);
-      await _updateRow(entity, rowId, {
-        'version': serverVersion,
-        'created_by': serverRow['created_by'],
-        'created_by_name': serverRow['created_by_display_name'],
-        'updated_by': serverRow['updated_by'],
-        'updated_by_name': serverRow['updated_by_display_name'],
-        'last_device_id': serverRow['last_device_id'],
-        ...values,
-      });
-      break;
+        final values = SyncRowCodec.toLocalValues(entity, serverRow);
+        await _updateRow(entity, rowId, {
+          'version': serverVersion,
+          'created_by': serverRow['created_by'],
+          'created_by_name': serverRow['created_by_display_name'],
+          'updated_by': serverRow['updated_by'],
+          'updated_by_name': serverRow['updated_by_display_name'],
+          'last_device_id': serverRow['last_device_id'],
+          ...values,
+        });
+        break;
+      }
     }
 
     final affected = <String>{};
