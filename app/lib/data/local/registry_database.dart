@@ -12,8 +12,9 @@ const bool _isRelease = bool.fromEnvironment('dart.vm.product');
 
 /// 目录库：纯本地，不同步、不进快照。
 ///
-/// **只有 `BookRegistry` 一张表，不含任何业务数据**，因此任何账本库的
-/// Hard Reset、还原、损坏重建都不会波及它。`schemaVersion` 与账本库各自独立。
+/// 仅包含账本目录（`BookRegistry`）与账号级认证暂停状态（`AccountAuthStates`），
+/// 不含任何业务数据，因此任何账本库的 Hard Reset、还原、损坏重建都不会波及它。
+/// `schemaVersion` 与账本库各自独立。
 @DriftDatabase(tables: [BookRegistry, AccountAuthStates])
 class RegistryDatabase extends _$RegistryDatabase {
   RegistryDatabase(super.e);

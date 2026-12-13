@@ -1807,7 +1807,14 @@ SET computed_balance = excluded.computed_balance,
     final openTickets = await openTicketsForRow(entity.wireName, row.id);
     if (openTickets.isEmpty) return;
 
-    final diff = SyncRowCodec.diffWireFields(entity, local, row.serverRow);
+    // 服务端 Pull 行默认省略 URL 级作用域字段 book_id；比较 Diff 前补齐避免误报差异。
+    final serverRowForDiff =
+        entity != SyncEntity.books &&
+            !row.serverRow.containsKey('book_id') &&
+            local['book_id'] != null
+        ? <String, Object?>{'book_id': local['book_id'], ...row.serverRow}
+        : row.serverRow;
+    final diff = SyncRowCodec.diffWireFields(entity, local, serverRowForDiff);
     final serverRowEncoded = jsonEncode(row.serverRow);
     final diffEncoded = jsonEncode(diff);
     final remoteUpdatedAtMs =
@@ -1825,7 +1832,9 @@ SET computed_balance = excluded.computed_balance,
           diffFieldsJson: Value(diffEncoded),
           remoteActorUserId: Value(row.updatedBy),
           remoteActorName: Value(row.updatedByName),
-          remoteDeviceId: Value(row.lastDeviceId),
+          remoteDeviceId: row.lastDeviceId != null
+              ? Value(row.lastDeviceId)
+              : const Value.absent(),
           remoteUpdatedAtMs: Value(remoteUpdatedAtMs),
         ),
       );

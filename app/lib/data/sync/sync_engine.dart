@@ -132,23 +132,26 @@ class SyncEngine {
   Timer? _periodicTimer;
   int? _lastLogPruneMs;
 
-  /// 账号级 `AUTH_REQUIRED`：落目录库（文档口径），引擎侧同时停止全部调度。
-  bool _authRequired = false;
-  bool _authClearedInSession = false;
+  /// 账号级 `AUTH_REQUIRED`：按 userId 隔离并落目录库（`05 §2`），停止该账号全部调度。
+  final Set<String> _authRequiredUsers = <String>{};
+  final Set<String> _authClearedUsers = <String>{};
   final Set<String> _knownUserIds = <String>{};
 
-  bool get authRequired => _authRequired;
+  bool get authRequired => _authRequiredUsers.isNotEmpty;
 
-  /// 重新登录成功后调用，恢复调度并清除目录库持久化暂停态。
+  bool isAuthRequiredFor(String userId) => _authRequiredUsers.contains(userId);
+
+  /// 重新登录成功后调用，恢复该账号调度并清除目录库持久化暂停态。
   Future<void> clearAuthRequired({String? userId}) async {
-    _authRequired = false;
-    _authClearedInSession = true;
     final targets = <String>{
       ?userId,
       if (userId == null) ?_activeUserId,
       if (userId == null) ..._knownUserIds,
+      if (userId == null) ..._authRequiredUsers,
     };
     for (final targetUser in targets) {
+      _authRequiredUsers.remove(targetUser);
+      _authClearedUsers.add(targetUser);
       final registry = await openRegistry(targetUser);
       await SyncCatalogStore(
         registry,
@@ -159,23 +162,23 @@ class SyncEngine {
 
   Future<bool> _isAuthPaused(String userId) async {
     _knownUserIds.add(userId);
-    if (_authRequired) return true;
-    if (_authClearedInSession) return false;
+    if (_authRequiredUsers.contains(userId)) return true;
+    if (_authClearedUsers.contains(userId)) return false;
     final registry = await openRegistry(userId);
     final persisted = await SyncCatalogStore(
       registry,
       clock: _clock,
     ).isAuthRequired(userId);
     if (persisted) {
-      _authRequired = true;
+      _authRequiredUsers.add(userId);
     }
     return persisted;
   }
 
   Future<void> _markAuthRequired(String userId) async {
     _knownUserIds.add(userId);
-    _authRequired = true;
-    _authClearedInSession = false;
+    _authRequiredUsers.add(userId);
+    _authClearedUsers.remove(userId);
     final registry = await openRegistry(userId);
     await SyncCatalogStore(
       registry,
@@ -478,9 +481,9 @@ class SyncEngine {
   }
 
   Future<bool> _canContinue(SyncDao dao) async {
-    if (_authRequired) return false;
     final state = await dao.readState();
     if (state == null) return false;
+    if (_authRequiredUsers.contains(state.userId)) return false;
     return !state.syncPaused &&
         state.membershipStatus == MembershipStatus.active;
   }
