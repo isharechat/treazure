@@ -1,0 +1,10 @@
+targets:
+  $default:
+    builders:
+      drift_dev:
+        options:
+          databases:
+            app_database: lib/data/local/app_database.dart
+            registry_database: lib/data/local/registry_database.dart
+          schema_dir: drift_schemas/
+          test_dir: test/database/migrations/
