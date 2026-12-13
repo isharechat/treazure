@@ -1,32 +1,121 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import 'app/treazure_controller.dart';
+import 'ui/pages/main_shell_page.dart';
+import 'ui/theme/treazure_theme.dart';
+
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const TreazureApp());
 }
 
-/// 应用外壳。数据层与同步引擎由后续 issue 接入，本层不直接触碰数据库。
-class TreazureApp extends StatelessWidget {
-  const TreazureApp({super.key});
+class TreazureApp extends StatefulWidget {
+  const TreazureApp({super.key, this.controller});
+
+  /// 允许测试注入已构造好的控制器；生产入口自动创建默认装配实例。
+  final TreazureController? controller;
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Treazure',
-      theme: ThemeData(colorScheme: .fromSeed(seedColor: Colors.teal)),
-      home: const LedgerShellPage(),
-    );
-  }
+  State<TreazureApp> createState() => _TreazureAppState();
 }
 
-/// 账本外壳页：占位，等待记账动线与同步状态接入。
-class LedgerShellPage extends StatelessWidget {
-  const LedgerShellPage({super.key});
+class _TreazureAppState extends State<TreazureApp> with WidgetsBindingObserver {
+  TreazureController? _controller;
+  bool _ownsController = false;
+  Object? _bootError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.controller != null && widget.controller!.initialized) {
+      _controller = widget.controller;
+    } else {
+      _initController();
+    }
+  }
+
+  Future<void> _initController() async {
+    try {
+      if (widget.controller != null) {
+        _controller = widget.controller;
+        if (!_controller!.initialized) {
+          await _controller!.initialize(autoSync: false);
+        }
+      } else {
+        _ownsController = true;
+        final ctrl = await TreazureController.createDefault();
+        await ctrl.initialize();
+        _controller = ctrl;
+      }
+      if (mounted) setState(() {});
+    } on Object catch (e) {
+      if (mounted) setState(() => _bootError = e);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final ctrl = _controller;
+      if (ctrl != null && ctrl.initialized) {
+        unawaited(ctrl.onAppForeground());
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_ownsController) {
+      _controller?.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Treazure')),
-      body: const Center(child: Text('本地数据层已就绪')),
+    final ctrl = _controller;
+    if (_bootError != null) {
+      return MaterialApp(
+        title: 'Treazure',
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        darkTheme: buildTreazureMaterialTheme(TreazureTheme.dark),
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('启动本地记账环境时遇到问题：$_bootError'),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (ctrl == null) {
+      return MaterialApp(
+        title: 'Treazure',
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        darkTheme: buildTreazureMaterialTheme(TreazureTheme.dark),
+        home: const Scaffold(
+          body: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
+
+    return ListenableBuilder(
+      listenable: ctrl,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'Treazure',
+          theme: buildTreazureMaterialTheme(TreazureTheme.light),
+          darkTheme: buildTreazureMaterialTheme(TreazureTheme.dark),
+          themeMode: ctrl.themeMode,
+          home: MainShellPage(controller: ctrl),
+        );
+      },
     );
   }
 }
