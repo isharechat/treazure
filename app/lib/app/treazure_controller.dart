@@ -1,0 +1,1920 @@
+/// Treazure 应用状态总控：连接本地 Drift 双库、SyncEngine、认证/共享接口与 UI。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:drift/drift.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../core/logging/structured_log.dart';
+import '../data/local/app_database.dart';
+import '../data/local/connection/connection_manager.dart';
+import '../data/local/connection/native_connection.dart';
+import '../data/local/daos/ledger_dao.dart';
+import '../data/local/daos/sync_dao.dart';
+import '../data/local/registry_database.dart';
+import '../data/local/safe_database_opener.dart';
+import '../data/local/session_storage.dart';
+import '../data/remote/dio_auth_book_api.dart';
+import '../data/remote/dio_sync_api.dart';
+import '../data/sync/sync_catalog.dart';
+import '../data/sync/sync_engine.dart';
+import '../data/sync/sync_outcome.dart';
+import '../data/sync/sync_results.dart';
+import '../domain/ledger/ledger_rules.dart';
+import '../domain/ledger/money.dart';
+import '../domain/seed/seed_ids.dart';
+import '../domain/sync/app_terminology.dart';
+import '../domain/sync/auth_models.dart';
+import '../domain/sync/pause_reason.dart';
+import '../domain/sync/sync_api.dart';
+import '../domain/sync/sync_entity.dart';
+import '../domain/sync/sync_models.dart';
+import '../domain/sync/sync_trigger.dart';
+
+/// 账单视图模型（联接账户、分类与同步/冲突元数据）。
+class TransactionViewItem {
+  const TransactionViewItem({
+    required this.row,
+    required this.accountName,
+    required this.accountCurrency,
+    this.toAccountName,
+    this.toAccountCurrency,
+    this.categoryName,
+    this.categoryIcon,
+    this.categoryColorHex,
+  });
+
+  final LedgerTransaction row;
+  final String accountName;
+  final String accountCurrency;
+  final String? toAccountName;
+  final String? toAccountCurrency;
+  final String? categoryName;
+  final String? categoryIcon;
+  final String? categoryColorHex;
+}
+
+/// 预览模式只读数据快照。
+class PreviewSnapshotData {
+  const PreviewSnapshotData({
+    required this.snapshotId,
+    required this.epoch,
+    required this.snapshotSeq,
+    required this.book,
+    required this.accounts,
+    required this.balances,
+    required this.categories,
+    required this.transactions,
+  });
+
+  final String snapshotId;
+  final int epoch;
+  final int snapshotSeq;
+  final Book? book;
+  final List<Account> accounts;
+  final Map<String, int> balances;
+  final List<Category> categories;
+  final List<LedgerTransaction> transactions;
+}
+
+/// 本地未同步改变分类统计（用于 409 三选一向导与 Hard Reset 二次确认）。
+class LocalUnsyncedBreakdown {
+  const LocalUnsyncedBreakdown({
+    required this.offlineCreatedTxs,
+    required this.modifiedSyncedTxs,
+    required this.deletedSyncedTxs,
+    required this.otherDirtyRows,
+    required this.openConflicts,
+  });
+
+  final List<LedgerTransaction> offlineCreatedTxs;
+  final List<LedgerTransaction> modifiedSyncedTxs;
+  final List<LedgerTransaction> deletedSyncedTxs;
+  final int otherDirtyRows;
+  final int openConflicts;
+
+  int get totalDirtyRows =>
+      offlineCreatedTxs.length +
+      modifiedSyncedTxs.length +
+      deletedSyncedTxs.length +
+      otherDirtyRows;
+
+  bool get hasChanges => totalDirtyRows > 0 || openConflicts > 0;
+}
+
+class TreazureController extends ChangeNotifier {
+  TreazureController({
+    required this.sessionStorage,
+    required this.tokenStore,
+    required this.dbManager,
+    required this.syncApi,
+    required this.authBookApi,
+    required this.syncEngine,
+    required this.log,
+    Future<File> Function(String userId, String bookId)? bookFileProvider,
+    Future<File> Function(String userId, String bookId)? previewFileProvider,
+    QueryExecutor Function(File file)? previewExecutorProvider,
+    Future<void> Function(AppDatabase db)? healthProbe,
+    int Function()? clock,
+  }) : _bookFileProvider = bookFileProvider ?? bookDatabaseFile,
+       _previewFileProvider = previewFileProvider ?? previewDatabaseFile,
+       _previewExecutorProvider =
+           previewExecutorProvider ?? openReadOnlyDatabaseFile,
+       _clock = clock ?? _systemClock,
+       _dbProvider = syncEngine.databases is LocalDatabaseProvider
+           ? syncEngine.databases as LocalDatabaseProvider
+           : null {
+    _safeOpener = SafeDatabaseOpener(
+      manager: dbManager,
+      log: log,
+      bookFileProvider: _bookFileProvider,
+      healthProbe: healthProbe,
+      clock: _clock,
+    );
+  }
+
+  /// 生产环境默认装配入口。
+  static Future<TreazureController> createDefault({
+    String baseUrl = kDefaultApiBaseUrl,
+  }) async {
+    final storage = FileSessionStorage();
+    final tokenStore = PersistentSyncTokenStore(storage);
+    final session = await tokenStore.snapshot();
+    final log = await openLocalStructuredLog();
+    wireForeignKeyViolationLogging(log);
+
+    final manager = LocalDatabaseManager();
+    final dbProvider = LocalDatabaseProvider(manager);
+    final dio = createTreazureDio(baseUrl: baseUrl, tokenStore: tokenStore);
+    final syncApi = DioSyncApi(dio: dio, deviceId: session.deviceId);
+    final authBookApi = DioAuthBookApi(dio: dio, deviceId: session.deviceId);
+    final engine = SyncEngine(
+      api: syncApi,
+      databases: dbProvider,
+      openRegistry: manager.openRegistry,
+      log: log,
+      deviceId: session.deviceId,
+    );
+
+    return TreazureController(
+      sessionStorage: storage,
+      tokenStore: tokenStore,
+      dbManager: manager,
+      syncApi: syncApi,
+      authBookApi: authBookApi,
+      syncEngine: engine,
+      log: log,
+    );
+  }
+
+  static int _systemClock() => DateTime.now().toUtc().millisecondsSinceEpoch;
+
+  final SessionStorage sessionStorage;
+  final PersistentSyncTokenStore tokenStore;
+  final LocalDatabaseManager dbManager;
+  final SyncApi syncApi;
+  final AuthBookApi authBookApi;
+  final SyncEngine syncEngine;
+  final LocalStructuredLog log;
+  final Future<File> Function(String userId, String bookId) _bookFileProvider;
+  final Future<File> Function(String userId, String bookId) _previewFileProvider;
+  final QueryExecutor Function(File file) _previewExecutorProvider;
+  final int Function() _clock;
+  final LocalDatabaseProvider? _dbProvider;
+  late final SafeDatabaseOpener _safeOpener;
+
+  // —— 状态 ——
+  bool _initialized = false;
+  bool _disposed = false;
+  bool _busy = false;
+  String? _statusMessage;
+  SessionSnapshot _session = const SessionSnapshot(deviceId: 'init');
+  RegistryDatabase? _registry;
+  AppDatabase? _activeDb;
+  String? _activeBookId;
+
+  List<BookEntry> _books = const [];
+  final Map<String, List<RemoteMember>> _membersByBook = {};
+  Book? _currentBook;
+  SyncState? _currentSyncState;
+  List<Account> _accounts = const [];
+  Map<String, int> _accountBalances = const {};
+  List<Category> _categories = const [];
+  List<LedgerTransaction> _transactions = const [];
+  List<SyncConflict> _openConflicts = const [];
+  List<SyncConflict> _historyConflicts = const [];
+  List<LedgerTransaction> _rejectedTransactions = const [];
+  List<Account> _rejectedAccounts = const [];
+  List<Category> _rejectedCategories = const [];
+  SyncOutboxBatch? _pendingOutboxBatch;
+  int? _backoffRemainingSeconds;
+  Timer? _backoffTimer;
+
+  List<RemoteSnapshot> _snapshots = const [];
+  PreviewSnapshotData? _previewData;
+  CorruptRescueNotice? _corruptRescueNotice;
+  SyncRoundResult? _lastSyncResult;
+  EpochChange? _lastEpochChange;
+
+  // —— Getters ——
+  bool get initialized => _initialized;
+  bool get busy => _busy;
+  String? get statusMessage => _statusMessage;
+  String get deviceId => _session.deviceId;
+  AuthSession? get authSession => _session.auth;
+  bool get isGuest => _session.auth == null;
+  String get currentUserId => _session.auth?.userId ?? kGuestUserId;
+  String get currentDisplayName => _session.auth?.displayName ?? '本地游客';
+  bool get authRequired => syncEngine.authRequired;
+
+  ThemeMode get themeMode {
+    switch (_session.themeMode) {
+      case 'light':
+        return ThemeMode.light;
+      case 'dark':
+        return ThemeMode.dark;
+      default:
+        return ThemeMode.system;
+    }
+  }
+
+  List<BookEntry> get books => _books;
+  String? get activeBookId => _activeBookId;
+  BookEntry? get activeBookEntry {
+    final id = _activeBookId;
+    if (id == null) return null;
+    for (final b in _books) {
+      if (b.bookId == id) return b;
+    }
+    return null;
+  }
+
+  Book? get currentBook => _currentBook;
+  SyncState? get currentSyncState => _currentSyncState;
+  bool get isReadOnlyBook {
+    final entry = activeBookEntry;
+    if (entry != null && entry.readOnly) return true;
+    final state = _currentSyncState;
+    if (state == null) return false;
+    return state.membershipStatus != MembershipStatus.active ||
+        PauseReason.isTerminal(state.pauseReason);
+  }
+
+  bool get isOwner =>
+      (_currentSyncState?.role ?? activeBookEntry?.role ?? BookRole.owner) ==
+      BookRole.owner;
+
+  List<RemoteMember> membersOf(String bookId) =>
+      _membersByBook[bookId] ?? const [];
+
+  List<Account> get accounts => _accounts;
+  List<Account> get activeAccounts =>
+      _accounts.where((a) => !a.isDeleted).toList();
+  Map<String, int> get accountBalances => _accountBalances;
+  List<Category> get categories => _categories;
+  List<Category> get activeCategories =>
+      _categories.where((c) => !c.isDeleted).toList();
+  List<LedgerTransaction> get transactions => _transactions;
+  List<LedgerTransaction> get activeTransactions =>
+      _transactions.where((t) => !t.isDeleted).toList();
+
+  List<SyncConflict> get openConflicts => _openConflicts;
+  List<SyncConflict> get historyConflicts => _historyConflicts;
+  List<LedgerTransaction> get rejectedTransactions => _rejectedTransactions;
+  List<Account> get rejectedAccounts => _rejectedAccounts;
+  List<Category> get rejectedCategories => _rejectedCategories;
+  int get totalRejectedCount =>
+      _rejectedTransactions.length +
+      _rejectedAccounts.length +
+      _rejectedCategories.length;
+
+  int? get backoffRemainingSeconds => _backoffRemainingSeconds;
+  List<RemoteSnapshot> get snapshots => _snapshots;
+  PreviewSnapshotData? get previewData => _previewData;
+  bool get isPreviewing =>
+      _previewData != null ||
+      _currentSyncState?.pauseReason == PauseReason.restorePreview;
+  CorruptRescueNotice? get corruptRescueNotice => _corruptRescueNotice;
+  SyncRoundResult? get lastSyncResult => _lastSyncResult;
+  EpochChange? get lastEpochChange => _lastEpochChange;
+
+  PendingRestoreIntent? pendingRestoreFor(String bookId) =>
+      _session.pendingRestores[bookId];
+  TransferRequestInfo? pendingTransferFor(String bookId) =>
+      _session.pendingTransfers[bookId];
+
+  LedgerDao? get activeLedgerDao =>
+      _activeDb == null ? null : LedgerDao(_activeDb!, clock: _clock);
+  SyncDao? get activeSyncDao =>
+      _activeDb == null ? null : SyncDao(_activeDb!, clock: _clock);
+
+  // ------------------------------------------------------------------
+  // 启动与生命周期
+  // ------------------------------------------------------------------
+
+  Future<void> initialize({bool autoSync = true}) async {
+    _session = await tokenStore.snapshot();
+    syncEngine.setActiveUser(isGuest ? null : currentUserId);
+    await _loadUserWorkspace(autoSelectFirst: true);
+    if (!isGuest && autoSync) {
+      syncEngine.start();
+      unawaited(refreshRemoteBooksAndSync());
+    }
+    _initialized = true;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _backoffTimer?.cancel();
+    syncEngine.stop();
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) {
+      super.notifyListeners();
+    }
+  }
+
+  void _safeNotify() => notifyListeners();
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    final value = switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
+    _session = _session.copyWith(themeMode: value);
+    await tokenStore.updateSnapshot(_session);
+    notifyListeners();
+  }
+
+  Future<void> onAppForeground() async {
+    if (isGuest) return;
+    final results = await syncEngine.onForeground(currentUserId);
+    if (results.isNotEmpty) {
+      _lastSyncResult = results.last;
+    }
+    await reloadActiveBook();
+  }
+
+  Future<void> onNetworkRecovered() async {
+    if (isGuest) return;
+    await syncEngine.onNetworkRecovered(currentUserId);
+    await reloadActiveBook();
+  }
+
+  void dismissStatusMessage() {
+    _statusMessage = null;
+    notifyListeners();
+  }
+
+  void dismissCorruptRescueNotice() {
+    _corruptRescueNotice = null;
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------------
+  // 认证与游客认领
+  // ------------------------------------------------------------------
+
+  Future<List<BookEntry>> listGuestBooks() async {
+    final guestReg = await dbManager.openRegistry(kGuestUserId);
+    return (guestReg.select(guestReg.bookRegistry)
+          ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+        .get();
+  }
+
+  Future<void> registerAccount({
+    required String username,
+    required String password,
+    required String displayName,
+    bool claimGuestBooks = true,
+  }) async {
+    await _runBusy(() async {
+      final session = await authBookApi.register(
+        username: username,
+        password: password,
+        displayName: displayName,
+      );
+      await _finishAuthentication(session, claimGuestBooks: claimGuestBooks);
+    });
+  }
+
+  Future<void> loginAccount({
+    required String username,
+    required String password,
+    bool claimGuestBooks = true,
+  }) async {
+    await _runBusy(() async {
+      final session = await authBookApi.login(
+        username: username,
+        password: password,
+      );
+      await _finishAuthentication(session, claimGuestBooks: claimGuestBooks);
+    });
+  }
+
+  Future<void> _finishAuthentication(
+    AuthSession session, {
+    required bool claimGuestBooks,
+  }) async {
+    final previousGuestBooks = claimGuestBooks
+        ? await listGuestBooks()
+        : const <BookEntry>[];
+
+    _session = _session.copyWith(auth: session, clearActiveBookId: true);
+    await tokenStore.updateSnapshot(_session);
+    syncEngine.clearAuthRequired();
+    syncEngine.setActiveUser(session.userId);
+
+    if (previousGuestBooks.isNotEmpty) {
+      await _claimGuestBooksInto(session.userId, previousGuestBooks);
+    }
+
+    await _loadUserWorkspace(autoSelectFirst: true);
+    await refreshRemoteBooksAndSync();
+    syncEngine.start();
+  }
+
+  Future<void> _claimGuestBooksInto(
+    String userId,
+    List<BookEntry> guestBooks,
+  ) async {
+    await dbManager.closeAllForUser(kGuestUserId);
+    final userReg = await dbManager.openRegistry(userId);
+    final guestReg = await dbManager.openRegistry(kGuestUserId);
+
+    for (final entry in guestBooks) {
+      final srcFile = await _bookFileProvider(kGuestUserId, entry.bookId);
+      final dstFile = await _bookFileProvider(userId, entry.bookId);
+      if (await srcFile.exists()) {
+        if (!await dstFile.parent.exists()) {
+          await dstFile.parent.create(recursive: true);
+        }
+        await srcFile.copy(dstFile.path);
+        final dstDb = await dbManager.openBook(
+          userId,
+          entry.bookId,
+          readOnly: false,
+        );
+        await dstDb.customUpdate(
+          'UPDATE sync_states SET user_id = ? WHERE book_id = ?',
+          variables: [Variable.withString(userId), Variable.withString(entry.bookId)],
+          updates: {dstDb.syncStates},
+        );
+        await dbManager.closeBook(userId, entry.bookId);
+      }
+      await userReg
+          .into(userReg.bookRegistry)
+          .insertOnConflictUpdate(
+            BookRegistryCompanion.insert(
+              bookId: entry.bookId,
+              fileName: bookFileName(userId, entry.bookId),
+              displayName: entry.displayName,
+              currency: Value(entry.currency),
+              role: BookRole.owner,
+              membershipStatus: MembershipStatus.active,
+              readOnly: const Value(false),
+              memberCount: const Value(1),
+              membershipUpdatedAtMs: _clock(),
+              isDefault: Value(entry.isDefault),
+              sortOrder: Value(entry.sortOrder),
+            ),
+          );
+    }
+
+    await guestReg.delete(guestReg.bookRegistry).go();
+    await dbManager.closeAllForUser(kGuestUserId);
+    if (guestBooks.isNotEmpty) {
+      _session = _session.copyWith(activeBookId: guestBooks.first.bookId);
+      await tokenStore.updateSnapshot(_session);
+    }
+  }
+
+  Future<void> logout() async {
+    await _runBusy(() async {
+      final refresh = _session.auth?.refreshToken;
+      try {
+        await authBookApi.logout(refresh);
+      } on Object {
+        // 本地登出必须能完成，不因离线卡住。
+      }
+      syncEngine.stop();
+      syncEngine.setActiveUser(null);
+      if (!isGuest) {
+        await dbManager.closeAllForUser(currentUserId);
+      }
+      _activeDb = null;
+      _activeBookId = null;
+      _previewData = null;
+      _membersByBook.clear();
+      _session = _session.copyWith(clearAuth: true, clearActiveBookId: true);
+      await tokenStore.updateSnapshot(_session);
+      await _loadUserWorkspace(autoSelectFirst: true);
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 账本目录、建账与切换
+  // ------------------------------------------------------------------
+
+  Future<void> _loadUserWorkspace({required bool autoSelectFirst}) async {
+    _registry = await dbManager.openRegistry(currentUserId);
+    await _reloadBooksList();
+
+    final preferred = _session.activeBookId;
+    if (preferred != null && _books.any((b) => b.bookId == preferred)) {
+      await _openBook(preferred);
+      return;
+    }
+
+    if (autoSelectFirst && _books.isNotEmpty) {
+      final defaultBook = _books.firstWhere(
+        (b) => b.isDefault,
+        orElse: () => _books.first,
+      );
+      await _openBook(defaultBook.bookId);
+      return;
+    }
+
+    _activeBookId = null;
+    _activeDb = null;
+    _clearActiveBookState();
+  }
+
+  Future<void> _reloadBooksList() async {
+    final reg = _registry;
+    if (reg == null) {
+      _books = const [];
+      return;
+    }
+    _books = await (reg.select(reg.bookRegistry)
+          ..orderBy([
+            (t) => OrderingTerm.desc(t.isDefault),
+            (t) => OrderingTerm.asc(t.sortOrder),
+            (t) => OrderingTerm.asc(t.displayName),
+          ]))
+        .get();
+  }
+
+  Future<void> refreshRemoteBooksAndSync() async {
+    if (isGuest) return;
+    try {
+      final remoteBooks = await syncApi.listBooks();
+      for (final b in remoteBooks) {
+        _membersByBook[b.bookId] = b.members;
+      }
+      final reg = _registry ?? await dbManager.openRegistry(currentUserId);
+      _registry = reg;
+      final catalog = SyncCatalogStore(reg, clock: _clock);
+      await catalog.refresh(currentUserId, remoteBooks);
+      await _reloadBooksList();
+
+      // 对于云端有、本地还没有文件的共享账本，初始化 Joined 状态并准备 Snapshot 拉取。
+      for (final b in remoteBooks) {
+        if (b.isReadOnly) continue;
+        final file = await _bookFileProvider(currentUserId, b.bookId);
+        if (!await file.exists()) {
+          final db = await dbManager.openBook(
+            currentUserId,
+            b.bookId,
+            readOnly: false,
+          );
+          final dao = SyncDao(db, clock: _clock);
+          if (await dao.readState() == null) {
+            await dao.initJoinedBookState(
+              bookId: b.bookId,
+              userId: currentUserId,
+              deviceId: deviceId,
+              role: b.role,
+              epoch: b.epoch ?? 1,
+            );
+          }
+          if (b.bookId != _activeBookId) {
+            await dbManager.closeBook(currentUserId, b.bookId);
+          }
+        }
+      }
+
+      if (_activeBookId == null && _books.isNotEmpty) {
+        await _openBook(_books.first.bookId);
+      } else {
+        await syncEngine.syncAll(currentUserId, trigger: SyncTrigger.manual);
+        await reloadActiveBook();
+      }
+    } on SyncApiException catch (e) {
+      if (e.code == SyncErrorCode.authRequired || e.isUnauthorized) {
+        notifyListeners();
+      } else {
+        _statusMessage = humanizeApiError(e.code, e.message);
+      }
+    } on Object {
+      // 离线时不阻塞本地浏览。
+    }
+    notifyListeners();
+  }
+
+  Future<void> switchBook(String bookId) async {
+    await _runBusy(() async {
+      await _openBook(bookId);
+    });
+  }
+
+  Future<void> _openBook(String bookId) async {
+    final previous = _activeBookId;
+    if (previous != null && previous != bookId) {
+      _dbProvider?.unpin(currentUserId, previous);
+    }
+
+    final entry = _books.cast<BookEntry?>().firstWhere(
+      (b) => b?.bookId == bookId,
+      orElse: () => null,
+    );
+    final readOnly = entry?.readOnly ?? false;
+    final role = entry?.role ?? BookRole.owner;
+
+    final result = await _safeOpener.openBookSafely(
+      userId: currentUserId,
+      bookId: bookId,
+      readOnly: readOnly,
+      deviceId: deviceId,
+      role: role,
+      epoch: 1,
+      syncEngine: isGuest ? null : syncEngine,
+      isGuest: isGuest,
+    );
+
+    _activeBookId = bookId;
+    _activeDb = result.database;
+    if (!readOnly) {
+      _dbProvider?.pin(currentUserId, bookId);
+    }
+    if (result.rescueNotice != null) {
+      _corruptRescueNotice = result.rescueNotice;
+    }
+
+    _session = _session.copyWith(activeBookId: bookId);
+    await tokenStore.updateSnapshot(_session);
+    await reloadActiveBook();
+  }
+
+  /// 创建账本：如果已登录先向服务端注册，再仅在建账设备跑一次 `bootstrapBook`。
+  Future<String> createBook({
+    required String name,
+    String currency = 'CNY',
+    String? defaultAccountName,
+    int initialBalanceMinorUnits = 0,
+    bool seedCategories = true,
+    bool autoSync = true,
+  }) async {
+    late String bookId;
+    await _runBusy(() async {
+      bookId = newUuidV7();
+      final now = _clock();
+      var initialEpoch = 1;
+      var registeredNow = false;
+
+      if (!isGuest) {
+        try {
+          final regResult = await syncApi.registerBook(
+            bookId: bookId,
+            name: name.trim(),
+            currency: currency,
+            sortOrder: _books.length,
+            createdAtMs: now,
+            updatedAtMs: now,
+          );
+          initialEpoch = regResult.epoch;
+          registeredNow = true;
+        } on SyncApiException catch (e) {
+          if (e.code == SyncErrorCode.quotaExceeded ||
+              e.code == SyncErrorCode.bookIdTaken) {
+            rethrow;
+          }
+          // 网络不可用时允许先在本地建账，等下次联网 SyncEngine._ensureRegistered 再注册。
+        }
+      }
+
+      final db = await dbManager.openBook(currentUserId, bookId, readOnly: false);
+      final ledgerDao = LedgerDao(db, clock: _clock);
+      await ledgerDao.bootstrapBook(
+        bookId: bookId,
+        userId: currentUserId,
+        deviceId: deviceId,
+        name: name.trim(),
+        currency: currency,
+        sortOrder: _books.length,
+        seedCategories: seedCategories ? kDefaultBookSeedCategories : const [],
+      );
+      if (registeredNow) {
+        await SyncDao(db, clock: _clock).markRegistered(epoch: initialEpoch);
+      }
+
+      final accountLabel =
+          (defaultAccountName == null || defaultAccountName.trim().isEmpty)
+          ? '默认账户'
+          : defaultAccountName.trim();
+      await ledgerDao.createAccount(
+        name: accountLabel,
+        accountType: 'DEBIT',
+        currency: currency,
+        initialBalance: initialBalanceMinorUnits,
+      );
+
+      final reg = _registry ?? await dbManager.openRegistry(currentUserId);
+      _registry = reg;
+      await reg
+          .into(reg.bookRegistry)
+          .insertOnConflictUpdate(
+            BookRegistryCompanion.insert(
+              bookId: bookId,
+              fileName: bookFileName(currentUserId, bookId),
+              displayName: name.trim(),
+              currency: Value(currency),
+              role: BookRole.owner,
+              membershipStatus: MembershipStatus.active,
+              readOnly: const Value(false),
+              memberCount: const Value(1),
+              membershipUpdatedAtMs: now,
+              isDefault: Value(_books.isEmpty),
+              sortOrder: Value(_books.length),
+            ),
+          );
+
+      await _reloadBooksList();
+      await _openBook(bookId);
+
+      if (!isGuest && autoSync) {
+        unawaited(syncNow());
+      }
+    });
+    return bookId;
+  }
+
+  /// 输入 8 位邀请码加入共享账本（不生成种子，直接拉全量快照）。
+  Future<AcceptInviteResult> joinBookByCode(String code) async {
+    late AcceptInviteResult result;
+    await _runBusy(() async {
+      result = await authBookApi.acceptInvite(code);
+      final db = await dbManager.openBook(
+        currentUserId,
+        result.bookId,
+        readOnly: false,
+      );
+      final syncDao = SyncDao(db, clock: _clock);
+      if (await syncDao.readState() == null) {
+        await syncDao.initJoinedBookState(
+          bookId: result.bookId,
+          userId: currentUserId,
+          deviceId: deviceId,
+          role: result.role,
+          epoch: result.epoch,
+        );
+      }
+      await refreshRemoteBooksAndSync();
+      await _openBook(result.bookId);
+      await syncNow();
+    });
+    return result;
+  }
+
+  // ------------------------------------------------------------------
+  // 刷新当前账本数据
+  // ------------------------------------------------------------------
+
+  Future<void> reloadActiveBook() async {
+    if (_disposed) return;
+    final db = _activeDb;
+    if (db == null) {
+      _clearActiveBookState();
+      notifyListeners();
+      return;
+    }
+
+    _currentBook = await (db.select(db.books)..limit(1)).getSingleOrNull();
+    _currentSyncState = await (db.select(
+      db.syncStates,
+    )..limit(1)).getSingleOrNull();
+    _accounts = await (db.select(
+      db.accounts,
+    )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).get();
+
+    final balRows = await db.select(db.localAccountBalances).get();
+    _accountBalances = {for (final b in balRows) b.accountId: b.computedBalance};
+
+    _categories = await (db.select(
+      db.categories,
+    )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).get();
+
+    _transactions = await (db.select(
+      db.transactions,
+    )..orderBy([(t) => OrderingTerm.desc(t.occurredAtMs)])).get();
+
+    _openConflicts =
+        await (db.select(db.syncConflicts)
+              ..where((t) => t.state.equals(ConflictState.open))
+              ..orderBy([(t) => OrderingTerm.desc(t.openedAtMs)]))
+            .get();
+
+    _historyConflicts =
+        await (db.select(db.syncConflicts)
+              ..where((t) => t.state.equals(ConflictState.open).not())
+              ..orderBy([(t) => OrderingTerm.desc(t.openedAtMs)]))
+            .get();
+
+    _rejectedTransactions = await (db.select(
+      db.transactions,
+    )..where((t) => t.syncStatus.equals(SyncStatus.rejected))).get();
+    _rejectedAccounts = await (db.select(
+      db.accounts,
+    )..where((t) => t.syncStatus.equals(SyncStatus.rejected))).get();
+    _rejectedCategories = await (db.select(
+      db.categories,
+    )..where((t) => t.syncStatus.equals(SyncStatus.rejected))).get();
+
+    _pendingOutboxBatch = await (db.select(
+      db.syncOutbox,
+    )..limit(1)).getSingleOrNull();
+    _updateBackoffTimer();
+
+    if (_activeBookId != null && _registry != null) {
+      await SyncCatalogStore(
+        _registry!,
+        clock: _clock,
+      ).updateOpenConflictCount(_activeBookId!, _openConflicts.length);
+      await _reloadBooksList();
+    }
+
+    if (_currentSyncState?.pauseReason == PauseReason.epochMismatch &&
+        !isGuest &&
+        _activeBookId != null) {
+      unawaited(_refreshEpochChangeInfo(_activeBookId!));
+    }
+
+    if (_currentSyncState?.pauseReason == PauseReason.restorePreview &&
+        _previewData == null &&
+        _activeBookId != null) {
+      await _tryRestorePreviewView(_activeBookId!);
+    }
+
+    notifyListeners();
+  }
+
+  void _clearActiveBookState() {
+    _currentBook = null;
+    _currentSyncState = null;
+    _accounts = const [];
+    _accountBalances = const {};
+    _categories = const [];
+    _transactions = const [];
+    _openConflicts = const [];
+    _historyConflicts = const [];
+    _rejectedTransactions = const [];
+    _rejectedAccounts = const [];
+    _rejectedCategories = const [];
+    _pendingOutboxBatch = null;
+    _snapshots = const [];
+    _previewData = null;
+    _lastEpochChange = null;
+  }
+
+  void _updateBackoffTimer() {
+    _backoffTimer?.cancel();
+    final nextMs = _pendingOutboxBatch?.nextAttemptAtMs;
+    if (nextMs == null) {
+      _backoffRemainingSeconds = null;
+      return;
+    }
+    void tick() {
+      final deltaMs = nextMs - _clock();
+      if (deltaMs <= 0) {
+        _backoffRemainingSeconds = null;
+        _backoffTimer?.cancel();
+      } else {
+        _backoffRemainingSeconds = (deltaMs + 999) ~/ 1000;
+      }
+      notifyListeners();
+    }
+
+    tick();
+    if (_backoffRemainingSeconds != null) {
+      _backoffTimer = Timer.periodic(const Duration(seconds: 1), (_) => tick());
+    }
+  }
+
+  Future<void> _refreshEpochChangeInfo(String bookId) async {
+    try {
+      final state = await syncApi.fetchState(bookId);
+      _lastEpochChange = state.lastEpochChange;
+      notifyListeners();
+    } on Object {
+      // 无网络时使用本地默认文案。
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 业务记账与骨架管理（全部走 LedgerDao）
+  // ------------------------------------------------------------------
+
+  Future<String> createTransaction({
+    required String accountId,
+    required int txType,
+    required int amount,
+    required int occurredAtMs,
+    String? toAccountId,
+    String? categoryId,
+    int? toAmount,
+    int? tzOffsetMin,
+    String? note,
+  }) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    final id = await dao.createTransaction(
+      accountId: accountId,
+      txType: txType,
+      amount: amount,
+      occurredAtMs: occurredAtMs,
+      toAccountId: toAccountId,
+      categoryId: categoryId,
+      toAmount: toAmount,
+      tzOffsetMin: tzOffsetMin ?? DateTime.now().timeZoneOffset.inMinutes,
+      note: note,
+    );
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
+    return id;
+  }
+
+  Future<void> updateTransaction(
+    String id, {
+    String? accountId,
+    int? txType,
+    int? amount,
+    int? occurredAtMs,
+    String? toAccountId,
+    bool clearToAccount = false,
+    String? categoryId,
+    bool clearCategory = false,
+    int? toAmount,
+    bool clearToAmount = false,
+    int? tzOffsetMin,
+    String? note,
+    bool clearNote = false,
+  }) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    await dao.updateTransaction(
+      id,
+      accountId: accountId,
+      txType: txType,
+      amount: amount,
+      occurredAtMs: occurredAtMs,
+      toAccountId: toAccountId,
+      clearToAccount: clearToAccount,
+      categoryId: categoryId,
+      clearCategory: clearCategory,
+      toAmount: toAmount,
+      clearToAmount: clearToAmount,
+      tzOffsetMin: tzOffsetMin,
+      note: note,
+      clearNote: clearNote,
+    );
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
+  }
+
+  Future<void> softDeleteTransaction(String id) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    await dao.softDeleteTransaction(id);
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
+  }
+
+  Future<void> restoreTransaction(String id) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    await dao.restoreTransaction(id);
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
+  }
+
+  Future<String> createAccount({
+    required String name,
+    required String accountType,
+    required String currency,
+    int initialBalance = 0,
+    bool includeInNet = true,
+  }) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    final id = await dao.createAccount(
+      name: name,
+      accountType: accountType,
+      currency: currency,
+      initialBalance: initialBalance,
+      includeInNet: includeInNet,
+      sortOrder: _accounts.length,
+    );
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
+    return id;
+  }
+
+  Future<void> updateAccount(
+    String id, {
+    String? name,
+    String? accountType,
+    String? currency,
+    int? initialBalance,
+    bool? includeInNet,
+  }) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    await dao.updateAccount(
+      id,
+      name: name,
+      accountType: accountType,
+      currency: currency,
+      initialBalance: initialBalance,
+      includeInNet: includeInNet,
+    );
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
+  }
+
+  Future<void> softDeleteAccount(String id) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    await dao.softDeleteAccount(id);
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
+  }
+
+  Future<String> createCategory({
+    required String name,
+    required int txType,
+    required String icon,
+    String? colorHex,
+    String? parentId,
+  }) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    final id = await dao.createCategory(
+      name: name,
+      txType: txType,
+      icon: icon,
+      colorHex: colorHex,
+      parentId: parentId,
+      sortOrder: _categories.length,
+    );
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
+    return id;
+  }
+
+  Future<void> updateCategory(
+    String id, {
+    String? name,
+    String? icon,
+    String? colorHex,
+    String? parentId,
+    bool clearParent = false,
+  }) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    await dao.updateCategory(
+      id,
+      name: name,
+      icon: icon,
+      colorHex: colorHex,
+      parentId: parentId,
+      clearParent: clearParent,
+    );
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
+  }
+
+  Future<void> softDeleteCategory(String id) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    await dao.softDeleteCategory(id);
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
+  }
+
+  void _scheduleLocalWriteSync() {
+    if (isGuest || isReadOnlyBook || _activeBookId == null) return;
+    syncEngine.onLocalWrite(currentUserId, _activeBookId!);
+  }
+
+  // ------------------------------------------------------------------
+  // 净资产与视图聚合（按币种分组，禁止跨币种相加）
+  // ------------------------------------------------------------------
+
+  /// 返回按币种分组的净资产（仅统计 `includeInNet == true && !isDeleted` 账户）。
+  Map<String, int> netAssetsByCurrency() {
+    final totals = <String, int>{};
+    for (final a in _accounts) {
+      if (a.isDeleted || !a.includeInNet) continue;
+      final balance = _accountBalances[a.id] ?? a.initialBalance;
+      totals[a.currency] = (totals[a.currency] ?? 0) + balance;
+    }
+    return totals;
+  }
+
+  List<TransactionViewItem> buildTransactionViews({
+    int? filterTxType,
+    String? filterActorName,
+    String? searchQuery,
+    bool includeDeleted = false,
+  }) {
+    final accountMap = {for (final a in _accounts) a.id: a};
+    final catMap = {for (final c in _categories) c.id: c};
+    final query = searchQuery?.trim().toLowerCase();
+
+    final items = <TransactionViewItem>[];
+    for (final row in _transactions) {
+      if (!includeDeleted && row.isDeleted) continue;
+      if (filterTxType != null && row.txType != filterTxType) continue;
+      final actor = row.createdByName ?? currentDisplayName;
+      if (filterActorName != null && actor != filterActorName) continue;
+
+      final acc = accountMap[row.accountId];
+      final toAcc = row.toAccountId == null ? null : accountMap[row.toAccountId!];
+      final cat = row.categoryId == null ? null : catMap[row.categoryId!];
+
+      if (query != null && query.isNotEmpty) {
+        final noteMatch = (row.note ?? '').toLowerCase().contains(query);
+        final catMatch = (cat?.name ?? '').toLowerCase().contains(query);
+        final accMatch = (acc?.name ?? '').toLowerCase().contains(query);
+        final actorMatch = actor.toLowerCase().contains(query);
+        if (!noteMatch && !catMatch && !accMatch && !actorMatch) continue;
+      }
+
+      items.add(
+        TransactionViewItem(
+          row: row,
+          accountName: acc == null
+              ? '已删除账户'
+              : (acc.isDeleted ? '${acc.name}（已删除）' : acc.name),
+          accountCurrency: acc?.currency ?? (_currentBook?.currency ?? 'CNY'),
+          toAccountName: toAcc == null
+              ? null
+              : (toAcc.isDeleted ? '${toAcc.name}（已删除）' : toAcc.name),
+          toAccountCurrency: toAcc?.currency,
+          categoryName: cat == null
+              ? (row.txType == TxType.transfer ? '账户互转' : '未分类')
+              : (cat.isDeleted ? '${cat.name}（已删除）' : cat.name),
+          categoryIcon: cat?.icon,
+          categoryColorHex: cat?.colorHex,
+        ),
+      );
+    }
+    return items;
+  }
+
+  // ------------------------------------------------------------------
+  // 成员、邀请、转让、退出与删除
+  // ------------------------------------------------------------------
+
+  Future<BookInviteInfo> createInvite() async {
+    final bookId = _activeBookId;
+    if (bookId == null) throw StateError('未选择账本');
+    late BookInviteInfo info;
+    await _runBusy(() async {
+      info = await authBookApi.createInvite(bookId);
+    });
+    return info;
+  }
+
+  Future<void> revokeInvite(String inviteId) async {
+    final bookId = _activeBookId;
+    if (bookId == null) return;
+    await _runBusy(() async {
+      await authBookApi.revokeInvite(bookId: bookId, inviteId: inviteId);
+    });
+  }
+
+  Future<void> removeMember(String targetUserId) async {
+    final bookId = _activeBookId;
+    if (bookId == null) return;
+    await _runBusy(() async {
+      await authBookApi.removeMember(
+        bookId: bookId,
+        targetUserId: targetUserId,
+      );
+      await refreshRemoteBooksAndSync();
+    });
+  }
+
+  Future<void> leaveCurrentBook() async {
+    final bookId = _activeBookId;
+    if (bookId == null) return;
+    await _runBusy(() async {
+      await authBookApi.leaveBook(bookId);
+      final dao = activeSyncDao;
+      if (dao != null) {
+        await dao.markMembershipTerminal(
+          reason: PauseReason.memberRemoved,
+          membershipStatus: MembershipStatus.left,
+        );
+      }
+      if (_registry != null) {
+        await SyncCatalogStore(_registry!, clock: _clock).markReadOnly(
+          bookId: bookId,
+          membershipStatus: MembershipStatus.left,
+          removedAtMs: _clock(),
+        );
+      }
+      await dbManager.closeBook(currentUserId, bookId);
+      await _reloadBooksList();
+      await _openBook(bookId);
+    });
+  }
+
+  Future<void> deleteCurrentBook() async {
+    final bookId = _activeBookId;
+    if (bookId == null) return;
+    await _runBusy(() async {
+      if (!isGuest) {
+        await authBookApi.deleteBook(bookId);
+      } else {
+        await activeLedgerDao?.softDeleteBook();
+      }
+      if (_registry != null) {
+        await SyncCatalogStore(_registry!, clock: _clock).markReadOnly(
+          bookId: bookId,
+          membershipStatus: MembershipStatus.removed,
+          removedAtMs: _clock(),
+        );
+      }
+      await dbManager.closeBook(currentUserId, bookId);
+      await _reloadBooksList();
+      await _openBook(bookId);
+    });
+  }
+
+  Future<void> deleteReadOnlyLocalCopy(String bookId) async {
+    await _runBusy(() async {
+      _dbProvider?.unpin(currentUserId, bookId);
+      await dbManager.closeBook(currentUserId, bookId);
+      final file = await _bookFileProvider(currentUserId, bookId);
+      for (final p in [file.path, '${file.path}-wal', '${file.path}-shm']) {
+        final f = File(p);
+        if (await f.exists()) await f.delete();
+      }
+      if (_registry != null) {
+        await (_registry!.delete(
+          _registry!.bookRegistry,
+        )..where((t) => t.bookId.equals(bookId))).go();
+      }
+      await _reloadBooksList();
+      if (_activeBookId == bookId) {
+        _activeBookId = null;
+        _activeDb = null;
+        if (_books.isNotEmpty) {
+          await _openBook(_books.first.bookId);
+        } else {
+          _clearActiveBookState();
+        }
+      }
+    });
+  }
+
+  Future<TransferRequestInfo> initiateOwnershipTransfer({
+    required String toUserId,
+    required String toDisplayName,
+  }) async {
+    final bookId = _activeBookId;
+    if (bookId == null) throw StateError('未选择账本');
+    late TransferRequestInfo info;
+    await _runBusy(() async {
+      final raw = await authBookApi.createTransfer(
+        bookId: bookId,
+        toUserId: toUserId,
+      );
+      info = TransferRequestInfo(
+        id: raw.id,
+        bookId: raw.bookId,
+        fromUserId: raw.fromUserId,
+        toUserId: raw.toUserId,
+        status: raw.status,
+        createdAtMs: raw.createdAtMs,
+        toDisplayName: toDisplayName,
+      );
+      _session = _session.copyWith(
+        pendingTransfers: {..._session.pendingTransfers, bookId: info},
+      );
+      await tokenStore.updateSnapshot(_session);
+    });
+    return info;
+  }
+
+  Future<void> cancelOwnershipTransfer(String requestId) async {
+    final bookId = _activeBookId;
+    if (bookId == null) return;
+    await _runBusy(() async {
+      await authBookApi.cancelTransfer(bookId: bookId, requestId: requestId);
+      final next = Map<String, TransferRequestInfo>.from(
+        _session.pendingTransfers,
+      )..remove(bookId);
+      _session = _session.copyWith(pendingTransfers: next);
+      await tokenStore.updateSnapshot(_session);
+    });
+  }
+
+  Future<void> acceptOwnershipTransfer(String requestId) async {
+    final bookId = _activeBookId;
+    if (bookId == null) return;
+    await _runBusy(() async {
+      await authBookApi.acceptTransfer(bookId: bookId, requestId: requestId);
+      await refreshRemoteBooksAndSync();
+    });
+  }
+
+  Future<void> declineOwnershipTransfer(String requestId) async {
+    final bookId = _activeBookId;
+    if (bookId == null) return;
+    await _runBusy(() async {
+      await authBookApi.declineTransfer(bookId: bookId, requestId: requestId);
+      await refreshRemoteBooksAndSync();
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 同步、冲突合并、无法同步修正、409 对齐与重置
+  // ------------------------------------------------------------------
+
+  Future<SyncRoundResult?> syncNow() async {
+    final bookId = _activeBookId;
+    if (bookId == null || isGuest || isReadOnlyBook) return null;
+    SyncRoundResult? result;
+    await _runBusy(() async {
+      result = await syncEngine.syncBook(
+        currentUserId,
+        bookId,
+        trigger: SyncTrigger.manual,
+      );
+      _lastSyncResult = result;
+      await reloadActiveBook();
+    });
+    return result;
+  }
+
+  Future<ConflictResolveOutcome> resolveConflict({
+    required String localTicketId,
+    required String resolution,
+    bool keepBoth = false,
+    Map<String, Object?>? mergedFields,
+  }) async {
+    final bookId = _activeBookId;
+    if (bookId == null) throw StateError('未选择账本');
+    late ConflictResolveOutcome outcome;
+    await _runBusy(() async {
+      outcome = await syncEngine.resolveConflict(
+        userId: currentUserId,
+        bookId: bookId,
+        localTicketId: localTicketId,
+        resolution: resolution,
+        keepBoth: keepBoth,
+        fields: mergedFields,
+      );
+      await reloadActiveBook();
+      if (outcome.resolved && outcome.recreatedRowId != null && !isGuest) {
+        unawaited(syncNow());
+      }
+    });
+    return outcome;
+  }
+
+  Future<String> recreateGoneTicket(SyncConflict ticket) async {
+    final dao = activeSyncDao;
+    if (dao == null) throw StateError('未打开账本');
+    late String newId;
+    await _runBusy(() async {
+      newId = await dao.recreateGoneRow(
+        entity: ticket.entity,
+        rowId: ticket.rowId,
+        ticketId: ticket.id,
+      );
+      await reloadActiveBook();
+      _scheduleLocalWriteSync();
+    });
+    return newId;
+  }
+
+  Future<void> discardGoneTicket(SyncConflict ticket) async {
+    final dao = activeSyncDao;
+    if (dao == null) throw StateError('未打开账本');
+    await _runBusy(() async {
+      await dao.discardGoneRow(
+        entity: ticket.entity,
+        rowId: ticket.rowId,
+        ticketId: ticket.id,
+      );
+      await reloadActiveBook();
+    });
+  }
+
+  /// 修正无法同步账单（`v1-19`）：修改后重置为 `PENDING` 并发起同步。
+  Future<void> fixRejectedTransaction({
+    required String txId,
+    required int amount,
+    required String accountId,
+    String? toAccountId,
+    String? categoryId,
+    int? toAmount,
+    String? note,
+  }) async {
+    final db = _activeDb;
+    final dao = activeLedgerDao;
+    if (db == null || dao == null) throw StateError('未打开账本');
+    await _runBusy(() async {
+      final row = await (db.select(
+        db.transactions,
+      )..where((t) => t.id.equals(txId))).getSingle();
+      await dao.updateTransaction(
+        txId,
+        accountId: accountId,
+        toAccountId: toAccountId,
+        clearToAccount: row.txType != TxType.transfer,
+        categoryId: categoryId,
+        clearCategory: categoryId == null,
+        amount: amount,
+        toAmount: toAmount,
+        clearToAmount: toAmount == null,
+        note: note,
+        clearNote: note == null || note.isEmpty,
+      );
+      await db.customUpdate(
+        'UPDATE transactions SET missing_parent_attempts = 0 WHERE id = ?',
+        variables: [Variable.withString(txId)],
+        updates: {db.transactions},
+      );
+      await reloadActiveBook();
+      if (!isGuest) {
+        await syncNow();
+      }
+    });
+  }
+
+  /// 撤销无法同步记录的本地修改（针对版本 0 直接移除或回退只读骨架修改）。
+  Future<void> discardRejectedRow(String entityWire, String rowId) async {
+    final db = _activeDb;
+    if (db == null) return;
+    await _runBusy(() async {
+      final entity = SyncEntity.fromWire(entityWire);
+      if (entity == SyncEntity.transactions) {
+        final row = await (db.select(
+          db.transactions,
+        )..where((t) => t.id.equals(rowId))).getSingleOrNull();
+        if (row != null && row.version == 0) {
+          await (db.delete(
+            db.transactions,
+          )..where((t) => t.id.equals(rowId))).go();
+          await activeLedgerDao?.recalculateAllBalances();
+        } else {
+          await activeSyncDao?.pause(PauseReason.resettingSoft);
+          await syncEngine.softReset(currentUserId, _activeBookId!);
+        }
+      } else {
+        // 骨架行在无法同步状态说明当前成员无权修改，执行安全校准拉齐云端。
+        await syncEngine.hardReset(currentUserId, _activeBookId!);
+      }
+      await reloadActiveBook();
+    });
+  }
+
+  Future<LocalUnsyncedBreakdown> inspectUnsyncedBreakdown() async {
+    final db = _activeDb;
+    if (db == null) {
+      return const LocalUnsyncedBreakdown(
+        offlineCreatedTxs: [],
+        modifiedSyncedTxs: [],
+        deletedSyncedTxs: [],
+        otherDirtyRows: 0,
+        openConflicts: 0,
+      );
+    }
+    final dirtyTxs = await (db.select(
+      db.transactions,
+    )..where((t) => t.syncStatus.equals(SyncStatus.synced).not())).get();
+    final created = <LedgerTransaction>[];
+    final modified = <LedgerTransaction>[];
+    final deleted = <LedgerTransaction>[];
+    for (final tx in dirtyTxs) {
+      if (tx.version == 0 && !tx.isDeleted) {
+        created.add(tx);
+      } else if (tx.isDeleted) {
+        deleted.add(tx);
+      } else {
+        modified.add(tx);
+      }
+    }
+    final dirtyAccounts = await (db.select(
+      db.accounts,
+    )..where((t) => t.syncStatus.equals(SyncStatus.synced).not())).get();
+    final dirtyCats = await (db.select(
+      db.categories,
+    )..where((t) => t.syncStatus.equals(SyncStatus.synced).not())).get();
+    final dirtyBooks = await (db.select(
+      db.books,
+    )..where((t) => t.syncStatus.equals(SyncStatus.synced).not())).get();
+
+    return LocalUnsyncedBreakdown(
+      offlineCreatedTxs: created,
+      modifiedSyncedTxs: modified,
+      deletedSyncedTxs: deleted,
+      otherDirtyRows:
+          dirtyAccounts.length + dirtyCats.length + dirtyBooks.length,
+      openConflicts: _openConflicts.length,
+    );
+  }
+
+  Future<EpochAlignmentResult> alignAfterEpochMismatch({
+    required EpochAlignmentChoice choice,
+    List<String> carryOverIds = const [],
+    Map<String, ({String accountId, String? categoryId})> remappedParents =
+        const {},
+    Future<void> Function(RescueExport export)? onRescueExport,
+  }) async {
+    final bookId = _activeBookId;
+    if (bookId == null) throw StateError('未选择账本');
+    late EpochAlignmentResult result;
+    await _runBusy(() async {
+      // 如果用户在重连向导里提前为离线新建选好了新账户/分类，先写回本地再执行 Hard Reset + 重插。
+      if (choice == EpochAlignmentChoice.keepNewOnly &&
+          remappedParents.isNotEmpty) {
+        final db = _activeDb;
+        if (db != null) {
+          for (final entry in remappedParents.entries) {
+            await (db.update(
+              db.transactions,
+            )..where((t) => t.id.equals(entry.key))).write(
+              TransactionsCompanion(
+                accountId: Value(entry.value.accountId),
+                categoryId: Value(entry.value.categoryId),
+              ),
+            );
+          }
+        }
+      }
+      result = await syncEngine.alignAfterEpochMismatch(
+        currentUserId,
+        bookId,
+        choice: choice,
+        carryOverIds: carryOverIds,
+        onRescueExport: onRescueExport,
+      );
+      await reloadActiveBook();
+    });
+    return result;
+  }
+
+  Future<void> softResetCurrentBook() async {
+    final bookId = _activeBookId;
+    if (bookId == null || isReadOnlyBook) return;
+    await _runBusy(() async {
+      await syncEngine.softReset(currentUserId, bookId);
+      await reloadActiveBook();
+    });
+  }
+
+  Future<void> hardResetCurrentBook() async {
+    final bookId = _activeBookId;
+    if (bookId == null || isReadOnlyBook) return;
+    await _runBusy(() async {
+      await syncEngine.hardReset(currentUserId, bookId);
+      await reloadActiveBook();
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 快照管理与只读预览（v1-14 / v1-18）
+  // ------------------------------------------------------------------
+
+  Future<void> loadSnapshots() async {
+    final bookId = _activeBookId;
+    final state = _currentSyncState;
+    if (bookId == null || state == null || isGuest) return;
+    await _runBusy(() async {
+      _snapshots = await syncApi.listSnapshots(
+        bookId: bookId,
+        epoch: state.syncEpoch,
+      );
+    });
+  }
+
+  Future<RemoteSnapshot> createManualSnapshot() async {
+    final bookId = _activeBookId;
+    final state = _currentSyncState;
+    if (bookId == null || state == null) throw StateError('未选择账本');
+    late RemoteSnapshot created;
+    await _runBusy(() async {
+      created = await authBookApi.createSnapshot(
+        bookId: bookId,
+        epoch: state.syncEpoch,
+      );
+      _snapshots = [created, ..._snapshots];
+    });
+    return created;
+  }
+
+  Future<RemoteSnapshot> uploadSnapshotJson(String rawJson) async {
+    final bookId = _activeBookId;
+    final state = _currentSyncState;
+    if (bookId == null || state == null) throw StateError('未选择账本');
+    late RemoteSnapshot uploaded;
+    await _runBusy(() async {
+      final bytes = utf8.encode(rawJson);
+      final digest = await Sha256().hash(bytes);
+      final sha = [
+        for (final b in digest.bytes) b.toRadixString(16).padLeft(2, '0'),
+      ].join();
+      uploaded = await authBookApi.uploadSnapshot(
+        bookId: bookId,
+        epoch: state.syncEpoch,
+        bytes: bytes,
+        checksumSha256: sha,
+      );
+      _snapshots = [uploaded, ..._snapshots];
+    });
+    return uploaded;
+  }
+
+  Future<PreviewSnapshotData> startRestorePreview(String snapshotId) async {
+    final bookId = _activeBookId;
+    if (bookId == null) throw StateError('未选择账本');
+    late PreviewSnapshotData loaded;
+    await _runBusy(() async {
+      final res = await syncEngine.startRestorePreview(
+        userId: currentUserId,
+        bookId: bookId,
+        snapshotId: snapshotId,
+      );
+      loaded = await _loadPreviewDatabase(
+        File(res.previewFilePath),
+        snapshotId: snapshotId,
+        epoch: res.epoch,
+        snapshotSeq: res.snapshotSeq,
+      );
+      _previewData = loaded;
+      await reloadActiveBook();
+    });
+    return loaded;
+  }
+
+  Future<void> _tryRestorePreviewView(String bookId) async {
+    try {
+      final file = await _previewFileProvider(currentUserId, bookId);
+      if (await file.exists()) {
+        _previewData = await _loadPreviewDatabase(
+          file,
+          snapshotId: _session.pendingRestores[bookId]?.snapshotId ?? '',
+          epoch: _currentSyncState?.syncEpoch ?? 1,
+          snapshotSeq: _currentSyncState?.lastSyncSeq ?? 0,
+        );
+      }
+    } on Object {
+      // 无法打开预览库时不阻塞主账本界面，用户可点击取消还原解除锁定。
+    }
+  }
+
+  Future<PreviewSnapshotData> _loadPreviewDatabase(
+    File file, {
+    required String snapshotId,
+    required int epoch,
+    required int snapshotSeq,
+  }) async {
+    final previewDb = AppDatabase(_previewExecutorProvider(file));
+    try {
+      final state = await (previewDb.select(
+        previewDb.syncStates,
+      )..limit(1)).getSingleOrNull();
+      final book = await (previewDb.select(
+        previewDb.books,
+      )..limit(1)).getSingleOrNull();
+      final accs = await (previewDb.select(
+        previewDb.accounts,
+      )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).get();
+      final bals = await previewDb.select(previewDb.localAccountBalances).get();
+      final cats = await previewDb.select(previewDb.categories).get();
+      final txs = await (previewDb.select(
+        previewDb.transactions,
+      )..orderBy([(t) => OrderingTerm.desc(t.occurredAtMs)])).get();
+      return PreviewSnapshotData(
+        snapshotId: snapshotId,
+        epoch: state?.syncEpoch ?? epoch,
+        snapshotSeq: state?.lastSyncSeq ?? snapshotSeq,
+        book: book,
+        accounts: accs,
+        balances: {for (final b in bals) b.accountId: b.computedBalance},
+        categories: cats,
+        transactions: txs,
+      );
+    } finally {
+      await previewDb.close();
+    }
+  }
+
+  Future<void> cancelRestorePreview() async {
+    final bookId = _activeBookId;
+    if (bookId == null) return;
+    await _runBusy(() async {
+      _previewData = null;
+      await syncEngine.cancelRestorePreview(
+        userId: currentUserId,
+        bookId: bookId,
+      );
+      await reloadActiveBook();
+    });
+  }
+
+  Future<RestoreImpact> fetchRestoreImpact(String snapshotId) async {
+    final bookId = _activeBookId;
+    final state = _currentSyncState;
+    if (bookId == null || state == null) throw StateError('未选择账本');
+    return syncApi.restoreImpact(
+      bookId: bookId,
+      epoch: state.syncEpoch,
+      snapshotId: snapshotId,
+    );
+  }
+
+  Future<RestoreConfirmResult> confirmRestore(String snapshotId) async {
+    final bookId = _activeBookId;
+    if (bookId == null) throw StateError('未选择账本');
+    late RestoreConfirmResult result;
+    await _runBusy(() async {
+      // 跨进程幂等：如果之前对同一快照已有未完成的 restoreRequestId 则沿用，否则生成并先持久化。
+      final existingIntent = _session.pendingRestores[bookId];
+      final requestId =
+          (existingIntent != null && existingIntent.snapshotId == snapshotId)
+          ? existingIntent.restoreRequestId
+          : newUuidV7();
+      final nextRestores = Map<String, PendingRestoreIntent>.from(
+        _session.pendingRestores,
+      );
+      nextRestores[bookId] = PendingRestoreIntent(
+        restoreRequestId: requestId,
+        snapshotId: snapshotId,
+        createdAtMs: _clock(),
+      );
+      _session = _session.copyWith(pendingRestores: nextRestores);
+      await tokenStore.updateSnapshot(_session);
+
+      _previewData = null;
+      result = await syncEngine.confirmRestore(
+        userId: currentUserId,
+        bookId: bookId,
+        snapshotId: snapshotId,
+        restoreRequestId: requestId,
+      );
+
+      final cleared = Map<String, PendingRestoreIntent>.from(
+        _session.pendingRestores,
+      )..remove(bookId);
+      _session = _session.copyWith(pendingRestores: cleared);
+      await tokenStore.updateSnapshot(_session);
+
+      await reloadActiveBook();
+      await loadSnapshots();
+    });
+    return result;
+  }
+
+  // ------------------------------------------------------------------
+  // 导出（JSON 救援 / CSV 含冲突双版 / 近 7 天同步日志）
+  // ------------------------------------------------------------------
+
+  Future<String> exportRescueJson() async {
+    final dao = activeSyncDao;
+    if (dao == null) return '{}';
+    final rescue = await dao.buildRescueExport();
+    return encodeJsonDocument(rescue.document);
+  }
+
+  Future<String> exportBookCsv() async {
+    final accMap = {for (final a in _accounts) a.id: a};
+    final catMap = {for (final c in _categories) c.id: c};
+    final buf = StringBuffer();
+    buf.writeln(
+      'record_kind,id,tx_type,amount_minor,currency,to_amount_minor,account,to_account,category,occurred_at_iso,note,actor_name,sync_state,is_deleted',
+    );
+    for (final tx in _transactions) {
+      final acc = accMap[tx.accountId];
+      final toAcc = tx.toAccountId == null ? null : accMap[tx.toAccountId!];
+      final cat = tx.categoryId == null ? null : catMap[tx.categoryId!];
+      final occurred = DateTime.fromMillisecondsSinceEpoch(
+        tx.occurredAtMs,
+        isUtc: true,
+      ).toIso8601String();
+      buf.writeln(
+        [
+          'TRANSACTION',
+          tx.id,
+          txTypeLabel(tx.txType),
+          tx.amount,
+          acc?.currency ?? (_currentBook?.currency ?? 'CNY'),
+          tx.toAmount ?? '',
+          acc?.name ?? '',
+          toAcc?.name ?? '',
+          cat?.name ?? '',
+          occurred,
+          tx.note ?? '',
+          tx.createdByName ?? currentDisplayName,
+          tx.syncStatus,
+          tx.isDeleted,
+        ].map(_csvCell).join(','),
+      );
+    }
+
+    // 导出待确认冲突双版（v1-20 要求同时导出本地版本与云端版本）。
+    for (final ticket in _openConflicts) {
+      final localMap = _decodeJsonMap(ticket.localRowJson);
+      final remoteMap = ticket.serverRowJson == null
+          ? const <String, Object?>{}
+          : _decodeJsonMap(ticket.serverRowJson!);
+      buf.writeln(
+        [
+          'CONFLICT_LOCAL',
+          ticket.rowId,
+          ticket.entity,
+          localMap['amount'] ?? '',
+          '',
+          localMap['to_amount'] ?? '',
+          localMap['account_id'] ?? '',
+          localMap['to_account_id'] ?? '',
+          localMap['category_id'] ?? '',
+          localMap['occurred_at'] ?? localMap['occurred_at_ms'] ?? '',
+          localMap['note'] ?? '',
+          currentDisplayName,
+          ticket.state,
+          localMap['is_deleted'] ?? '',
+        ].map(_csvCell).join(','),
+      );
+      if (remoteMap.isNotEmpty) {
+        buf.writeln(
+          [
+            'CONFLICT_SERVER',
+            ticket.rowId,
+            ticket.entity,
+            remoteMap['amount'] ?? '',
+            '',
+            remoteMap['to_amount'] ?? '',
+            remoteMap['account_id'] ?? '',
+            remoteMap['to_account_id'] ?? '',
+            remoteMap['category_id'] ?? '',
+            remoteMap['occurred_at'] ?? '',
+            remoteMap['note'] ?? '',
+            ticket.remoteActorName ?? '成员',
+            ticket.state,
+            remoteMap['is_deleted'] ?? '',
+          ].map(_csvCell).join(','),
+        );
+      }
+    }
+    return buf.toString();
+  }
+
+  Future<String> exportSyncLogs() => log.export();
+
+  static Map<String, Object?> _decodeJsonMap(String raw) {
+    try {
+      final d = jsonDecode(raw);
+      if (d is Map) return d.map((k, v) => MapEntry('$k', v));
+    } on Object {
+      // ignore
+    }
+    return const {};
+  }
+
+  static String _csvCell(Object? value) {
+    final s = '${value ?? ''}';
+    if (s.contains(',') || s.contains('"') || s.contains('\n')) {
+      return '"${s.replaceAll('"', '""')}"';
+    }
+    return s;
+  }
+
+  Future<void> _runBusy(Future<void> Function() action) async {
+    _busy = true;
+    _statusMessage = null;
+    _safeNotify();
+    try {
+      await action();
+    } finally {
+      _busy = false;
+      _safeNotify();
+    }
+  }
+}
