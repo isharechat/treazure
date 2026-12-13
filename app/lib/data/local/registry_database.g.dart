@@ -854,15 +854,300 @@ class BookRegistryCompanion extends UpdateCompanion<BookEntry> {
   }
 }
 
+class $AccountAuthStatesTable extends AccountAuthStates
+    with TableInfo<$AccountAuthStatesTable, AccountAuthState> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AccountAuthStatesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _authRequiredMeta = const VerificationMeta(
+    'authRequired',
+  );
+  @override
+  late final GeneratedColumn<bool> authRequired = GeneratedColumn<bool>(
+    'auth_required',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("auth_required" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _pausedAtMsMeta = const VerificationMeta(
+    'pausedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> pausedAtMs = GeneratedColumn<int>(
+    'paused_at_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [userId, authRequired, pausedAtMs];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'account_auth_states';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AccountAuthState> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('auth_required')) {
+      context.handle(
+        _authRequiredMeta,
+        authRequired.isAcceptableOrUnknown(
+          data['auth_required']!,
+          _authRequiredMeta,
+        ),
+      );
+    }
+    if (data.containsKey('paused_at_ms')) {
+      context.handle(
+        _pausedAtMsMeta,
+        pausedAtMs.isAcceptableOrUnknown(
+          data['paused_at_ms']!,
+          _pausedAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {userId};
+  @override
+  AccountAuthState map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AccountAuthState(
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      authRequired: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}auth_required'],
+      )!,
+      pausedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}paused_at_ms'],
+      ),
+    );
+  }
+
+  @override
+  $AccountAuthStatesTable createAlias(String alias) {
+    return $AccountAuthStatesTable(attachedDatabase, alias);
+  }
+}
+
+class AccountAuthState extends DataClass
+    implements Insertable<AccountAuthState> {
+  final String userId;
+  final bool authRequired;
+  final int? pausedAtMs;
+  const AccountAuthState({
+    required this.userId,
+    required this.authRequired,
+    this.pausedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['user_id'] = Variable<String>(userId);
+    map['auth_required'] = Variable<bool>(authRequired);
+    if (!nullToAbsent || pausedAtMs != null) {
+      map['paused_at_ms'] = Variable<int>(pausedAtMs);
+    }
+    return map;
+  }
+
+  AccountAuthStatesCompanion toCompanion(bool nullToAbsent) {
+    return AccountAuthStatesCompanion(
+      userId: Value(userId),
+      authRequired: Value(authRequired),
+      pausedAtMs: pausedAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pausedAtMs),
+    );
+  }
+
+  factory AccountAuthState.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AccountAuthState(
+      userId: serializer.fromJson<String>(json['userId']),
+      authRequired: serializer.fromJson<bool>(json['authRequired']),
+      pausedAtMs: serializer.fromJson<int?>(json['pausedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'userId': serializer.toJson<String>(userId),
+      'authRequired': serializer.toJson<bool>(authRequired),
+      'pausedAtMs': serializer.toJson<int?>(pausedAtMs),
+    };
+  }
+
+  AccountAuthState copyWith({
+    String? userId,
+    bool? authRequired,
+    Value<int?> pausedAtMs = const Value.absent(),
+  }) => AccountAuthState(
+    userId: userId ?? this.userId,
+    authRequired: authRequired ?? this.authRequired,
+    pausedAtMs: pausedAtMs.present ? pausedAtMs.value : this.pausedAtMs,
+  );
+  AccountAuthState copyWithCompanion(AccountAuthStatesCompanion data) {
+    return AccountAuthState(
+      userId: data.userId.present ? data.userId.value : this.userId,
+      authRequired: data.authRequired.present
+          ? data.authRequired.value
+          : this.authRequired,
+      pausedAtMs: data.pausedAtMs.present
+          ? data.pausedAtMs.value
+          : this.pausedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AccountAuthState(')
+          ..write('userId: $userId, ')
+          ..write('authRequired: $authRequired, ')
+          ..write('pausedAtMs: $pausedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(userId, authRequired, pausedAtMs);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AccountAuthState &&
+          other.userId == this.userId &&
+          other.authRequired == this.authRequired &&
+          other.pausedAtMs == this.pausedAtMs);
+}
+
+class AccountAuthStatesCompanion extends UpdateCompanion<AccountAuthState> {
+  final Value<String> userId;
+  final Value<bool> authRequired;
+  final Value<int?> pausedAtMs;
+  final Value<int> rowid;
+  const AccountAuthStatesCompanion({
+    this.userId = const Value.absent(),
+    this.authRequired = const Value.absent(),
+    this.pausedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AccountAuthStatesCompanion.insert({
+    required String userId,
+    this.authRequired = const Value.absent(),
+    this.pausedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : userId = Value(userId);
+  static Insertable<AccountAuthState> custom({
+    Expression<String>? userId,
+    Expression<bool>? authRequired,
+    Expression<int>? pausedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (userId != null) 'user_id': userId,
+      if (authRequired != null) 'auth_required': authRequired,
+      if (pausedAtMs != null) 'paused_at_ms': pausedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AccountAuthStatesCompanion copyWith({
+    Value<String>? userId,
+    Value<bool>? authRequired,
+    Value<int?>? pausedAtMs,
+    Value<int>? rowid,
+  }) {
+    return AccountAuthStatesCompanion(
+      userId: userId ?? this.userId,
+      authRequired: authRequired ?? this.authRequired,
+      pausedAtMs: pausedAtMs ?? this.pausedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (authRequired.present) {
+      map['auth_required'] = Variable<bool>(authRequired.value);
+    }
+    if (pausedAtMs.present) {
+      map['paused_at_ms'] = Variable<int>(pausedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AccountAuthStatesCompanion(')
+          ..write('userId: $userId, ')
+          ..write('authRequired: $authRequired, ')
+          ..write('pausedAtMs: $pausedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$RegistryDatabase extends GeneratedDatabase {
   _$RegistryDatabase(QueryExecutor e) : super(e);
   $RegistryDatabaseManager get managers => $RegistryDatabaseManager(this);
   late final $BookRegistryTable bookRegistry = $BookRegistryTable(this);
+  late final $AccountAuthStatesTable accountAuthStates =
+      $AccountAuthStatesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
-  List<DatabaseSchemaEntity> get allSchemaEntities => [bookRegistry];
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+    bookRegistry,
+    accountAuthStates,
+  ];
 }
 
 typedef $$BookRegistryTableCreateCompanionBuilder =
@@ -1261,10 +1546,200 @@ typedef $$BookRegistryTableProcessedTableManager =
       BookEntry,
       PrefetchHooks Function()
     >;
+typedef $$AccountAuthStatesTableCreateCompanionBuilder =
+    AccountAuthStatesCompanion Function({
+      required String userId,
+      Value<bool> authRequired,
+      Value<int?> pausedAtMs,
+      Value<int> rowid,
+    });
+typedef $$AccountAuthStatesTableUpdateCompanionBuilder =
+    AccountAuthStatesCompanion Function({
+      Value<String> userId,
+      Value<bool> authRequired,
+      Value<int?> pausedAtMs,
+      Value<int> rowid,
+    });
+
+class $$AccountAuthStatesTableFilterComposer
+    extends Composer<_$RegistryDatabase, $AccountAuthStatesTable> {
+  $$AccountAuthStatesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get authRequired => $composableBuilder(
+    column: $table.authRequired,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get pausedAtMs => $composableBuilder(
+    column: $table.pausedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AccountAuthStatesTableOrderingComposer
+    extends Composer<_$RegistryDatabase, $AccountAuthStatesTable> {
+  $$AccountAuthStatesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get authRequired => $composableBuilder(
+    column: $table.authRequired,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get pausedAtMs => $composableBuilder(
+    column: $table.pausedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AccountAuthStatesTableAnnotationComposer
+    extends Composer<_$RegistryDatabase, $AccountAuthStatesTable> {
+  $$AccountAuthStatesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<bool> get authRequired => $composableBuilder(
+    column: $table.authRequired,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get pausedAtMs => $composableBuilder(
+    column: $table.pausedAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$AccountAuthStatesTableTableManager
+    extends
+        RootTableManager<
+          _$RegistryDatabase,
+          $AccountAuthStatesTable,
+          AccountAuthState,
+          $$AccountAuthStatesTableFilterComposer,
+          $$AccountAuthStatesTableOrderingComposer,
+          $$AccountAuthStatesTableAnnotationComposer,
+          $$AccountAuthStatesTableCreateCompanionBuilder,
+          $$AccountAuthStatesTableUpdateCompanionBuilder,
+          (
+            AccountAuthState,
+            BaseReferences<
+              _$RegistryDatabase,
+              $AccountAuthStatesTable,
+              AccountAuthState
+            >,
+          ),
+          AccountAuthState,
+          PrefetchHooks Function()
+        > {
+  $$AccountAuthStatesTableTableManager(
+    _$RegistryDatabase db,
+    $AccountAuthStatesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AccountAuthStatesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AccountAuthStatesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AccountAuthStatesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> userId = const Value.absent(),
+                Value<bool> authRequired = const Value.absent(),
+                Value<int?> pausedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AccountAuthStatesCompanion(
+                userId: userId,
+                authRequired: authRequired,
+                pausedAtMs: pausedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String userId,
+                Value<bool> authRequired = const Value.absent(),
+                Value<int?> pausedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AccountAuthStatesCompanion.insert(
+                userId: userId,
+                authRequired: authRequired,
+                pausedAtMs: pausedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AccountAuthStatesTable, AccountAuthState>(table),
+                  BaseReferences<
+                    _$RegistryDatabase,
+                    $AccountAuthStatesTable,
+                    AccountAuthState
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AccountAuthStatesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$RegistryDatabase,
+      $AccountAuthStatesTable,
+      AccountAuthState,
+      $$AccountAuthStatesTableFilterComposer,
+      $$AccountAuthStatesTableOrderingComposer,
+      $$AccountAuthStatesTableAnnotationComposer,
+      $$AccountAuthStatesTableCreateCompanionBuilder,
+      $$AccountAuthStatesTableUpdateCompanionBuilder,
+      (
+        AccountAuthState,
+        BaseReferences<
+          _$RegistryDatabase,
+          $AccountAuthStatesTable,
+          AccountAuthState
+        >,
+      ),
+      AccountAuthState,
+      PrefetchHooks Function()
+    >;
 
 class $RegistryDatabaseManager {
   final _$RegistryDatabase _db;
   $RegistryDatabaseManager(this._db);
   $$BookRegistryTableTableManager get bookRegistry =>
       $$BookRegistryTableTableManager(_db, _db.bookRegistry);
+  $$AccountAuthStatesTableTableManager get accountAuthStates =>
+      $$AccountAuthStatesTableTableManager(_db, _db.accountAuthStates);
 }

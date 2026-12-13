@@ -117,6 +117,25 @@ class SyncCatalogStore {
         .get();
   }
 
+  /// 查询账号级 `AUTH_REQUIRED` 暂停状态（重启不丢失）。
+  Future<bool> isAuthRequired(String userId) async {
+    final row = await (registry.select(registry.accountAuthStates)
+          ..where((t) => t.userId.equals(userId)))
+        .getSingleOrNull();
+    return row?.authRequired ?? false;
+  }
+
+  /// 写入或清除账号级 `AUTH_REQUIRED` 暂停状态。
+  Future<void> setAuthRequired(String userId, {required bool required}) async {
+    await registry.into(registry.accountAuthStates).insertOnConflictUpdate(
+      AccountAuthStatesCompanion(
+        userId: Value(userId),
+        authRequired: Value(required),
+        pausedAtMs: Value(required ? _now : null),
+      ),
+    );
+  }
+
   int get _now => _clock();
 }
 
