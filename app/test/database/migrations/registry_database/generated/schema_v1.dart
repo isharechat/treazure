@@ -4,7 +4,8 @@
 //
 import 'package:drift/drift.dart';
 
-class BookRegistry extends Table with TableInfo {
+class BookRegistry extends Table
+    with TableInfo<BookRegistry, BookRegistryData> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
@@ -152,8 +153,66 @@ class BookRegistry extends Table with TableInfo {
   @override
   Set<GeneratedColumn> get $primaryKey => {bookId};
   @override
-  Never map(Map<String, dynamic> data, {String? tablePrefix}) {
-    throw UnsupportedError('TableInfo.map in schema verification code');
+  BookRegistryData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BookRegistryData(
+      bookId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}book_id'],
+      )!,
+      fileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_name'],
+      )!,
+      displayName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}display_name'],
+      )!,
+      currency: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}currency'],
+      )!,
+      role: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}role'],
+      )!,
+      membershipStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}membership_status'],
+      )!,
+      readOnly: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}read_only'],
+      )!,
+      memberCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}member_count'],
+      )!,
+      removedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}removed_at_ms'],
+      ),
+      removedByName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}removed_by_name'],
+      ),
+      membershipUpdatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}membership_updated_at_ms'],
+      )!,
+      isDefault: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}is_default'],
+      )!,
+      sortOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_order'],
+      )!,
+      openConflictCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}open_conflict_count'],
+      )!,
+    );
   }
 
   @override
@@ -165,6 +224,459 @@ class BookRegistry extends Table with TableInfo {
   List<String> get customConstraints => const ['PRIMARY KEY (book_id)'];
   @override
   bool get dontWriteConstraints => true;
+}
+
+class BookRegistryData extends DataClass
+    implements Insertable<BookRegistryData> {
+  final String bookId;
+  final String fileName;
+  final String displayName;
+  final String currency;
+  final String role;
+  final String membershipStatus;
+  final int readOnly;
+  final int memberCount;
+  final int? removedAtMs;
+  final String? removedByName;
+  final int membershipUpdatedAtMs;
+  final int isDefault;
+  final int sortOrder;
+  final int openConflictCount;
+  const BookRegistryData({
+    required this.bookId,
+    required this.fileName,
+    required this.displayName,
+    required this.currency,
+    required this.role,
+    required this.membershipStatus,
+    required this.readOnly,
+    required this.memberCount,
+    this.removedAtMs,
+    this.removedByName,
+    required this.membershipUpdatedAtMs,
+    required this.isDefault,
+    required this.sortOrder,
+    required this.openConflictCount,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['book_id'] = Variable<String>(bookId);
+    map['file_name'] = Variable<String>(fileName);
+    map['display_name'] = Variable<String>(displayName);
+    map['currency'] = Variable<String>(currency);
+    map['role'] = Variable<String>(role);
+    map['membership_status'] = Variable<String>(membershipStatus);
+    map['read_only'] = Variable<int>(readOnly);
+    map['member_count'] = Variable<int>(memberCount);
+    if (!nullToAbsent || removedAtMs != null) {
+      map['removed_at_ms'] = Variable<int>(removedAtMs);
+    }
+    if (!nullToAbsent || removedByName != null) {
+      map['removed_by_name'] = Variable<String>(removedByName);
+    }
+    map['membership_updated_at_ms'] = Variable<int>(membershipUpdatedAtMs);
+    map['is_default'] = Variable<int>(isDefault);
+    map['sort_order'] = Variable<int>(sortOrder);
+    map['open_conflict_count'] = Variable<int>(openConflictCount);
+    return map;
+  }
+
+  BookRegistryCompanion toCompanion(bool nullToAbsent) {
+    return BookRegistryCompanion(
+      bookId: Value(bookId),
+      fileName: Value(fileName),
+      displayName: Value(displayName),
+      currency: Value(currency),
+      role: Value(role),
+      membershipStatus: Value(membershipStatus),
+      readOnly: Value(readOnly),
+      memberCount: Value(memberCount),
+      removedAtMs: removedAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(removedAtMs),
+      removedByName: removedByName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(removedByName),
+      membershipUpdatedAtMs: Value(membershipUpdatedAtMs),
+      isDefault: Value(isDefault),
+      sortOrder: Value(sortOrder),
+      openConflictCount: Value(openConflictCount),
+    );
+  }
+
+  factory BookRegistryData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BookRegistryData(
+      bookId: serializer.fromJson<String>(json['bookId']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      displayName: serializer.fromJson<String>(json['displayName']),
+      currency: serializer.fromJson<String>(json['currency']),
+      role: serializer.fromJson<String>(json['role']),
+      membershipStatus: serializer.fromJson<String>(json['membershipStatus']),
+      readOnly: serializer.fromJson<int>(json['readOnly']),
+      memberCount: serializer.fromJson<int>(json['memberCount']),
+      removedAtMs: serializer.fromJson<int?>(json['removedAtMs']),
+      removedByName: serializer.fromJson<String?>(json['removedByName']),
+      membershipUpdatedAtMs: serializer.fromJson<int>(
+        json['membershipUpdatedAtMs'],
+      ),
+      isDefault: serializer.fromJson<int>(json['isDefault']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      openConflictCount: serializer.fromJson<int>(json['openConflictCount']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'bookId': serializer.toJson<String>(bookId),
+      'fileName': serializer.toJson<String>(fileName),
+      'displayName': serializer.toJson<String>(displayName),
+      'currency': serializer.toJson<String>(currency),
+      'role': serializer.toJson<String>(role),
+      'membershipStatus': serializer.toJson<String>(membershipStatus),
+      'readOnly': serializer.toJson<int>(readOnly),
+      'memberCount': serializer.toJson<int>(memberCount),
+      'removedAtMs': serializer.toJson<int?>(removedAtMs),
+      'removedByName': serializer.toJson<String?>(removedByName),
+      'membershipUpdatedAtMs': serializer.toJson<int>(membershipUpdatedAtMs),
+      'isDefault': serializer.toJson<int>(isDefault),
+      'sortOrder': serializer.toJson<int>(sortOrder),
+      'openConflictCount': serializer.toJson<int>(openConflictCount),
+    };
+  }
+
+  BookRegistryData copyWith({
+    String? bookId,
+    String? fileName,
+    String? displayName,
+    String? currency,
+    String? role,
+    String? membershipStatus,
+    int? readOnly,
+    int? memberCount,
+    Value<int?> removedAtMs = const Value.absent(),
+    Value<String?> removedByName = const Value.absent(),
+    int? membershipUpdatedAtMs,
+    int? isDefault,
+    int? sortOrder,
+    int? openConflictCount,
+  }) => BookRegistryData(
+    bookId: bookId ?? this.bookId,
+    fileName: fileName ?? this.fileName,
+    displayName: displayName ?? this.displayName,
+    currency: currency ?? this.currency,
+    role: role ?? this.role,
+    membershipStatus: membershipStatus ?? this.membershipStatus,
+    readOnly: readOnly ?? this.readOnly,
+    memberCount: memberCount ?? this.memberCount,
+    removedAtMs: removedAtMs.present ? removedAtMs.value : this.removedAtMs,
+    removedByName: removedByName.present
+        ? removedByName.value
+        : this.removedByName,
+    membershipUpdatedAtMs: membershipUpdatedAtMs ?? this.membershipUpdatedAtMs,
+    isDefault: isDefault ?? this.isDefault,
+    sortOrder: sortOrder ?? this.sortOrder,
+    openConflictCount: openConflictCount ?? this.openConflictCount,
+  );
+  BookRegistryData copyWithCompanion(BookRegistryCompanion data) {
+    return BookRegistryData(
+      bookId: data.bookId.present ? data.bookId.value : this.bookId,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      displayName: data.displayName.present
+          ? data.displayName.value
+          : this.displayName,
+      currency: data.currency.present ? data.currency.value : this.currency,
+      role: data.role.present ? data.role.value : this.role,
+      membershipStatus: data.membershipStatus.present
+          ? data.membershipStatus.value
+          : this.membershipStatus,
+      readOnly: data.readOnly.present ? data.readOnly.value : this.readOnly,
+      memberCount: data.memberCount.present
+          ? data.memberCount.value
+          : this.memberCount,
+      removedAtMs: data.removedAtMs.present
+          ? data.removedAtMs.value
+          : this.removedAtMs,
+      removedByName: data.removedByName.present
+          ? data.removedByName.value
+          : this.removedByName,
+      membershipUpdatedAtMs: data.membershipUpdatedAtMs.present
+          ? data.membershipUpdatedAtMs.value
+          : this.membershipUpdatedAtMs,
+      isDefault: data.isDefault.present ? data.isDefault.value : this.isDefault,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      openConflictCount: data.openConflictCount.present
+          ? data.openConflictCount.value
+          : this.openConflictCount,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookRegistryData(')
+          ..write('bookId: $bookId, ')
+          ..write('fileName: $fileName, ')
+          ..write('displayName: $displayName, ')
+          ..write('currency: $currency, ')
+          ..write('role: $role, ')
+          ..write('membershipStatus: $membershipStatus, ')
+          ..write('readOnly: $readOnly, ')
+          ..write('memberCount: $memberCount, ')
+          ..write('removedAtMs: $removedAtMs, ')
+          ..write('removedByName: $removedByName, ')
+          ..write('membershipUpdatedAtMs: $membershipUpdatedAtMs, ')
+          ..write('isDefault: $isDefault, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('openConflictCount: $openConflictCount')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    bookId,
+    fileName,
+    displayName,
+    currency,
+    role,
+    membershipStatus,
+    readOnly,
+    memberCount,
+    removedAtMs,
+    removedByName,
+    membershipUpdatedAtMs,
+    isDefault,
+    sortOrder,
+    openConflictCount,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BookRegistryData &&
+          other.bookId == this.bookId &&
+          other.fileName == this.fileName &&
+          other.displayName == this.displayName &&
+          other.currency == this.currency &&
+          other.role == this.role &&
+          other.membershipStatus == this.membershipStatus &&
+          other.readOnly == this.readOnly &&
+          other.memberCount == this.memberCount &&
+          other.removedAtMs == this.removedAtMs &&
+          other.removedByName == this.removedByName &&
+          other.membershipUpdatedAtMs == this.membershipUpdatedAtMs &&
+          other.isDefault == this.isDefault &&
+          other.sortOrder == this.sortOrder &&
+          other.openConflictCount == this.openConflictCount);
+}
+
+class BookRegistryCompanion extends UpdateCompanion<BookRegistryData> {
+  final Value<String> bookId;
+  final Value<String> fileName;
+  final Value<String> displayName;
+  final Value<String> currency;
+  final Value<String> role;
+  final Value<String> membershipStatus;
+  final Value<int> readOnly;
+  final Value<int> memberCount;
+  final Value<int?> removedAtMs;
+  final Value<String?> removedByName;
+  final Value<int> membershipUpdatedAtMs;
+  final Value<int> isDefault;
+  final Value<int> sortOrder;
+  final Value<int> openConflictCount;
+  final Value<int> rowid;
+  const BookRegistryCompanion({
+    this.bookId = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.displayName = const Value.absent(),
+    this.currency = const Value.absent(),
+    this.role = const Value.absent(),
+    this.membershipStatus = const Value.absent(),
+    this.readOnly = const Value.absent(),
+    this.memberCount = const Value.absent(),
+    this.removedAtMs = const Value.absent(),
+    this.removedByName = const Value.absent(),
+    this.membershipUpdatedAtMs = const Value.absent(),
+    this.isDefault = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.openConflictCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  BookRegistryCompanion.insert({
+    required String bookId,
+    required String fileName,
+    required String displayName,
+    this.currency = const Value.absent(),
+    required String role,
+    required String membershipStatus,
+    this.readOnly = const Value.absent(),
+    this.memberCount = const Value.absent(),
+    this.removedAtMs = const Value.absent(),
+    this.removedByName = const Value.absent(),
+    required int membershipUpdatedAtMs,
+    this.isDefault = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.openConflictCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : bookId = Value(bookId),
+       fileName = Value(fileName),
+       displayName = Value(displayName),
+       role = Value(role),
+       membershipStatus = Value(membershipStatus),
+       membershipUpdatedAtMs = Value(membershipUpdatedAtMs);
+  static Insertable<BookRegistryData> custom({
+    Expression<String>? bookId,
+    Expression<String>? fileName,
+    Expression<String>? displayName,
+    Expression<String>? currency,
+    Expression<String>? role,
+    Expression<String>? membershipStatus,
+    Expression<int>? readOnly,
+    Expression<int>? memberCount,
+    Expression<int>? removedAtMs,
+    Expression<String>? removedByName,
+    Expression<int>? membershipUpdatedAtMs,
+    Expression<int>? isDefault,
+    Expression<int>? sortOrder,
+    Expression<int>? openConflictCount,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (bookId != null) 'book_id': bookId,
+      if (fileName != null) 'file_name': fileName,
+      if (displayName != null) 'display_name': displayName,
+      if (currency != null) 'currency': currency,
+      if (role != null) 'role': role,
+      if (membershipStatus != null) 'membership_status': membershipStatus,
+      if (readOnly != null) 'read_only': readOnly,
+      if (memberCount != null) 'member_count': memberCount,
+      if (removedAtMs != null) 'removed_at_ms': removedAtMs,
+      if (removedByName != null) 'removed_by_name': removedByName,
+      if (membershipUpdatedAtMs != null)
+        'membership_updated_at_ms': membershipUpdatedAtMs,
+      if (isDefault != null) 'is_default': isDefault,
+      if (sortOrder != null) 'sort_order': sortOrder,
+      if (openConflictCount != null) 'open_conflict_count': openConflictCount,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  BookRegistryCompanion copyWith({
+    Value<String>? bookId,
+    Value<String>? fileName,
+    Value<String>? displayName,
+    Value<String>? currency,
+    Value<String>? role,
+    Value<String>? membershipStatus,
+    Value<int>? readOnly,
+    Value<int>? memberCount,
+    Value<int?>? removedAtMs,
+    Value<String?>? removedByName,
+    Value<int>? membershipUpdatedAtMs,
+    Value<int>? isDefault,
+    Value<int>? sortOrder,
+    Value<int>? openConflictCount,
+    Value<int>? rowid,
+  }) {
+    return BookRegistryCompanion(
+      bookId: bookId ?? this.bookId,
+      fileName: fileName ?? this.fileName,
+      displayName: displayName ?? this.displayName,
+      currency: currency ?? this.currency,
+      role: role ?? this.role,
+      membershipStatus: membershipStatus ?? this.membershipStatus,
+      readOnly: readOnly ?? this.readOnly,
+      memberCount: memberCount ?? this.memberCount,
+      removedAtMs: removedAtMs ?? this.removedAtMs,
+      removedByName: removedByName ?? this.removedByName,
+      membershipUpdatedAtMs:
+          membershipUpdatedAtMs ?? this.membershipUpdatedAtMs,
+      isDefault: isDefault ?? this.isDefault,
+      sortOrder: sortOrder ?? this.sortOrder,
+      openConflictCount: openConflictCount ?? this.openConflictCount,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (bookId.present) {
+      map['book_id'] = Variable<String>(bookId.value);
+    }
+    if (fileName.present) {
+      map['file_name'] = Variable<String>(fileName.value);
+    }
+    if (displayName.present) {
+      map['display_name'] = Variable<String>(displayName.value);
+    }
+    if (currency.present) {
+      map['currency'] = Variable<String>(currency.value);
+    }
+    if (role.present) {
+      map['role'] = Variable<String>(role.value);
+    }
+    if (membershipStatus.present) {
+      map['membership_status'] = Variable<String>(membershipStatus.value);
+    }
+    if (readOnly.present) {
+      map['read_only'] = Variable<int>(readOnly.value);
+    }
+    if (memberCount.present) {
+      map['member_count'] = Variable<int>(memberCount.value);
+    }
+    if (removedAtMs.present) {
+      map['removed_at_ms'] = Variable<int>(removedAtMs.value);
+    }
+    if (removedByName.present) {
+      map['removed_by_name'] = Variable<String>(removedByName.value);
+    }
+    if (membershipUpdatedAtMs.present) {
+      map['membership_updated_at_ms'] = Variable<int>(
+        membershipUpdatedAtMs.value,
+      );
+    }
+    if (isDefault.present) {
+      map['is_default'] = Variable<int>(isDefault.value);
+    }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
+    if (openConflictCount.present) {
+      map['open_conflict_count'] = Variable<int>(openConflictCount.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookRegistryCompanion(')
+          ..write('bookId: $bookId, ')
+          ..write('fileName: $fileName, ')
+          ..write('displayName: $displayName, ')
+          ..write('currency: $currency, ')
+          ..write('role: $role, ')
+          ..write('membershipStatus: $membershipStatus, ')
+          ..write('readOnly: $readOnly, ')
+          ..write('memberCount: $memberCount, ')
+          ..write('removedAtMs: $removedAtMs, ')
+          ..write('removedByName: $removedByName, ')
+          ..write('membershipUpdatedAtMs: $membershipUpdatedAtMs, ')
+          ..write('isDefault: $isDefault, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('openConflictCount: $openConflictCount, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
 }
 
 class DatabaseAtV1 extends GeneratedDatabase {
