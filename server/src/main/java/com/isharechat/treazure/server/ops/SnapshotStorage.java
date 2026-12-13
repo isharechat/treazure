@@ -51,10 +51,8 @@ public class SnapshotStorage {
 
     /** 加密并落盘，返回相对路径、校验和与字节数。调用方必须已处于事务之外。 */
     public WrittenFile write(UUID bookId, UUID snapshotId, byte[] plaintext) {
-        String storageKey = storageKeyFor(bookId, snapshotId);
-        Path target = resolveSafe(storageKey);
+        byte[] fileBytes;
         try {
-            Files.createDirectories(target.getParent());
             byte[] iv = new byte[GCM_IV_BYTES];
             random.nextBytes(iv);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
@@ -63,9 +61,24 @@ public class SnapshotStorage {
 
             ByteBuffer buffer = ByteBuffer.allocate(GCM_IV_BYTES + ciphertext.length);
             buffer.put(iv).put(ciphertext);
+            fileBytes = buffer.array();
+        } catch (Exception e) {
+            throw new IllegalStateException("快照加密失败", e);
+        }
+        return writeCiphertext(bookId, snapshotId, fileBytes);
+    }
 
+    /**
+     * 直接落盘已经是服务端密文的文件（CLIENT_UPLOAD：客户端上传的是此前下载的快照文件）。
+     * 校验和同样取「落盘字节」的 SHA-256，下载方可直接复核。调用方必须已处于事务之外。
+     */
+    public WrittenFile writeCiphertext(UUID bookId, UUID snapshotId, byte[] fileBytes) {
+        String storageKey = storageKeyFor(bookId, snapshotId);
+        Path target = resolveSafe(storageKey);
+        try {
+            Files.createDirectories(target.getParent());
             Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
-            Files.write(tmp, buffer.array());
+            Files.write(tmp, fileBytes);
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
 
             byte[] onDisk = Files.readAllBytes(target);
@@ -74,8 +87,15 @@ public class SnapshotStorage {
                     onDisk.length);
         } catch (IOException e) {
             throw new UncheckedIOException("快照文件写入失败", e);
-        } catch (Exception e) {
-            throw new IllegalStateException("快照加密失败", e);
+        }
+    }
+
+    /** 读取整份密文（还原 / 上传校验用；下载接口走 openCiphertextStream 流式返回）。 */
+    public byte[] readCiphertext(String storageKey) {
+        try (InputStream in = openCiphertextStream(storageKey)) {
+            return in.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException("快照文件读取失败", e);
         }
     }
 

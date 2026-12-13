@@ -41,6 +41,16 @@ treazure:
     refresh-ttl: 30d
   sync:
     min-protocol-version: 1
+    lock-timeout: 3s
+    retry-after-seconds: 2
+    max-batch-rows: 500
+    max-batch-bytes: 1048576
+    pull-default-limit: 500
+    pull-max-limit: 1000
+    snapshot-default-limit: 1000
+    snapshot-max-limit: 5000
+    restore-max-retries: 2
+    max-upload-bytes: 268435456
   snapshot:
     dir: ${SNAPSHOT_DIR:/var/lib/treazure/snapshots}
     # Base64 编码的 32 字节 AES 密钥；仅在执行快照任务时必需
