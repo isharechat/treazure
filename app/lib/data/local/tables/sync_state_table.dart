@@ -48,6 +48,13 @@ class SyncStates extends Table {
   /// `changed_since` 锚点。
   IntColumn get conflictsSyncedAtMs => integer().nullable()();
 
+  /// 账本已在服务端注册（`POST /api/v1/books` 成功）的时刻。
+  ///
+  /// **不允许 Push 隐式建账**：首次 Push 之前必须先注册。`null` 表示尚未注册，
+  /// SyncEngine 会在冻结批次之前先走注册接口。加入已有账本的成员在建立本地文件时
+  /// 直接写入该值（服务端已存在这本账）。
+  IntColumn get registeredAtMs => integer().nullable()();
+
   @override
   Set<Column> get primaryKey => {bookId};
 }
