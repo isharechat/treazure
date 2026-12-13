@@ -582,7 +582,7 @@ void main() {
       final skippedAll = await engine.onNetworkRecovered(_userId);
       expect(skippedAll, isEmpty);
 
-      engine.clearAuthRequired();
+      await engine.clearAuthRequired(userId: _userId);
       api.nextPushError = null;
       final bgRes = await engine.runBackgroundSync(_userId);
       expect(bgRes, hasLength(2));

@@ -1,3 +1,14 @@
+# Treazure CI 合并门禁
+#
+# 本地复现命令：
+#   1. 服务端全量单测与契约集成测试（需 Docker）：cd server && mvn -B test
+#   2. 客户端静态检查（任何 info/warning/error 即失败）：cd app && dart analyze --fatal-infos --fatal-warnings
+#   3. 客户端迁移矩阵：cd app && flutter test test/database/migrations/ --reporter=compact
+#   4. 客户端全量单测与故障注入：cd app && flutter test --reporter=compact
+#   5. 真实多端 Docker 联调（可选，起独立 compose 后执行）：
+#      cd app && TREAZURE_E2E_URL=http://127.0.0.1:18082 flutter test test/e2e/multi_client_e2e_test.dart --reporter=compact
+#
+# 失败判定：上述任一命令退出码非 0 即阻断合并。
 name: Treazure CI
 
 on:
