@@ -1,6 +1,9 @@
 import 'package:drift/drift.dart';
+import 'package:drift/internal/versioned_schema.dart';
 
+import 'app_database.steps.dart';
 import 'daos/ledger_dao.dart';
+import 'daos/sync_dao.dart';
 import 'tables/accounts_table.dart';
 import 'tables/books_table.dart';
 import 'tables/categories_table.dart';
@@ -33,13 +36,13 @@ const bool _isRelease = bool.fromEnvironment('dart.vm.product');
     Categories,
     Transactions,
   ],
-  daos: [LedgerDao],
+  daos: [LedgerDao, SyncDao],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   /// 连接层在打开数据库前读取它，用于判断是否需要迁移前备份。
-  static const int latestSchemaVersion = 1;
+  static const int latestSchemaVersion = 2;
 
   /// 迁移完成后的外键异常钩子（由应用层注入）。
   ///
@@ -62,9 +65,39 @@ class AppDatabase extends _$AppDatabase {
       await customStatement('PRAGMA foreign_keys = OFF;');
 
       // 2. 整个升级放进一个事务：要么从 from 完整升级到 to，要么保持原样。
-      //    v1 是首个版本，尚无 app_database.steps.dart；发布 v2 时在此接入
-      //    `m.runMigrationSteps(from: from, to: to, steps: migrationSteps(...))`。
-      await transaction(() async {});
+      await transaction(() async {
+        await VersionedSchema.runMigrationSteps(
+          migrator: m,
+          from: from,
+          to: to,
+          steps: migrationSteps(
+            from1To2: (m, schema) async {
+              // v2：MISSING_PARENT 连续轮数持久化 + 账本注册时刻。
+              // 两列都是**客户端专用**，不上传、不参与冲突判定。
+              await m.addColumn(
+                schema.books,
+                schema.books.missingParentAttempts,
+              );
+              await m.addColumn(
+                schema.accounts,
+                schema.accounts.missingParentAttempts,
+              );
+              await m.addColumn(
+                schema.categories,
+                schema.categories.missingParentAttempts,
+              );
+              await m.addColumn(
+                schema.transactions,
+                schema.transactions.missingParentAttempts,
+              );
+              await m.addColumn(
+                schema.syncStates,
+                schema.syncStates.registeredAtMs,
+              );
+            },
+          ),
+        );
+      });
 
       // 3. 外键完整性校验：Debug / 测试直接失败；Release 写本地日志但不阻断启动
       final violations = await customSelect('PRAGMA foreign_key_check;').get();
