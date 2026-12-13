@@ -651,6 +651,9 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
             continue;
           }
           if ((local['sync_status'] as int) != SyncStatus.synced) {
+            if ((local['sync_status'] as int) == SyncStatus.conflict) {
+              await _refreshOpenTicketsFromPull(entity, local, row);
+            }
             // 本地有未决修改（含冲突冻结行）：不覆盖，交给下一轮 Push 冲突判定。
             skipped++;
             continue;
@@ -924,6 +927,7 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
       }
       final serverRow = jsonDecode(serverRowJson) as Map<String, Object?>;
       final localValues = SyncRowCodec.toLocalValues(syncEntity, serverRow);
+      localValues['book_id'] ??= (await readState())?.bookId;
       const requiredColumns = [
         'book_id',
         'account_id',
@@ -1398,17 +1402,24 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
     SyncEntity entity,
     Map<String, Object?> values,
   ) async {
+    var effectiveValues = values;
+    if (entity != SyncEntity.books && effectiveValues['book_id'] == null) {
+      final state = await readState();
+      if (state != null) {
+        effectiveValues = {...effectiveValues, 'book_id': state.bookId};
+      }
+    }
     // 插入时省略 null 列：nullable 列默认 NULL，NOT NULL DEFAULT 列沿用表默认值，
     // 避免远端因字段存在性语义省略默认值字段时触发 NOT NULL 失败。
     final columns = [
       for (final column in SyncRowCodec.schemaOf(entity).insertColumns)
-        if (values[column] != null) column,
+        if (effectiveValues[column] != null) column,
     ];
     final placeholders = List.filled(columns.length, '?').join(', ');
     await customUpdate(
       'INSERT INTO ${entity.wireName} (${columns.join(', ')}) '
       'VALUES ($placeholders)',
-      variables: [for (final column in columns) _bind(values[column])],
+      variables: [for (final column in columns) _bind(effectiveValues[column])],
       updates: {_tableOf(entity)},
     );
   }
@@ -1786,6 +1797,41 @@ SET computed_balance = excluded.computed_balance,
     );
   }
 
+  /// Pull 遇到 `sync_status = 2` 冲突行时，不覆盖业务行但刷新本地 OPEN 工单的
+  /// `serverRowJson` / `serverVersion` / `diffFieldsJson` / 对端 actor（`02 §4` / `03 §5`）。
+  Future<void> _refreshOpenTicketsFromPull(
+    SyncEntity entity,
+    Map<String, Object?> local,
+    _InboxRow row,
+  ) async {
+    final openTickets = await openTicketsForRow(entity.wireName, row.id);
+    if (openTickets.isEmpty) return;
+
+    final diff = SyncRowCodec.diffWireFields(entity, local, row.serverRow);
+    final serverRowEncoded = jsonEncode(row.serverRow);
+    final diffEncoded = jsonEncode(diff);
+    final remoteUpdatedAtMs =
+        _asTimeMsOrNull(row.serverRow['updated_at']) ??
+        _asIntOrNull(row.localValues['updated_at_ms']);
+
+    for (final ticket in openTickets) {
+      if (ticket.serverVersion != null && ticket.serverVersion! >= row.version) {
+        continue;
+      }
+      await (update(syncConflicts)..where((t) => t.id.equals(ticket.id))).write(
+        SyncConflictsCompanion(
+          serverVersion: Value(row.version),
+          serverRowJson: Value(serverRowEncoded),
+          diffFieldsJson: Value(diffEncoded),
+          remoteActorUserId: Value(row.updatedBy),
+          remoteActorName: Value(row.updatedByName),
+          remoteDeviceId: Value(row.lastDeviceId),
+          remoteUpdatedAtMs: Value(remoteUpdatedAtMs),
+        ),
+      );
+    }
+  }
+
   /// 该行已无 OPEN 工单时解除冻结：`sync_status = 0`；
   /// 仅当 [applyServerRow] 为 true（KEEP_SERVER 或服务端已消解）且工单里的
   /// `serverRowJson` 版本更高时才覆盖本地行，避免 KEEP_INCOMING / MERGED 被旧服务端行回盖。
@@ -1876,6 +1922,7 @@ class _InboxRow {
     required this.id,
     required this.version,
     required this.localValues,
+    required this.serverRow,
     required this.isDeleted,
     required this.createdBy,
     required this.createdByName,
@@ -1889,22 +1936,40 @@ class _InboxRow {
     final fields =
         (payload['fields'] as Map<String, Object?>?) ?? const <String, Object?>{};
     final entity = SyncEntity.fromWire(entry.entity);
+    final version = payload['version'] as int;
+    final createdBy = payload['created_by'] as String?;
+    final createdByName = payload['created_by_display_name'] as String?;
+    final updatedBy = payload['updated_by'] as String?;
+    final updatedByName = payload['updated_by_display_name'] as String?;
+    final lastDeviceId = payload['last_device_id'] as String?;
+    final serverRow = <String, Object?>{
+      ...fields,
+      'id': entry.rowId,
+      'version': version,
+      'created_by': ?createdBy,
+      'created_by_display_name': ?createdByName,
+      'updated_by': ?updatedBy,
+      'updated_by_display_name': ?updatedByName,
+      'last_device_id': ?lastDeviceId,
+    };
     return _InboxRow(
       id: entry.rowId,
-      version: payload['version'] as int,
+      version: version,
       localValues: SyncRowCodec.toLocalValues(entity, fields),
+      serverRow: serverRow,
       isDeleted: fields['is_deleted'] == true,
-      createdBy: payload['created_by'] as String?,
-      createdByName: payload['created_by_display_name'] as String?,
-      updatedBy: payload['updated_by'] as String?,
-      updatedByName: payload['updated_by_display_name'] as String?,
-      lastDeviceId: payload['last_device_id'] as String?,
+      createdBy: createdBy,
+      createdByName: createdByName,
+      updatedBy: updatedBy,
+      updatedByName: updatedByName,
+      lastDeviceId: lastDeviceId,
     );
   }
 
   final String id;
   final int version;
   final Map<String, Object?> localValues;
+  final Map<String, Object?> serverRow;
   final bool isDeleted;
   final String? createdBy;
   final String? createdByName;

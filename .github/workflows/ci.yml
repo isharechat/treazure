@@ -1,0 +1,45 @@
+name: Treazure CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  server:
+    name: Server (Java 21 + PostgreSQL Testcontainers)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Run server unit & contract integration tests
+        run: mvn -B test
+
+  client:
+    name: Client (Flutter + Drift Migrations + Fault Injection)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Static analysis (fail on any warning or error)
+        run: dart analyze --fatal-infos --fatal-warnings
+      - name: Drift SchemaVerifier migration matrix
+        run: flutter test test/database/migrations/ --reporter=compact
+      - name: Full client unit & fault-injection suite
+        run: flutter test --reporter=compact

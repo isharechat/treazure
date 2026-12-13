@@ -153,13 +153,16 @@ void main() {
     );
   });
 
-  test('目录库独立 schemaVersion 且只有一张表', () async {
+  test('目录库独立 schemaVersion，含 book_registry 与 account_auth_states', () async {
     final registry = RegistryDatabase(NativeDatabase.memory());
     addTearDown(registry.close);
 
-    expect(registry.schemaVersion, 1);
+    expect(registry.schemaVersion, 2);
     expect(AppDatabase.latestSchemaVersion, 2);
-    expect(await tableNames(registry), ['book_registry']);
+    expect(
+      await tableNames(registry),
+      unorderedEquals(['book_registry', 'account_auth_states']),
+    );
 
     final columns = await registry
         .customSelect('PRAGMA table_info(book_registry)')

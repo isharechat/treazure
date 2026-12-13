@@ -134,11 +134,54 @@ class SyncEngine {
 
   /// 账号级 `AUTH_REQUIRED`：落目录库（文档口径），引擎侧同时停止全部调度。
   bool _authRequired = false;
+  bool _authClearedInSession = false;
+  final Set<String> _knownUserIds = <String>{};
 
   bool get authRequired => _authRequired;
 
-  /// 重新登录成功后调用，恢复调度。
-  void clearAuthRequired() => _authRequired = false;
+  /// 重新登录成功后调用，恢复调度并清除目录库持久化暂停态。
+  Future<void> clearAuthRequired({String? userId}) async {
+    _authRequired = false;
+    _authClearedInSession = true;
+    final targets = <String>{
+      ?userId,
+      if (userId == null) ?_activeUserId,
+      if (userId == null) ..._knownUserIds,
+    };
+    for (final targetUser in targets) {
+      final registry = await openRegistry(targetUser);
+      await SyncCatalogStore(
+        registry,
+        clock: _clock,
+      ).setAuthRequired(targetUser, required: false);
+    }
+  }
+
+  Future<bool> _isAuthPaused(String userId) async {
+    _knownUserIds.add(userId);
+    if (_authRequired) return true;
+    if (_authClearedInSession) return false;
+    final registry = await openRegistry(userId);
+    final persisted = await SyncCatalogStore(
+      registry,
+      clock: _clock,
+    ).isAuthRequired(userId);
+    if (persisted) {
+      _authRequired = true;
+    }
+    return persisted;
+  }
+
+  Future<void> _markAuthRequired(String userId) async {
+    _knownUserIds.add(userId);
+    _authRequired = true;
+    _authClearedInSession = false;
+    final registry = await openRegistry(userId);
+    await SyncCatalogStore(
+      registry,
+      clock: _clock,
+    ).setAuthRequired(userId, required: true);
+  }
 
   // ------------------------------------------------------------------
   // 生命周期
@@ -210,7 +253,7 @@ class SyncEngine {
     String userId, {
     SyncTrigger trigger = SyncTrigger.manual,
   }) async {
-    if (_authRequired) return const [];
+    if (await _isAuthPaused(userId)) return const [];
     final registry = await openRegistry(userId);
     final catalog = SyncCatalogStore(registry);
     final books = await catalog.syncableBooks();
@@ -278,7 +321,7 @@ class SyncEngine {
     final startedAt = _now;
     final counters = _Counters();
 
-    if (_authRequired) {
+    if (await _isAuthPaused(userId)) {
       return SyncRoundResult.skipped(
         session: session,
         trigger: trigger,
@@ -357,7 +400,7 @@ class SyncEngine {
     } on SyncApiException catch (e) {
       error = '${e.code}: ${e.message}';
       if (e.code == SyncErrorCode.authRequired) {
-        _authRequired = true;
+        await _markAuthRequired(userId);
       }
       await _handleApiFailure(userId, bookId, dao, e, counters);
       pausedReason = dao == null ? null : (await dao.readState())?.pauseReason;
@@ -552,7 +595,7 @@ class SyncEngine {
             return;
           case _Failure.authRequired:
             counters.error ??= '${e.code}: ${e.message}';
-            _authRequired = true;
+            await _markAuthRequired(userId);
             return;
           case _Failure.halveBatch:
             // 413：删除未被处理的批次，上限减半重新冻结。
@@ -691,7 +734,7 @@ class SyncEngine {
       } else if (_classify(e) == _Failure.terminalReadOnly) {
         await _markTerminal(userId, bookId, dao, e);
       } else if (_classify(e) == _Failure.authRequired) {
-        _authRequired = true;
+        await _markAuthRequired(userId);
       } else if (_classify(e) == _Failure.pauseClientTooOld) {
         await dao.pause(PauseReason.clientTooOld);
       } else if (_classify(e) == _Failure.pauseBookIdTaken) {
@@ -938,7 +981,7 @@ class SyncEngine {
             await _markTerminal(userId, bookId, dao, e);
             return false;
           case _Failure.authRequired:
-            _authRequired = true;
+            await _markAuthRequired(userId);
             return false;
           case _Failure.retryLater:
             // 交退避队列继续重试，本地业务表未动。
@@ -1113,7 +1156,7 @@ class SyncEngine {
         case _Failure.terminalReadOnly:
           await _markTerminal(userId, bookId, dao, e);
         case _Failure.authRequired:
-          _authRequired = true;
+          await _markAuthRequired(userId);
         case _Failure.pauseClientTooOld:
           await dao.pause(PauseReason.clientTooOld);
         case _Failure.pauseBookIdTaken:
@@ -1578,7 +1621,7 @@ class SyncEngine {
       case _Failure.pauseBookIdTaken:
         await dao.pause(PauseReason.bookIdTaken);
       case _Failure.authRequired:
-        _authRequired = true;
+        await _markAuthRequired(userId);
       case _Failure.retryLater:
       case _Failure.stop:
       case _Failure.halveBatch:
