@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180">
+  <!-- Sync Guard Shield Badge for P2-1 / P2-2 / P2-3: Lavender & Mint Shield with Heixiu Guardian -->
+  <!-- Outer Shield Shadow -->
+  <path d="M94 22 L154 44 L154 96 C154 134 128 158 94 170 C60 158 34 134 34 96 L34 44 Z" fill="#3A2416"/>
+  <!-- Main Shield Body -->
+  <path d="M90 16 L150 38 L150 90 C150 128 124 152 90 164 C56 152 30 128 30 90 L30 38 Z" fill="#A799F5" stroke="#3A2416" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Inner Cream Highlight Shield -->
+  <path d="M90 28 L138 46 L138 89 C138 119 118 139 90 150 C62 139 42 119 42 89 L42 46 Z" fill="#FFF8E2" stroke="#3A2416" stroke-width="3.2" stroke-linejoin="round"/>
+
+  <!-- Centered Front-Facing Heixiu Guardian (match FBB90776: tiny solid black ears, NO green, NO mouth) -->
+  <g transform="translate(53, 56)">
+    <path d="M14 14 L18 0 L28 11 Z" fill="#14100D" stroke="#3A2416" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M60 14 L56 0 L46 11 Z" fill="#14100D" stroke="#3A2416" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M6 42 C4 18 18 8 37 8 C56 8 70 18 68 42 C67 58 55 64 37 64 C19 64 7 58 6 42 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.5" stroke-linejoin="round"/>
+    <ellipse cx="23" cy="36" rx="13.5" ry="17.5" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.2"/>
+    <ellipse cx="23" cy="37" rx="8.5" ry="11.5" fill="#14100D"/>
+    <ellipse cx="51" cy="36" rx="13.5" ry="17.5" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.2"/>
+    <ellipse cx="51" cy="37" rx="8.5" ry="11.5" fill="#14100D"/>
+  </g>
+
+  <!-- Mint Checkmark Seal Badge at bottom-right -->
+  <circle cx="142" cy="134" r="22" fill="#9EE093" stroke="#3A2416" stroke-width="4.5"/>
+  <path d="M132 134 L139 141 L153 126" fill="none" stroke="#3A2416" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

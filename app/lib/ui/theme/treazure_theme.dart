@@ -8,6 +8,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'treazure_transitions.dart';
+
 /// 动效弹簧参数（严格对齐 `treazure_motion_tokens.json`）。
 abstract final class TreazureMotion {
   static const SpringDescription tactilePressSpring = SpringDescription(
@@ -67,6 +69,10 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
     required this.income,
     required this.readOnlySurface,
     required this.readOnlyInk,
+    this.starYellow = const Color(0xFFFFC233),
+    this.teal = const Color(0xFF248EA6),
+    this.butterLight = const Color(0xFFFFF8C8),
+    this.heroBlack = const Color(0xFF14100D),
   });
 
   final bool isDark;
@@ -93,6 +99,10 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   final Color income;
   final Color readOnlySurface;
   final Color readOnlyInk;
+  final Color starYellow;
+  final Color teal;
+  final Color butterLight;
+  final Color heroBlack;
 
   // —— 间距 ——
   static const double space2xs = 4;
@@ -140,6 +150,10 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
     income: Color(0xFF3E9E35),
     readOnlySurface: Color(0xFFEFEBE3),
     readOnlyInk: Color(0xFFA39A8E),
+    starYellow: Color(0xFFFFC233),
+    teal: Color(0xFF248EA6),
+    butterLight: Color(0xFFFFF8C8),
+    heroBlack: Color(0xFF14100D),
   );
 
   static const TreazureTheme dark = TreazureTheme(
@@ -167,6 +181,10 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
     income: Color(0xFF7BD06F),
     readOnlySurface: Color(0xFF2A2119),
     readOnlyInk: Color(0xFF7E7265),
+    starYellow: Color(0xFFFFC233),
+    teal: Color(0xFF4FB3C9),
+    butterLight: Color(0xFFF7E9A6),
+    heroBlack: Color(0xFF0F0C09),
   );
 
   /// 硬阴影（0 模糊）。
@@ -320,6 +338,10 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
     Color? income,
     Color? readOnlySurface,
     Color? readOnlyInk,
+    Color? starYellow,
+    Color? teal,
+    Color? butterLight,
+    Color? heroBlack,
   }) {
     return TreazureTheme(
       isDark: isDark ?? this.isDark,
@@ -346,6 +368,10 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
       income: income ?? this.income,
       readOnlySurface: readOnlySurface ?? this.readOnlySurface,
       readOnlyInk: readOnlyInk ?? this.readOnlyInk,
+      starYellow: starYellow ?? this.starYellow,
+      teal: teal ?? this.teal,
+      butterLight: butterLight ?? this.butterLight,
+      heroBlack: heroBlack ?? this.heroBlack,
     );
   }
 
@@ -377,6 +403,10 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
       income: Color.lerp(income, other.income, t)!,
       readOnlySurface: Color.lerp(readOnlySurface, other.readOnlySurface, t)!,
       readOnlyInk: Color.lerp(readOnlyInk, other.readOnlyInk, t)!,
+      starYellow: Color.lerp(starYellow, other.starYellow, t)!,
+      teal: Color.lerp(teal, other.teal, t)!,
+      butterLight: Color.lerp(butterLight, other.butterLight, t)!,
+      heroBlack: Color.lerp(heroBlack, other.heroBlack, t)!,
     );
   }
 
@@ -473,6 +503,83 @@ ThemeData buildTreazureMaterialTheme(TreazureTheme tokens) {
         ),
       ),
     ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStatePropertyAll(tokens.surface),
+      trackColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) return tokens.mint;
+        return tokens.surfaceSunken;
+      }),
+      trackOutlineColor: WidgetStatePropertyAll(tokens.ink),
+      trackOutlineWidth: const WidgetStatePropertyAll(TreazureTheme.strokeRegular),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) return tokens.mint;
+        return tokens.surface;
+      }),
+      checkColor: WidgetStatePropertyAll(tokens.onAccentInk),
+      side: BorderSide(
+        color: tokens.ink,
+        width: TreazureTheme.strokeRegular,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(6),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: tokens.surface,
+      selectedColor: tokens.butter,
+      secondarySelectedColor: tokens.mint,
+      side: BorderSide(
+        color: tokens.ink,
+        width: TreazureTheme.strokeHairline,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
+      ),
+      labelStyle: tokens.labelMd,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
+        side: BorderSide(
+          color: tokens.ink,
+          width: TreazureTheme.strokeRegular,
+        ),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
+      ),
+    ),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: TreazurePageTransitionsBuilder(),
+        TargetPlatform.iOS: TreazurePageTransitionsBuilder(),
+        TargetPlatform.macOS: TreazurePageTransitionsBuilder(),
+        TargetPlatform.linux: TreazurePageTransitionsBuilder(),
+        TargetPlatform.windows: TreazurePageTransitionsBuilder(),
+      },
+    ),
     extensions: [tokens],
   );
+}
+
+/// 全局禁用 Android 12+ 默认的拉伸越界动画（StretchingOverscrollIndicator）与光晕，
+/// 确保滚动及下拉刷新时卡片、SVG 插画与数字排版始终保持 1:1 比例不拉伸变形。
+class TreazureScrollBehavior extends MaterialScrollBehavior {
+  const TreazureScrollBehavior();
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    return child;
+  }
 }

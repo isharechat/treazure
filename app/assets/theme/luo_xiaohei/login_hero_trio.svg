@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 220" width="360" height="220">
+  <!-- Login Hero Trio: Centered sitting Luo Xiaohei flanked by two Heixiu + floating pastel cubes -->
+  <!-- Subtle ground shadow -->
+  <ellipse cx="180" cy="196" rx="126" ry="12" fill="#3A2416" opacity="0.12"/>
+
+  <!-- Floating Mint Cube (top-left) -->
+  <g transform="translate(52, 28) rotate(-10)">
+    <polygon points="18,0 36,10 18,20 0,10" fill="#BCEEB3" stroke="#3A2416" stroke-width="2.6" stroke-linejoin="round"/>
+    <polygon points="0,10 18,20 18,40 0,30" fill="#9EE093" stroke="#3A2416" stroke-width="2.6" stroke-linejoin="round"/>
+    <polygon points="36,10 18,20 18,40 36,30" fill="#7AC86E" stroke="#3A2416" stroke-width="2.6" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Floating Lavender Cube (top-right) -->
+  <g transform="translate(274, 34) rotate(12)">
+    <polygon points="16,0 32,9 16,18 0,9" fill="#C6BCFA" stroke="#3A2416" stroke-width="2.6" stroke-linejoin="round"/>
+    <polygon points="0,9 16,18 16,36 0,27" fill="#A799F5" stroke="#3A2416" stroke-width="2.6" stroke-linejoin="round"/>
+    <polygon points="32,9 16,18 16,36 32,27" fill="#8878E2" stroke="#3A2416" stroke-width="2.6" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Sparkle Stars -->
+  <path d="M108 32 L111 40 L119 43 L111 46 L108 54 L105 46 L97 43 L105 40 Z" fill="#FFC233" stroke="#3A2416" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M254 80 L256 85 L261 87 L256 89 L254 94 L252 89 L247 87 L252 85 Z" fill="#F4978E"/>
+  <circle cx="96" cy="96" r="3.5" fill="#9EE093"/>
+  <circle cx="268" cy="108" r="3.5" fill="#FFC233"/>
+
+  <!-- Left Heixiu (glancing right toward Luo Xiaohei, match 137E6379: tiny solid black ears, NO green, NO mouth) -->
+  <g transform="translate(46, 128)">
+    <!-- Tiny solid black ears -->
+    <path d="M14 14 L18 0 L28 11 Z" fill="#14100D" stroke="#3A2416" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M56 14 L52 0 L42 11 Z" fill="#14100D" stroke="#3A2416" stroke-width="4" stroke-linejoin="round"/>
+    <!-- Dumpling body -->
+    <path d="M6 42 C4 18 18 8 35 8 C52 8 66 18 64 42 C63 58 52 64 35 64 C18 64 7 58 6 42 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.5" stroke-linejoin="round"/>
+    <!-- Eyes glancing right -->
+    <ellipse cx="22" cy="36" rx="13" ry="17" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.2"/>
+    <ellipse cx="26" cy="37" rx="8.5" ry="11.5" fill="#14100D"/>
+    <ellipse cx="48" cy="36" rx="13" ry="17" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.2"/>
+    <ellipse cx="52" cy="37" rx="8.5" ry="11.5" fill="#14100D"/>
+  </g>
+
+  <!-- Right Heixiu (front-facing, match FBB90776: tiny solid black ears, NO green, NO mouth) -->
+  <g transform="translate(244, 128)">
+    <path d="M14 14 L18 0 L28 11 Z" fill="#14100D" stroke="#3A2416" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M56 14 L52 0 L42 11 Z" fill="#14100D" stroke="#3A2416" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M6 42 C4 18 18 8 35 8 C52 8 66 18 64 42 C63 58 52 64 35 64 C18 64 7 58 6 42 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.5" stroke-linejoin="round"/>
+    <ellipse cx="22" cy="36" rx="13" ry="17" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.2"/>
+    <ellipse cx="22" cy="37" rx="8.5" ry="11.5" fill="#14100D"/>
+    <ellipse cx="48" cy="36" rx="13" ry="17" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.2"/>
+    <ellipse cx="48" cy="37" rx="8.5" ry="11.5" fill="#14100D"/>
+  </g>
+
+  <!-- Center Sitting Luo Xiaohei (strict match to EB5FA996) -->
+  <g transform="translate(115, 22)">
+    <!-- Sitting Body & Front Legs -->
+    <path d="M36 116 C28 134 22 152 24 166 C26 174 38 176 46 172 C50 176 62 177 65 173 C68 177 80 176 84 172 C92 176 104 174 106 166 C108 152 102 134 94 116 Z" fill="#14100D" stroke="#3A2416" stroke-width="5" stroke-linejoin="round"/>
+    <!-- Inner leg division lines -->
+    <path d="M46 136 C45 150 45 162 46 171" fill="none" stroke="#3A2416" stroke-width="4.2" stroke-linecap="round"/>
+    <path d="M84 136 C85 150 85 162 84 171" fill="none" stroke="#3A2416" stroke-width="4.2" stroke-linecap="round"/>
+    <path d="M65 140 L65 172" fill="none" stroke="#3A2416" stroke-width="4.2" stroke-linecap="round"/>
+    <!-- Left Ear -->
+    <path d="M16 64 C8 40 8 18 16 8 C28 6 46 14 58 26 Z" fill="#14100D" stroke="#3A2416" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M19 52 C14 37 15 22 20 15 C29 15 40 22 47 31 Z" fill="#A8E49D"/>
+    <!-- Right Ear -->
+    <path d="M114 64 C122 40 122 18 114 8 C102 6 84 14 72 26 Z" fill="#14100D" stroke="#3A2416" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M111 52 C116 37 115 22 110 15 C101 15 90 22 83 31 Z" fill="#A8E49D"/>
+    <!-- Head -->
+    <ellipse cx="65" cy="70" rx="52" ry="48" fill="#14100D" stroke="#3A2416" stroke-width="5"/>
+    <!-- Eyes -->
+    <ellipse cx="42" cy="70" rx="22" ry="29" fill="#FFF8C8" stroke="#3A2416" stroke-width="4"/>
+    <ellipse cx="44" cy="71" rx="14" ry="20" fill="#14100D"/>
+    <ellipse cx="88" cy="70" rx="22" ry="29" fill="#FFF8C8" stroke="#3A2416" stroke-width="4"/>
+    <ellipse cx="86" cy="71" rx="14" ry="20" fill="#14100D"/>
+  </g>
+</svg>

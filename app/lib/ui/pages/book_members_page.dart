@@ -17,6 +17,7 @@ import '../../domain/sync/app_terminology.dart';
 import '../../domain/sync/auth_models.dart';
 import '../../domain/sync/sync_api.dart';
 import '../theme/treazure_theme.dart';
+import '../theme/treazure_transitions.dart';
 import '../widgets/tactile_components.dart';
 
 class BookMembersPage extends StatefulWidget {
@@ -178,7 +179,7 @@ class _BookMembersPageState extends State<BookMembersPage> {
 
   Future<void> _respondTransferDialog() async {
     final reqCtrl = TextEditingController();
-    final action = await showDialog<String>(
+    final action = await showTreazureDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('处理所有权转让请求'),

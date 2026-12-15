@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -44,8 +45,17 @@ class TransactionViewItem {
     this.toAccountName,
     this.toAccountCurrency,
     this.categoryName,
+    this.parentCategoryName,
+    this.leafCategoryName,
     this.categoryIcon,
     this.categoryColorHex,
+    this.metadata = const {},
+    this.tagsList = const [],
+    this.localDate = '',
+    this.localYear = 0,
+    this.localMonth = 0,
+    this.localDay = 0,
+    this.searchHaystack = '',
   });
 
   final LedgerTransaction row;
@@ -54,8 +64,27 @@ class TransactionViewItem {
   final String? toAccountName;
   final String? toAccountCurrency;
   final String? categoryName;
+  final String? parentCategoryName;
+  final String? leafCategoryName;
   final String? categoryIcon;
   final String? categoryColorHex;
+  final Map<String, Object?> metadata;
+  final List<String> tagsList;
+  final String localDate;
+  final int localYear;
+  final int localMonth;
+  final int localDay;
+  final String searchHaystack;
+
+  String? get receiptText {
+    final v = metadata['receipt'];
+    return v is String && v.trim().isNotEmpty ? v.trim() : null;
+  }
+
+  String? get locationText {
+    final v = metadata['location'];
+    return v is String && v.trim().isNotEmpty ? v.trim() : null;
+  }
 }
 
 /// 预览模式只读数据快照。
@@ -120,6 +149,8 @@ class TreazureController extends ChangeNotifier {
     QueryExecutor Function(File file)? previewExecutorProvider,
     Future<void> Function(AppDatabase db)? healthProbe,
     int Function()? clock,
+    this._apiBaseUrl,
+    this._onApiBaseUrlChanged,
   }) : _bookFileProvider = bookFileProvider ?? bookDatabaseFile,
        _previewFileProvider = previewFileProvider ?? previewDatabaseFile,
        _previewExecutorProvider =
@@ -139,7 +170,7 @@ class TreazureController extends ChangeNotifier {
 
   /// 生产环境默认装配入口。
   static Future<TreazureController> createDefault({
-    String baseUrl = kDefaultApiBaseUrl,
+    String? baseUrl,
   }) async {
     final storage = FileSessionStorage();
     final tokenStore = PersistentSyncTokenStore(storage);
@@ -147,9 +178,14 @@ class TreazureController extends ChangeNotifier {
     final log = await openLocalStructuredLog();
     wireForeignKeyViolationLogging(log);
 
+    final effectiveBaseUrl =
+        baseUrl ?? session.apiBaseUrl ?? defaultPlatformApiBaseUrl();
     final manager = LocalDatabaseManager();
     final dbProvider = LocalDatabaseProvider(manager);
-    final dio = createTreazureDio(baseUrl: baseUrl, tokenStore: tokenStore);
+    final dio = createTreazureDio(
+      baseUrl: effectiveBaseUrl,
+      tokenStore: tokenStore,
+    );
     final syncApi = DioSyncApi(dio: dio, deviceId: session.deviceId);
     final authBookApi = DioAuthBookApi(dio: dio, deviceId: session.deviceId);
     final engine = SyncEngine(
@@ -168,6 +204,10 @@ class TreazureController extends ChangeNotifier {
       authBookApi: authBookApi,
       syncEngine: engine,
       log: log,
+      apiBaseUrl: effectiveBaseUrl,
+      onApiBaseUrlChanged: (next) {
+        dio.options.baseUrl = next;
+      },
     );
   }
 
@@ -185,6 +225,8 @@ class TreazureController extends ChangeNotifier {
   final QueryExecutor Function(File file) _previewExecutorProvider;
   final int Function() _clock;
   final LocalDatabaseProvider? _dbProvider;
+  final void Function(String nextUrl)? _onApiBaseUrlChanged;
+  String? _apiBaseUrl;
   late final SafeDatabaseOpener _safeOpener;
 
   // —— 状态 ——
@@ -220,7 +262,32 @@ class TreazureController extends ChangeNotifier {
   SyncRoundResult? _lastSyncResult;
   EpochChange? _lastEpochChange;
 
+  // —— 热路径视图与聚合缓存（仅在数据变化时失效，UI 偏好变化不失效） ——
+  int _dataVersion = 0;
+  final ValueNotifier<ThemeMode> _themeModeNotifier = ValueNotifier<ThemeMode>(
+    ThemeMode.system,
+  );
+  Map<String, int>? _cachedNetAssets;
+  List<Account>? _cachedActiveAccounts;
+  List<Category>? _cachedActiveCategories;
+  List<LedgerTransaction>? _cachedActiveTransactions;
+  Map<String, Account>? _cachedAccountById;
+  Map<String, Category>? _cachedCategoryById;
+  Map<String, TransactionViewItem>? _cachedViewById;
+  Map<int, List<TransactionViewItem>>? _cachedViewsByMonth;
+  Map<int, List<Category>>? _cachedTopCategoriesByTxType;
+  Map<String, List<Category>>? _cachedSubCategoriesByParent;
+  int? _cachedPendingTxCount;
+  List<String>? _cachedActiveActors;
+  List<({Account account, int txCount})>? _cachedDeletedAccountsWithTxs;
+  List<TransactionViewItem>? _cachedActiveViews;
+  List<TransactionViewItem>? _cachedAllViews;
+  Map<String, String?>? _cachedCategoryParents;
+  static final Map<String, Map<String, Object?>> _decodedJsonCache = {};
+
   // —— Getters ——
+  int get dataVersion => _dataVersion;
+  ValueNotifier<ThemeMode> get themeModeListenable => _themeModeNotifier;
   bool get initialized => _initialized;
   bool get busy => _busy;
   String? get statusMessage => _statusMessage;
@@ -230,9 +297,13 @@ class TreazureController extends ChangeNotifier {
   String get currentUserId => _session.auth?.userId ?? kGuestUserId;
   String get currentDisplayName => _session.auth?.displayName ?? '本地游客';
   bool get authRequired => syncEngine.isAuthRequiredFor(currentUserId);
+  String get apiBaseUrl =>
+      _apiBaseUrl ?? _session.apiBaseUrl ?? defaultPlatformApiBaseUrl();
+  bool get privacyMasked => _session.privacyMasked;
+  int? monthlyBudgetFor(String bookId) => _session.monthlyBudgets[bookId];
 
-  ThemeMode get themeMode {
-    switch (_session.themeMode) {
+  static ThemeMode _parseThemeMode(String raw) {
+    switch (raw) {
       case 'light':
         return ThemeMode.light;
       case 'dark':
@@ -241,6 +312,8 @@ class TreazureController extends ChangeNotifier {
         return ThemeMode.system;
     }
   }
+
+  ThemeMode get themeMode => _parseThemeMode(_session.themeMode);
 
   List<BookEntry> get books => _books;
   String? get activeBookId => _activeBookId;
@@ -273,14 +346,88 @@ class TreazureController extends ChangeNotifier {
 
   List<Account> get accounts => _accounts;
   List<Account> get activeAccounts =>
-      _accounts.where((a) => !a.isDeleted).toList();
+      _cachedActiveAccounts ??= List<Account>.unmodifiable(
+        _accounts.where((a) => !a.isDeleted),
+      );
+  Account? accountById(String? id) {
+    if (id == null) return null;
+    final map = _cachedAccountById ??= {for (final a in _accounts) a.id: a};
+    return map[id];
+  }
+
   Map<String, int> get accountBalances => _accountBalances;
   List<Category> get categories => _categories;
   List<Category> get activeCategories =>
-      _categories.where((c) => !c.isDeleted).toList();
+      _cachedActiveCategories ??= List<Category>.unmodifiable(
+        _categories.where((c) => !c.isDeleted),
+      );
+  Category? categoryById(String? id) {
+    if (id == null) return null;
+    final map = _cachedCategoryById ??= {for (final c in _categories) c.id: c};
+    return map[id];
+  }
+
+  /// 按交易类型 O(1) 获取启用中的一级分类（保持 `sortOrder`）。
+  List<Category> topCategoriesForTxType(int txType) {
+    final map = _cachedTopCategoriesByTxType;
+    if (map != null && map.containsKey(txType)) {
+      return map[txType]!;
+    }
+    final bucket = _cachedTopCategoriesByTxType ??= {};
+    final list = List<Category>.unmodifiable(
+      activeCategories.where((c) => c.txType == txType && c.parentId == null),
+    );
+    bucket[txType] = list;
+    return list;
+  }
+
+  /// O(1) 获取父分类下的全部活跃二级分类。
+  List<Category> subCategoriesOf(String? parentId) {
+    if (parentId == null) return const [];
+    final map = _cachedSubCategoriesByParent ??= _buildSubCategoryIndex();
+    return map[parentId] ?? const [];
+  }
+
+  Map<String, List<Category>> _buildSubCategoryIndex() {
+    final temp = <String, List<Category>>{};
+    for (final c in activeCategories) {
+      final pid = c.parentId;
+      if (pid != null) {
+        temp.putIfAbsent(pid, () => []).add(c);
+      }
+    }
+    return {
+      for (final entry in temp.entries)
+        entry.key: List<Category>.unmodifiable(entry.value),
+    };
+  }
+
   List<LedgerTransaction> get transactions => _transactions;
   List<LedgerTransaction> get activeTransactions =>
-      _transactions.where((t) => !t.isDeleted).toList();
+      _cachedActiveTransactions ??= List<LedgerTransaction>.unmodifiable(
+        _transactions.where((t) => !t.isDeleted),
+      );
+
+  int get pendingTransactionCount {
+    final cached = _cachedPendingTxCount;
+    if (cached != null) return cached;
+    var count = 0;
+    for (final tx in _transactions) {
+      if (tx.syncStatus == SyncStatus.pending) count++;
+    }
+    return _cachedPendingTxCount = count;
+  }
+
+  List<String> get activeActors {
+    final cached = _cachedActiveActors;
+    if (cached != null) return cached;
+    final fallback = currentDisplayName;
+    final set = <String>{
+      for (final tx in activeTransactions) tx.createdByName ?? fallback,
+    };
+    final list = set.toList()..sort();
+    return _cachedActiveActors = List<String>.unmodifiable(list);
+  }
 
   List<SyncConflict> get openConflicts => _openConflicts;
   List<SyncConflict> get historyConflicts => _historyConflicts;
@@ -318,6 +465,7 @@ class TreazureController extends ChangeNotifier {
 
   Future<void> initialize({bool autoSync = true}) async {
     _session = await tokenStore.snapshot();
+    _themeModeNotifier.value = _parseThemeMode(_session.themeMode);
     syncEngine.setActiveUser(isGuest ? null : currentUserId);
     await _loadUserWorkspace(autoSelectFirst: true);
     if (!isGuest && autoSync) {
@@ -332,18 +480,45 @@ class TreazureController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _backoffTimer?.cancel();
+    _themeModeNotifier.dispose();
     syncEngine.stop();
     super.dispose();
   }
 
+  void _invalidateDataCaches() {
+    _cachedNetAssets = null;
+    _cachedActiveAccounts = null;
+    _cachedActiveCategories = null;
+    _cachedActiveTransactions = null;
+    _cachedAccountById = null;
+    _cachedCategoryById = null;
+    _cachedViewById = null;
+    _cachedViewsByMonth = null;
+    _cachedTopCategoriesByTxType = null;
+    _cachedSubCategoriesByParent = null;
+    _cachedPendingTxCount = null;
+    _cachedActiveActors = null;
+    _cachedDeletedAccountsWithTxs = null;
+    _cachedActiveViews = null;
+    _cachedAllViews = null;
+    _cachedCategoryParents = null;
+  }
+
   @override
   void notifyListeners() {
+    _dataVersion++;
+    _invalidateDataCaches();
     if (!_disposed) {
       super.notifyListeners();
     }
   }
 
-  void _safeNotify() => notifyListeners();
+  /// UI 偏好或状态提示更新：保留数据聚合缓存，不触发重算，仅通知订阅组件重绘。
+  void _notifyUiPreferenceChanged() {
+    if (!_disposed) {
+      super.notifyListeners();
+    }
+  }
 
   Future<void> setThemeMode(ThemeMode mode) async {
     final value = switch (mode) {
@@ -352,8 +527,61 @@ class TreazureController extends ChangeNotifier {
       ThemeMode.system => 'system',
     };
     _session = _session.copyWith(themeMode: value);
+    _themeModeNotifier.value = mode;
     await tokenStore.updateSnapshot(_session);
-    notifyListeners();
+    _notifyUiPreferenceChanged();
+  }
+
+  Future<void> togglePrivacyMasked() async {
+    _session = _session.copyWith(privacyMasked: !_session.privacyMasked);
+    await tokenStore.updateSnapshot(_session);
+    _notifyUiPreferenceChanged();
+  }
+
+  Future<void> setMonthlyBudget(String bookId, int? minorUnits) async {
+    final next = Map<String, int>.from(_session.monthlyBudgets);
+    if (minorUnits == null || minorUnits <= 0) {
+      next.remove(bookId);
+    } else {
+      next[bookId] = minorUnits;
+    }
+    _session = _session.copyWith(monthlyBudgets: next);
+    await tokenStore.updateSnapshot(_session);
+    _notifyUiPreferenceChanged();
+  }
+
+  Future<void> setApiBaseUrl(String nextUrl) async {
+    final normalized = nextUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (normalized.isEmpty) return;
+    _apiBaseUrl = normalized;
+    _onApiBaseUrlChanged?.call(normalized);
+    _session = _session.copyWith(apiBaseUrl: normalized);
+    await tokenStore.updateSnapshot(_session);
+    _notifyUiPreferenceChanged();
+  }
+
+  Future<bool> testServerConnection([String? candidateUrl]) async {
+    final base = (candidateUrl ?? apiBaseUrl).trim().replaceAll(
+      RegExp(r'/+$'),
+      '',
+    );
+    if (base.isEmpty) return false;
+    final probe = Dio(
+      BaseOptions(
+        baseUrl: base,
+        connectTimeout: const Duration(seconds: 3),
+        receiveTimeout: const Duration(seconds: 3),
+      ),
+    );
+    try {
+      final resp = await probe.get<dynamic>('/actuator/health');
+      final code = resp.statusCode ?? 0;
+      return code >= 200 && code < 300;
+    } on Object {
+      return false;
+    } finally {
+      probe.close();
+    }
   }
 
   Future<void> onAppForeground() async {
@@ -373,12 +601,12 @@ class TreazureController extends ChangeNotifier {
 
   void dismissStatusMessage() {
     _statusMessage = null;
-    notifyListeners();
+    _notifyUiPreferenceChanged();
   }
 
   void dismissCorruptRescueNotice() {
     _corruptRescueNotice = null;
-    notifyListeners();
+    _notifyUiPreferenceChanged();
   }
 
   // ------------------------------------------------------------------
@@ -799,58 +1027,72 @@ class TreazureController extends ChangeNotifier {
       return;
     }
 
-    _currentBook = await (db.select(db.books)..limit(1)).getSingleOrNull();
-    _currentSyncState = await (db.select(
-      db.syncStates,
-    )..limit(1)).getSingleOrNull();
-    _accounts = await (db.select(
-      db.accounts,
-    )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).get();
+    final results = await Future.wait<Object?>([
+      (db.select(db.books)..limit(1)).getSingleOrNull(),
+      (db.select(db.syncStates)..limit(1)).getSingleOrNull(),
+      (db.select(db.accounts)..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+          .get(),
+      db.select(db.localAccountBalances).get(),
+      (db.select(
+        db.categories,
+      )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+          .get(),
+      (db.select(
+        db.transactions,
+      )..orderBy([(t) => OrderingTerm.desc(t.occurredAtMs)]))
+          .get(),
+      (db.select(
+        db.syncConflicts,
+      )..orderBy([(t) => OrderingTerm.desc(t.openedAtMs)]))
+          .get(),
+      (db.select(db.syncOutbox)..limit(1)).getSingleOrNull(),
+    ]);
 
-    final balRows = await db.select(db.localAccountBalances).get();
+    if (_disposed) return;
+
+    _currentBook = results[0] as Book?;
+    _currentSyncState = results[1] as SyncState?;
+    _accounts = results[2] as List<Account>;
+    final balRows = results[3] as List<LocalAccountBalance>;
     _accountBalances = {for (final b in balRows) b.accountId: b.computedBalance};
+    _categories = results[4] as List<Category>;
+    _transactions = results[5] as List<LedgerTransaction>;
+    final allConflicts = results[6] as List<SyncConflict>;
+    _pendingOutboxBatch = results[7] as SyncOutboxBatch?;
 
-    _categories = await (db.select(
-      db.categories,
-    )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).get();
+    final openConflicts = <SyncConflict>[];
+    final historyConflicts = <SyncConflict>[];
+    for (final c in allConflicts) {
+      if (c.state == ConflictState.open) {
+        openConflicts.add(c);
+      } else {
+        historyConflicts.add(c);
+      }
+    }
+    _openConflicts = List<SyncConflict>.unmodifiable(openConflicts);
+    _historyConflicts = List<SyncConflict>.unmodifiable(historyConflicts);
 
-    _transactions = await (db.select(
-      db.transactions,
-    )..orderBy([(t) => OrderingTerm.desc(t.occurredAtMs)])).get();
+    _rejectedTransactions = List<LedgerTransaction>.unmodifiable(
+      _transactions.where((t) => t.syncStatus == SyncStatus.rejected),
+    );
+    _rejectedAccounts = List<Account>.unmodifiable(
+      _accounts.where((a) => a.syncStatus == SyncStatus.rejected),
+    );
+    _rejectedCategories = List<Category>.unmodifiable(
+      _categories.where((c) => c.syncStatus == SyncStatus.rejected),
+    );
 
-    _openConflicts =
-        await (db.select(db.syncConflicts)
-              ..where((t) => t.state.equals(ConflictState.open))
-              ..orderBy([(t) => OrderingTerm.desc(t.openedAtMs)]))
-            .get();
-
-    _historyConflicts =
-        await (db.select(db.syncConflicts)
-              ..where((t) => t.state.equals(ConflictState.open).not())
-              ..orderBy([(t) => OrderingTerm.desc(t.openedAtMs)]))
-            .get();
-
-    _rejectedTransactions = await (db.select(
-      db.transactions,
-    )..where((t) => t.syncStatus.equals(SyncStatus.rejected))).get();
-    _rejectedAccounts = await (db.select(
-      db.accounts,
-    )..where((t) => t.syncStatus.equals(SyncStatus.rejected))).get();
-    _rejectedCategories = await (db.select(
-      db.categories,
-    )..where((t) => t.syncStatus.equals(SyncStatus.rejected))).get();
-
-    _pendingOutboxBatch = await (db.select(
-      db.syncOutbox,
-    )..limit(1)).getSingleOrNull();
-    _updateBackoffTimer();
+    _updateBackoffTimer(notify: false);
 
     if (_activeBookId != null && _registry != null) {
-      await SyncCatalogStore(
-        _registry!,
-        clock: _clock,
-      ).updateOpenConflictCount(_activeBookId!, _openConflicts.length);
-      await _reloadBooksList();
+      final storedCount = activeBookEntry?.openConflictCount;
+      if (storedCount != _openConflicts.length) {
+        await SyncCatalogStore(
+          _registry!,
+          clock: _clock,
+        ).updateOpenConflictCount(_activeBookId!, _openConflicts.length);
+        await _reloadBooksList();
+      }
     }
 
     if (_currentSyncState?.pauseReason == PauseReason.epochMismatch &&
@@ -869,6 +1111,8 @@ class TreazureController extends ChangeNotifier {
   }
 
   void _clearActiveBookState() {
+    _dataVersion++;
+    _invalidateDataCaches();
     _currentBook = null;
     _currentSyncState = null;
     _accounts = const [];
@@ -886,14 +1130,14 @@ class TreazureController extends ChangeNotifier {
     _lastEpochChange = null;
   }
 
-  void _updateBackoffTimer() {
+  void _updateBackoffTimer({bool notify = true}) {
     _backoffTimer?.cancel();
     final nextMs = _pendingOutboxBatch?.nextAttemptAtMs;
     if (nextMs == null) {
       _backoffRemainingSeconds = null;
       return;
     }
-    void tick() {
+    void computeDelta() {
       final deltaMs = nextMs - _clock();
       if (deltaMs <= 0) {
         _backoffRemainingSeconds = null;
@@ -901,12 +1145,17 @@ class TreazureController extends ChangeNotifier {
       } else {
         _backoffRemainingSeconds = (deltaMs + 999) ~/ 1000;
       }
-      notifyListeners();
     }
 
-    tick();
+    computeDelta();
+    if (notify) {
+      _notifyUiPreferenceChanged();
+    }
     if (_backoffRemainingSeconds != null) {
-      _backoffTimer = Timer.periodic(const Duration(seconds: 1), (_) => tick());
+      _backoffTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        computeDelta();
+        _notifyUiPreferenceChanged();
+      });
     }
   }
 
@@ -934,9 +1183,11 @@ class TreazureController extends ChangeNotifier {
     int? toAmount,
     int? tzOffsetMin,
     String? note,
+    Map<String, Object?>? metadataPatch,
   }) async {
     final dao = activeLedgerDao;
     if (dao == null) throw StateError('未打开账本');
+    final metadataJson = _mergeMetadataJson('{}', metadataPatch);
     final id = await dao.createTransaction(
       accountId: accountId,
       txType: txType,
@@ -947,6 +1198,7 @@ class TreazureController extends ChangeNotifier {
       toAmount: toAmount,
       tzOffsetMin: tzOffsetMin ?? DateTime.now().timeZoneOffset.inMinutes,
       note: note,
+      metadataJson: metadataJson,
     );
     await reloadActiveBook();
     _scheduleLocalWriteSync();
@@ -968,9 +1220,18 @@ class TreazureController extends ChangeNotifier {
     int? tzOffsetMin,
     String? note,
     bool clearNote = false,
+    Map<String, Object?>? metadataPatch,
   }) async {
     final dao = activeLedgerDao;
     if (dao == null) throw StateError('未打开账本');
+    String? nextMetadataJson;
+    if (metadataPatch != null) {
+      final existing = _transactions.where((t) => t.id == id).firstOrNull;
+      nextMetadataJson = _mergeMetadataJson(
+        existing?.metadataJson ?? '{}',
+        metadataPatch,
+      );
+    }
     await dao.updateTransaction(
       id,
       accountId: accountId,
@@ -986,9 +1247,29 @@ class TreazureController extends ChangeNotifier {
       tzOffsetMin: tzOffsetMin,
       note: note,
       clearNote: clearNote,
+      metadataJson: nextMetadataJson,
     );
     await reloadActiveBook();
     _scheduleLocalWriteSync();
+  }
+
+  static String _mergeMetadataJson(
+    String existingRaw,
+    Map<String, Object?>? patch,
+  ) {
+    final base = _decodeJsonMap(existingRaw);
+    if (patch == null || patch.isEmpty) {
+      return jsonEncode(base);
+    }
+    final merged = Map<String, Object?>.from(base);
+    for (final entry in patch.entries) {
+      if (entry.value == null) {
+        merged.remove(entry.key);
+      } else {
+        merged[entry.key] = entry.value;
+      }
+    }
+    return jsonEncode(merged);
   }
 
   Future<void> softDeleteTransaction(String id) async {
@@ -1111,6 +1392,72 @@ class TreazureController extends ChangeNotifier {
     _scheduleLocalWriteSync();
   }
 
+  Future<void> reorderCategories(List<String> orderedIds) async {
+    final dao = activeLedgerDao;
+    if (dao == null || !isOwner || isReadOnlyBook) return;
+    await dao.reorderCategories(orderedIds);
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
+  }
+
+  Future<void> reorderBooks(List<String> orderedBookIds) async {
+    final reg = _registry;
+    if (reg == null) return;
+    await reg.transaction(() async {
+      for (var i = 0; i < orderedBookIds.length; i++) {
+        await (reg.update(reg.bookRegistry)
+              ..where((t) => t.bookId.equals(orderedBookIds[i])))
+            .write(BookRegistryCompanion(sortOrder: Value(i)));
+      }
+    });
+    if (_activeBookId != null && isOwner && !isReadOnlyBook) {
+      final idx = orderedBookIds.indexOf(_activeBookId!);
+      if (idx >= 0) {
+        await activeLedgerDao?.updateBook(sortOrder: idx);
+      }
+    }
+    await _reloadBooksList();
+    notifyListeners();
+  }
+
+  /// 查询存在历史交易的已删除账户，供「编辑账户与余额校准」迁移提示卡片使用。
+  List<({Account account, int txCount})> deletedAccountsWithTransactions() {
+    final existing = _cachedDeletedAccountsWithTxs;
+    if (existing != null) return existing;
+    final deleted = _accounts.where((a) => a.isDeleted).toList(growable: false);
+    if (deleted.isEmpty) {
+      return _cachedDeletedAccountsWithTxs = const [];
+    }
+    final counts = <String, int>{};
+    for (final tx in activeTransactions) {
+      counts[tx.accountId] = (counts[tx.accountId] ?? 0) + 1;
+      if (tx.toAccountId != null) {
+        counts[tx.toAccountId!] = (counts[tx.toAccountId!] ?? 0) + 1;
+      }
+    }
+    return _cachedDeletedAccountsWithTxs = List.unmodifiable([
+      for (final a in deleted)
+        if ((counts[a.id] ?? 0) > 0) (account: a, txCount: counts[a.id]!),
+    ]);
+  }
+
+  Future<int> migrateDeletedAccountTransactions({
+    required String fromAccountId,
+    required String toAccountId,
+  }) async {
+    final dao = activeLedgerDao;
+    if (dao == null) return 0;
+    final migrated = await dao.migrateAccountTransactions(
+      fromAccountId: fromAccountId,
+      toAccountId: toAccountId,
+    );
+    if (migrated > 0) {
+      await reloadActiveBook();
+      _scheduleLocalWriteSync();
+    }
+    return migrated;
+  }
+
   void _scheduleLocalWriteSync() {
     if (isGuest || isReadOnlyBook || _activeBookId == null) return;
     syncEngine.onLocalWrite(currentUserId, _activeBookId!);
@@ -1122,64 +1469,254 @@ class TreazureController extends ChangeNotifier {
 
   /// 返回按币种分组的净资产（仅统计 `includeInNet == true && !isDeleted` 账户）。
   Map<String, int> netAssetsByCurrency() {
+    final existing = _cachedNetAssets;
+    if (existing != null) return existing;
     final totals = <String, int>{};
     for (final a in _accounts) {
       if (a.isDeleted || !a.includeInNet) continue;
       final balance = _accountBalances[a.id] ?? a.initialBalance;
       totals[a.currency] = (totals[a.currency] ?? 0) + balance;
     }
-    return totals;
+    return _cachedNetAssets = Map.unmodifiable(totals);
+  }
+
+  List<TransactionViewItem> _baseTransactionViews(bool includeDeleted) {
+    final cached = includeDeleted ? _cachedAllViews : _cachedActiveViews;
+    if (cached != null) return cached;
+
+    final accountMap = _cachedAccountById ??= {for (final a in _accounts) a.id: a};
+    final catMap = _cachedCategoryById ??= {for (final c in _categories) c.id: c};
+    _cachedCategoryParents ??= {for (final c in _categories) c.id: c.parentId};
+
+    final defaultTzMin = DateTime.now().timeZoneOffset.inMinutes;
+    final defaultCurrency = _currentBook?.currency ?? 'CNY';
+    final fallbackActor = currentDisplayName;
+
+    final items = <TransactionViewItem>[];
+    final byId = includeDeleted ? <String, TransactionViewItem>{} : null;
+    final byMonth = includeDeleted ? null : <int, List<TransactionViewItem>>{};
+
+    for (final row in _transactions) {
+      if (!includeDeleted && row.isDeleted) continue;
+      final acc = accountMap[row.accountId];
+      final toAcc = row.toAccountId == null ? null : accountMap[row.toAccountId!];
+      final cat = row.categoryId == null ? null : catMap[row.categoryId!];
+      final parentCat =
+          cat?.parentId == null ? null : catMap[cat!.parentId!];
+
+      final metadata = _decodeJsonMap(row.metadataJson);
+      final rawTags = metadata['tags'];
+      final List<String> tagsList;
+      if (rawTags is List && rawTags.isNotEmpty) {
+        final parsed = <String>[];
+        for (final entry in rawTags) {
+          final s = '$entry'.trim();
+          if (s.isNotEmpty) parsed.add(s);
+        }
+        tagsList = parsed.isEmpty ? const [] : List<String>.unmodifiable(parsed);
+      } else {
+        tagsList = const [];
+      }
+
+      final tzMin = row.tzOffsetMin ?? defaultTzMin;
+      final offsetLocal = DateTime.fromMillisecondsSinceEpoch(
+        row.occurredAtMs + tzMin * 60 * 1000,
+        isUtc: true,
+      );
+      final localDate =
+          '${offsetLocal.year.toString().padLeft(4, '0')}-'
+          '${offsetLocal.month.toString().padLeft(2, '0')}-'
+          '${offsetLocal.day.toString().padLeft(2, '0')}';
+
+      final deviceLocal = DateTime.fromMillisecondsSinceEpoch(row.occurredAtMs);
+      final accountName = acc == null
+          ? '已删除账户'
+          : (acc.isDeleted ? '${acc.name}（已删除）' : acc.name);
+      final toAccountName = toAcc == null
+          ? null
+          : (toAcc.isDeleted ? '${toAcc.name}（已删除）' : toAcc.name);
+
+      final parentName = parentCat?.name ?? cat?.name;
+      final leafName = parentCat != null ? cat?.name : null;
+      final displayCatName = cat == null
+          ? (row.txType == TxType.transfer ? '转账 · 跨币种' : '未分类')
+          : (cat.isDeleted
+                ? '${cat.name}（已删除）'
+                : (parentCat != null
+                      ? '${parentCat.name} · ${cat.name}'
+                      : cat.name));
+
+      final actor = row.createdByName ?? fallbackActor;
+      final note = row.note ?? '';
+      final loc = metadata['location'];
+      final haystack =
+          '$note\u0000$displayCatName\u0000$accountName\u0000${toAccountName ?? ''}\u0000$actor\u0000${tagsList.join(' ')}\u0000${loc ?? ''}'
+              .toLowerCase();
+
+      final view = TransactionViewItem(
+        row: row,
+        accountName: accountName,
+        accountCurrency: acc?.currency ?? defaultCurrency,
+        toAccountName: toAccountName,
+        toAccountCurrency: toAcc?.currency,
+        categoryName: displayCatName,
+        parentCategoryName: parentName,
+        leafCategoryName: leafName,
+        categoryIcon: cat?.icon,
+        categoryColorHex: cat?.colorHex ?? parentCat?.colorHex,
+        metadata: metadata,
+        tagsList: tagsList,
+        localDate: localDate,
+        localYear: deviceLocal.year,
+        localMonth: deviceLocal.month,
+        localDay: deviceLocal.day,
+        searchHaystack: haystack,
+      );
+      items.add(view);
+      byId?[row.id] = view;
+      if (byMonth != null) {
+        final monthKey = deviceLocal.year * 12 + deviceLocal.month;
+        byMonth.putIfAbsent(monthKey, () => []).add(view);
+      }
+    }
+
+    final unmodifiable = List<TransactionViewItem>.unmodifiable(items);
+    if (includeDeleted) {
+      _cachedAllViews = unmodifiable;
+      _cachedViewById = byId;
+    } else {
+      _cachedActiveViews = unmodifiable;
+      _cachedViewsByMonth = {
+        for (final entry in byMonth!.entries)
+          entry.key: List<TransactionViewItem>.unmodifiable(entry.value),
+      };
+    }
+    return unmodifiable;
+  }
+
+  /// O(1) 按账单 ID 查找详情视图（包含已删除行）。
+  TransactionViewItem? transactionViewById(String id) {
+    if (_cachedViewById == null) {
+      _baseTransactionViews(true);
+    }
+    return _cachedViewById?[id];
+  }
+
+  /// O(1) 获取指定公历年月下的所有活跃账单（与 `buildTransactionViews` 月份过滤完全等价）。
+  List<TransactionViewItem> transactionViewsForMonth(int year, int month) {
+    if (_cachedViewsByMonth == null) {
+      _baseTransactionViews(false);
+    }
+    return _cachedViewsByMonth?[year * 12 + month] ?? const [];
   }
 
   List<TransactionViewItem> buildTransactionViews({
     int? filterTxType,
     String? filterActorName,
     String? searchQuery,
+    DateTime? startDate,
+    DateTime? endDate,
+    String? accountId,
+    String? categoryId,
+    bool onlyPending = false,
     bool includeDeleted = false,
   }) {
-    final accountMap = {for (final a in _accounts) a.id: a};
-    final catMap = {for (final c in _categories) c.id: c};
+    final base = _baseTransactionViews(includeDeleted);
     final query = searchQuery?.trim().toLowerCase();
+    final hasQuery = query != null && query.isNotEmpty;
 
-    final items = <TransactionViewItem>[];
-    for (final row in _transactions) {
-      if (!includeDeleted && row.isDeleted) continue;
+    if (filterTxType == null &&
+        filterActorName == null &&
+        !hasQuery &&
+        startDate == null &&
+        endDate == null &&
+        accountId == null &&
+        categoryId == null &&
+        !onlyPending) {
+      return base;
+    }
+
+    // 快速月桶路径：未包含已删除行且起止时间在同年同月完整范围内，直接命中 O(1) 月桶。
+    Iterable<TransactionViewItem> candidates = base;
+    if (!includeDeleted && startDate != null && endDate != null) {
+      final monthSpan =
+          (endDate.year - startDate.year) * 12 +
+          (endDate.month - startDate.month);
+      if (monthSpan == 0 &&
+          startDate.day == 1 &&
+          endDate.day >=
+              DateTime(endDate.year, endDate.month + 1, 0).day) {
+        final monthItems = transactionViewsForMonth(
+          startDate.year,
+          startDate.month,
+        );
+        if (filterTxType == null &&
+            filterActorName == null &&
+            !hasQuery &&
+            accountId == null &&
+            categoryId == null &&
+            !onlyPending) {
+          return monthItems;
+        }
+        candidates = monthItems;
+      } else if (monthSpan >= 0 && monthSpan <= 12) {
+        final combined = <TransactionViewItem>[];
+        // 从最新月份向更早月份拼接，严格保持与 base 一致的 occurredAtMs 降序。
+        for (var offset = monthSpan; offset >= 0; offset--) {
+          final bucketMonth = startDate.year * 12 + startDate.month + offset;
+          final items = _cachedViewsByMonth?[bucketMonth];
+          if (items != null) combined.addAll(items);
+        }
+        candidates = combined;
+      }
+    }
+
+    final startMs = startDate == null
+        ? null
+        : DateTime(startDate.year, startDate.month, startDate.day)
+              .millisecondsSinceEpoch;
+    final endMs = endDate == null
+        ? null
+        : DateTime(
+            endDate.year,
+            endDate.month,
+            endDate.day,
+            23,
+            59,
+            59,
+            999,
+          ).millisecondsSinceEpoch;
+    final parentByCat = _cachedCategoryParents ?? const {};
+
+    final filtered = <TransactionViewItem>[];
+    for (final item in candidates) {
+      final row = item.row;
       if (filterTxType != null && row.txType != filterTxType) continue;
+      if (onlyPending && row.syncStatus != SyncStatus.pending) continue;
+      if (startMs != null && row.occurredAtMs < startMs) continue;
+      if (endMs != null && row.occurredAtMs > endMs) continue;
+      if (accountId != null &&
+          row.accountId != accountId &&
+          row.toAccountId != accountId) {
+        continue;
+      }
       final actor = row.createdByName ?? currentDisplayName;
       if (filterActorName != null && actor != filterActorName) continue;
 
-      final acc = accountMap[row.accountId];
-      final toAcc = row.toAccountId == null ? null : accountMap[row.toAccountId!];
-      final cat = row.categoryId == null ? null : catMap[row.categoryId!];
-
-      if (query != null && query.isNotEmpty) {
-        final noteMatch = (row.note ?? '').toLowerCase().contains(query);
-        final catMatch = (cat?.name ?? '').toLowerCase().contains(query);
-        final accMatch = (acc?.name ?? '').toLowerCase().contains(query);
-        final actorMatch = actor.toLowerCase().contains(query);
-        if (!noteMatch && !catMatch && !accMatch && !actorMatch) continue;
+      if (categoryId != null) {
+        final matchDirect = row.categoryId == categoryId;
+        final matchParent =
+            row.categoryId != null && parentByCat[row.categoryId!] == categoryId;
+        if (!matchDirect && !matchParent) continue;
       }
 
-      items.add(
-        TransactionViewItem(
-          row: row,
-          accountName: acc == null
-              ? '已删除账户'
-              : (acc.isDeleted ? '${acc.name}（已删除）' : acc.name),
-          accountCurrency: acc?.currency ?? (_currentBook?.currency ?? 'CNY'),
-          toAccountName: toAcc == null
-              ? null
-              : (toAcc.isDeleted ? '${toAcc.name}（已删除）' : toAcc.name),
-          toAccountCurrency: toAcc?.currency,
-          categoryName: cat == null
-              ? (row.txType == TxType.transfer ? '账户互转' : '未分类')
-              : (cat.isDeleted ? '${cat.name}（已删除）' : cat.name),
-          categoryIcon: cat?.icon,
-          categoryColorHex: cat?.colorHex,
-        ),
-      );
+      if (hasQuery && !item.searchHaystack.contains(query)) {
+        continue;
+      }
+
+      filtered.add(item);
     }
-    return items;
+    return filtered;
   }
 
   // ------------------------------------------------------------------
@@ -1936,9 +2473,21 @@ class TreazureController extends ChangeNotifier {
   Future<String> exportSyncLogs() => log.export();
 
   static Map<String, Object?> _decodeJsonMap(String raw) {
+    if (raw.isEmpty || raw == '{}') return const {};
+    final cached = _decodedJsonCache[raw];
+    if (cached != null) return cached;
     try {
       final d = jsonDecode(raw);
-      if (d is Map) return d.map((k, v) => MapEntry('$k', v));
+      if (d is Map) {
+        final result = Map<String, Object?>.unmodifiable(
+          d.map((k, v) => MapEntry('$k', v)),
+        );
+        if (_decodedJsonCache.length >= 1024) {
+          _decodedJsonCache.clear();
+        }
+        _decodedJsonCache[raw] = result;
+        return result;
+      }
     } on Object {
       // ignore
     }
@@ -1956,12 +2505,12 @@ class TreazureController extends ChangeNotifier {
   Future<void> _runBusy(Future<void> Function() action) async {
     _busy = true;
     _statusMessage = null;
-    _safeNotify();
+    _notifyUiPreferenceChanged();
     try {
       await action();
     } finally {
       _busy = false;
-      _safeNotify();
+      _notifyUiPreferenceChanged();
     }
   }
 }

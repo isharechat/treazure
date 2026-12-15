@@ -1,0 +1,404 @@
+/// 罗小黑 & 嘿咻原版 SVG 矢量资产与贴纸手绘组件。
+///
+/// 15 张原版 SVG 资产来源于 Stitch 项目 `Treazure · 罗小黑原版主题`，
+/// 打包于 `assets/theme/luo_xiaohei/`。
+library;
+
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/treazure_theme.dart';
+
+enum LuoAsset {
+  luoXiaoheiSit('assets/theme/luo_xiaohei/luo_xiaohei_sit.svg'),
+  luoXiaoheiCoffee('assets/theme/luo_xiaohei/luo_xiaohei_coffee.svg'),
+  luoXiaoheiFab('assets/theme/luo_xiaohei/luo_xiaohei_fab.svg'),
+  luoXiaoheiAvatarSync('assets/theme/luo_xiaohei/luo_xiaohei_avatar_sync.svg'),
+  luoXiaoheiSearchPeek('assets/theme/luo_xiaohei/luo_xiaohei_search_peek.svg'),
+  heixiuFront('assets/theme/luo_xiaohei/heixiu_front.svg'),
+  heixiuPeek('assets/theme/luo_xiaohei/heixiu_peek.svg'),
+  heixiuMiniBadge('assets/theme/luo_xiaohei/heixiu_mini_badge.svg'),
+  spatialSyncHero('assets/theme/luo_xiaohei/spatial_sync_hero.svg'),
+  loginHeroTrio('assets/theme/luo_xiaohei/login_hero_trio.svg'),
+  ledgerStackLuoXiaohei('assets/theme/luo_xiaohei/ledger_stack_luo_xiaohei.svg'),
+  accountWalletHeixiu('assets/theme/luo_xiaohei/account_wallet_heixiu.svg'),
+  categoryCubesTrio('assets/theme/luo_xiaohei/category_cubes_trio.svg'),
+  epochMismatchHero('assets/theme/luo_xiaohei/epoch_mismatch_hero.svg'),
+  syncShieldBadge('assets/theme/luo_xiaohei/sync_shield_badge.svg');
+
+  const LuoAsset(this.assetPath);
+
+  final String assetPath;
+}
+
+class LuoIllustration extends StatelessWidget {
+  const LuoIllustration({
+    super.key,
+    required this.asset,
+    this.width,
+    this.height,
+    this.fit = BoxFit.contain,
+    this.semanticLabel,
+  });
+
+  final LuoAsset asset;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+  final String? semanticLabel;
+
+  /// 预解码核心底栏 Tab 使用的 8 张原版 SVG 到 `flutter_svg` 内存缓存，
+  /// 避免首次切换页签时的首帧解析卡顿。
+  static Future<void> precacheCoreAssets(BuildContext context) {
+    const coreAssets = [
+      LuoAsset.luoXiaoheiSit,
+      LuoAsset.luoXiaoheiCoffee,
+      LuoAsset.luoXiaoheiFab,
+      LuoAsset.luoXiaoheiAvatarSync,
+      LuoAsset.heixiuFront,
+      LuoAsset.heixiuPeek,
+      LuoAsset.heixiuMiniBadge,
+      LuoAsset.spatialSyncHero,
+    ];
+    return Future.wait([
+      for (final item in coreAssets)
+        SvgAssetLoader(item.assetPath)
+            .loadBytes(context)
+            .then<void>((_) {}, onError: (_) {}),
+    ]);
+  }
+
+  /// 预解码全应用全部 15 张原版 SVG 矢量资产，确保次级页面首次跳转零首帧解码卡顿。
+  static Future<void> precacheAllAssets(BuildContext context) async {
+    await precacheCoreAssets(context);
+    if (!context.mounted) return;
+    const secondaryAssets = [
+      LuoAsset.luoXiaoheiSearchPeek,
+      LuoAsset.loginHeroTrio,
+      LuoAsset.ledgerStackLuoXiaohei,
+      LuoAsset.accountWalletHeixiu,
+      LuoAsset.categoryCubesTrio,
+      LuoAsset.epochMismatchHero,
+      LuoAsset.syncShieldBadge,
+    ];
+    await Future.wait([
+      for (final item in secondaryAssets)
+        SvgAssetLoader(item.assetPath)
+            .loadBytes(context)
+            .then<void>((_) {}, onError: (_) {}),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: SvgPicture.asset(
+        asset.assetPath,
+        width: width,
+        height: height,
+        fit: fit,
+        semanticsLabel: semanticLabel,
+      ),
+    );
+  }
+}
+
+/// 签名罗小黑黑猫耳朵深黑 Hero 卡（顶部突出左右尖猫耳，内耳薄荷绿）。
+class CatEarHeroCard extends StatelessWidget {
+  const CatEarHeroCard({
+    super.key,
+    required this.child,
+    this.readOnly = false,
+    this.padding = const EdgeInsets.all(TreazureTheme.spaceLg),
+    this.earWidth = 46,
+    this.earHeight = 28,
+    this.earInset = 26,
+  });
+
+  final Widget child;
+  final bool readOnly;
+  final EdgeInsetsGeometry padding;
+  final double earWidth;
+  final double earHeight;
+  final double earInset;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    final bgColor = readOnly ? t.readOnlySurface : t.heroBlack;
+    final borderColor = readOnly ? t.readOnlyInk : t.ink;
+
+    return RepaintBoundary(
+      child: Padding(
+        padding: EdgeInsets.only(top: earHeight - 8),
+        child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            top: -(earHeight - 7),
+            left: earInset,
+            child: IgnorePointer(
+              child: CustomPaint(
+                size: Size(earWidth, earHeight),
+                painter: _CatEarPainter(
+                  isLeft: true,
+                  outerColor: readOnly ? t.readOnlySurface : const Color(0xFF14100D),
+                  strokeColor: borderColor,
+                  innerColor: readOnly ? t.readOnlyInk.withValues(alpha: 0.35) : const Color(0xFFA3E496),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: -(earHeight - 7),
+            right: earInset,
+            child: IgnorePointer(
+              child: CustomPaint(
+                size: Size(earWidth, earHeight),
+                painter: _CatEarPainter(
+                  isLeft: false,
+                  outerColor: readOnly ? t.readOnlySurface : const Color(0xFF14100D),
+                  strokeColor: borderColor,
+                  innerColor: readOnly ? t.readOnlyInk.withValues(alpha: 0.35) : const Color(0xFFA3E496),
+                ),
+              ),
+            ),
+          ),
+          Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
+              border: Border.all(
+                color: borderColor,
+                width: TreazureTheme.strokeRegular,
+              ),
+              boxShadow: readOnly ? const [] : t.hardMd,
+            ),
+            child: child,
+          ),
+        ],
+      ),
+      ),
+    );
+  }
+}
+
+class _CatEarPainter extends CustomPainter {
+  const _CatEarPainter({
+    required this.isLeft,
+    required this.outerColor,
+    required this.strokeColor,
+    required this.innerColor,
+  });
+
+  final bool isLeft;
+  final Color outerColor;
+  final Color strokeColor;
+  final Color innerColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 46.0;
+    final sy = size.height / 28.0;
+    canvas.save();
+    canvas.scale(sx, sy);
+
+    final outer = Path();
+    final inner = Path();
+    if (isLeft) {
+      outer
+        ..moveTo(4, 26)
+        ..lineTo(8, 3)
+        ..lineTo(38, 24)
+        ..close();
+      inner
+        ..moveTo(10, 22)
+        ..lineTo(12.5, 8.5)
+        ..lineTo(30, 20)
+        ..close();
+    } else {
+      outer
+        ..moveTo(42, 26)
+        ..lineTo(38, 3)
+        ..lineTo(8, 24)
+        ..close();
+      inner
+        ..moveTo(36, 22)
+        ..lineTo(33.5, 8.5)
+        ..lineTo(16, 20)
+        ..close();
+    }
+
+    canvas.drawPath(outer, Paint()..color = outerColor);
+    canvas.drawPath(
+      outer,
+      Paint()
+        ..color = strokeColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.drawPath(inner, Paint()..color = innerColor);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _CatEarPainter oldDelegate) =>
+      oldDelegate.isLeft != isLeft ||
+      oldDelegate.outerColor != outerColor ||
+      oldDelegate.strokeColor != strokeColor ||
+      oldDelegate.innerColor != innerColor;
+}
+
+/// `36x14` 迷你罗小黑猫耳（薄荷绿内耳），用于记一笔顶部三段切换当前选中项上方。
+class MiniCatEars extends StatelessWidget {
+  const MiniCatEars({super.key, this.width = 36, this.height = 14});
+
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size(width, height),
+        painter: const _MiniCatEarsPainter(),
+      ),
+    );
+  }
+}
+
+class _MiniCatEarsPainter extends CustomPainter {
+  const _MiniCatEarsPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 36.0, size.height / 14.0);
+    final darkFill = Paint()..color = const Color(0xFF14100D);
+    final stroke = Paint()
+      ..color = const Color(0xFF3A2416)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeJoin = StrokeJoin.round;
+    final mintFill = Paint()..color = const Color(0xFFA3E496);
+
+    final leftOuter = Path()
+      ..moveTo(4, 13)
+      ..lineTo(7, 2)
+      ..lineTo(14, 11)
+      ..close();
+    final leftInner = Path()
+      ..moveTo(6.2, 10.8)
+      ..lineTo(7.5, 4.5)
+      ..lineTo(11.5, 9.8)
+      ..close();
+
+    final rightOuter = Path()
+      ..moveTo(32, 13)
+      ..lineTo(29, 2)
+      ..lineTo(22, 11)
+      ..close();
+    final rightInner = Path()
+      ..moveTo(29.8, 10.8)
+      ..lineTo(28.5, 4.5)
+      ..lineTo(24.5, 9.8)
+      ..close();
+
+    canvas.drawPath(leftOuter, darkFill);
+    canvas.drawPath(leftOuter, stroke);
+    canvas.drawPath(leftInner, mintFill);
+
+    canvas.drawPath(rightOuter, darkFill);
+    canvas.drawPath(rightOuter, stroke);
+    canvas.drawPath(rightInner, mintFill);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniCatEarsPainter oldDelegate) => false;
+}
+
+/// 闪烁四角金星（`#FFC233`），用于预算提示与同步高光点缀。
+class TwinkleStar extends StatefulWidget {
+  const TwinkleStar({super.key, this.size = 12, this.color});
+
+  final double size;
+  final Color? color;
+
+  @override
+  State<TwinkleStar> createState() => _TwinkleStarState();
+}
+
+class _TwinkleStarState extends State<TwinkleStar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final CurvedAnimation _curved;
+  late final Animation<double> _opacityAnim;
+  late final Animation<double> _scaleAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    )..repeat(reverse: true);
+    _curved = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
+    _opacityAnim = Tween<double>(begin: 0.5, end: 1.0).animate(_curved);
+    _scaleAnim = Tween<double>(begin: 0.8, end: 1.0).animate(_curved);
+  }
+
+  @override
+  void dispose() {
+    _curved.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.color ?? TreazureTheme.of(context).starYellow;
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: _opacityAnim,
+        child: ScaleTransition(
+          scale: _scaleAnim,
+          child: CustomPaint(
+            size: Size.square(widget.size),
+            painter: _TwinkleStarPainter(color: color),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TwinkleStarPainter extends CustomPainter {
+  const _TwinkleStarPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 16.0, size.height / 16.0);
+    final path = Path()
+      ..moveTo(8, 0)
+      ..lineTo(9.8, 6.2)
+      ..lineTo(16, 8)
+      ..lineTo(9.8, 9.8)
+      ..lineTo(8, 16)
+      ..lineTo(6.2, 9.8)
+      ..lineTo(0, 8)
+      ..lineTo(6.2, 6.2)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _TwinkleStarPainter oldDelegate) =>
+      oldDelegate.color != color;
+}

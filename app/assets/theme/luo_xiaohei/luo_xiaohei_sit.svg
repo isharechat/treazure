@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 260" width="240" height="260" fill="none">
+  <!-- Sitting Body -->
+  <path d="M84 166 C74 195, 62 222, 68 238 C74 252, 95 256, 114 252 C120 250, 124 252, 134 252 C154 252, 168 242, 166 222 C164 202, 156 184, 150 166 Z" fill="#0B0806" stroke="#3E2718" stroke-width="6" stroke-linejoin="round"/>
+  <!-- Left & Right Front Paws -->
+  <path d="M90 198 C88 218, 92 246, 108 250 C118 252, 122 244, 122 232 L120 202" fill="#0B0806" stroke="#3E2718" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M128 202 L128 234 C128 246, 136 250, 148 248 C158 246, 160 226, 154 200" fill="#0B0806" stroke="#3E2718" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Left Ear (Outer Black + Mint Green Inner) -->
+  <path d="M36 106 C28 72, 28 42, 34 32 C42 26, 72 34, 96 46 Z" fill="#0B0806" stroke="#3E2718" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M40 94 C34 68, 34 48, 38 40 C46 42, 60 54, 68 68 C56 76, 46 84, 40 94 Z" fill="#A8E49D"/>
+
+  <!-- Right Ear (Outer Black + Mint Green Inner) -->
+  <path d="M204 106 C212 72, 212 42, 206 32 C198 26, 168 34, 144 46 Z" fill="#0B0806" stroke="#3E2718" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M200 94 C206 68, 206 48, 202 40 C194 42, 180 54, 172 68 C184 76, 194 84, 200 94 Z" fill="#A8E49D"/>
+
+  <!-- Wide Rounded Cat Head -->
+  <path d="M36 112 C34 64, 72 36, 120 36 C168 36, 206 64, 204 112 C202 156, 168 178, 120 178 C72 178, 38 156, 36 112 Z" fill="#0B0806" stroke="#3E2718" stroke-width="6" stroke-linejoin="round"/>
+
+  <!-- Huge Creamy Butter-Yellow Eyes (Touching in Center) -->
+  <ellipse cx="77" cy="113" rx="41" ry="54" transform="rotate(-6 77 113)" fill="#FFF9CC" stroke="#3E2718" stroke-width="5.5"/>
+  <ellipse cx="163" cy="113" rx="41" ry="54" transform="rotate(6 163 113)" fill="#FFF9CC" stroke="#3E2718" stroke-width="5.5"/>
+
+  <!-- Giant Solid Black Vertical-Oval Pupils -->
+  <ellipse cx="83" cy="115" rx="26" ry="37" transform="rotate(-4 83 115)" fill="#0B0806" stroke="#3E2718" stroke-width="3"/>
+  <ellipse cx="157" cy="115" rx="26" ry="37" transform="rotate(4 157 115)" fill="#0B0806" stroke="#3E2718" stroke-width="3"/>
+</svg>

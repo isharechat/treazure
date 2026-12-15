@@ -270,7 +270,8 @@ void main() {
 
     expect(find.text('明细'), findsOneWidget);
     expect(find.text('统计'), findsOneWidget);
-    expect(find.text('记一笔'), findsOneWidget);
+    expect(find.byKey(const Key('nav_record_button')), findsOneWidget);
+    expect(find.bySemanticsLabel('记一笔'), findsOneWidget);
     expect(find.text('资产'), findsOneWidget);
     expect(find.text('同步'), findsOneWidget);
 

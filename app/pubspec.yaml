@@ -47,6 +47,7 @@ dependencies:
   uuid: ^4.7.0
   dio: ^5.11.1
   cryptography: ^2.9.0
+  flutter_svg: ^2.6.0
 
 dev_dependencies:
   flutter_test:
@@ -71,6 +72,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/theme/luo_xiaohei/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

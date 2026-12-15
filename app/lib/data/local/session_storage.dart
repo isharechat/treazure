@@ -48,6 +48,9 @@ class SessionSnapshot {
     this.auth,
     this.activeBookId,
     this.themeMode = 'system',
+    this.apiBaseUrl,
+    this.monthlyBudgets = const {},
+    this.privacyMasked = false,
     this.pendingRestores = const {},
     this.pendingTransfers = const {},
   });
@@ -56,6 +59,9 @@ class SessionSnapshot {
   final AuthSession? auth;
   final String? activeBookId;
   final String themeMode; // system | light | dark
+  final String? apiBaseUrl;
+  final Map<String, int> monthlyBudgets;
+  final bool privacyMasked;
   final Map<String, PendingRestoreIntent> pendingRestores;
   final Map<String, TransferRequestInfo> pendingTransfers;
 
@@ -66,6 +72,10 @@ class SessionSnapshot {
     String? activeBookId,
     bool clearActiveBookId = false,
     String? themeMode,
+    String? apiBaseUrl,
+    bool clearApiBaseUrl = false,
+    Map<String, int>? monthlyBudgets,
+    bool? privacyMasked,
     Map<String, PendingRestoreIntent>? pendingRestores,
     Map<String, TransferRequestInfo>? pendingTransfers,
   }) {
@@ -75,6 +85,9 @@ class SessionSnapshot {
       activeBookId:
           clearActiveBookId ? null : (activeBookId ?? this.activeBookId),
       themeMode: themeMode ?? this.themeMode,
+      apiBaseUrl: clearApiBaseUrl ? null : (apiBaseUrl ?? this.apiBaseUrl),
+      monthlyBudgets: monthlyBudgets ?? this.monthlyBudgets,
+      privacyMasked: privacyMasked ?? this.privacyMasked,
       pendingRestores: pendingRestores ?? this.pendingRestores,
       pendingTransfers: pendingTransfers ?? this.pendingTransfers,
     );
@@ -85,6 +98,9 @@ class SessionSnapshot {
     if (auth != null) 'auth': auth!.toJson(),
     if (activeBookId != null) 'active_book_id': activeBookId,
     'theme_mode': themeMode,
+    if (apiBaseUrl != null) 'api_base_url': apiBaseUrl,
+    if (monthlyBudgets.isNotEmpty) 'monthly_budgets': monthlyBudgets,
+    if (privacyMasked) 'privacy_masked': privacyMasked,
     'pending_restores': {
       for (final e in pendingRestores.entries) e.key: e.value.toJson(),
     },
@@ -120,6 +136,15 @@ class SessionSnapshot {
       }
     }
 
+    final budgetsRaw = json['monthly_budgets'];
+    final budgets = <String, int>{};
+    if (budgetsRaw is Map) {
+      for (final entry in budgetsRaw.entries) {
+        final v = entry.value;
+        if (v is int) budgets['${entry.key}'] = v;
+      }
+    }
+
     final authRaw = json['auth'];
     final auth = authRaw is Map
         ? AuthSession.fromJson(authRaw.map((k, v) => MapEntry('$k', v)))
@@ -130,6 +155,9 @@ class SessionSnapshot {
       auth: auth,
       activeBookId: json['active_book_id'] as String?,
       themeMode: (json['theme_mode'] as String?) ?? 'system',
+      apiBaseUrl: json['api_base_url'] as String?,
+      monthlyBudgets: budgets,
+      privacyMasked: json['privacy_masked'] == true,
       pendingRestores: restores,
       pendingTransfers: transfers,
     );

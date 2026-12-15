@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 130" width="220" height="130">
+  <!-- Luo Xiaohei peeking over a card / search bar with two tiny paws (strict match to EB5FA996: mint inner ears, butter-yellow oval eyes, giant black pupils, NO whiskers/mouth/nose) -->
+  <!-- Left Ear -->
+  <path d="M52 72 C44 48 44 26 52 16 C64 14 82 22 94 34 Z" fill="#14100D" stroke="#3A2416" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M55 60 C50 44 51 29 56 23 C65 23 76 30 83 39 Z" fill="#A8E49D"/>
+  <!-- Right Ear -->
+  <path d="M168 72 C176 48 176 26 168 16 C156 14 138 22 126 34 Z" fill="#14100D" stroke="#3A2416" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M165 60 C170 44 169 29 164 23 C155 23 144 30 137 39 Z" fill="#A8E49D"/>
+  <!-- Head Dome (cropped neatly at bottom edge to peek over a card/bar) -->
+  <path d="M48 108 C44 62 66 28 110 28 C154 28 176 62 172 108 Z" fill="#14100D" stroke="#3A2416" stroke-width="5.5" stroke-linejoin="round"/>
+  <!-- Left Eye -->
+  <ellipse cx="83" cy="76" rx="26" ry="33" fill="#FFF8C8" stroke="#3A2416" stroke-width="4.5"/>
+  <ellipse cx="85" cy="78" rx="16.5" ry="22.5" fill="#14100D"/>
+  <!-- Right Eye -->
+  <ellipse cx="137" cy="76" rx="26" ry="33" fill="#FFF8C8" stroke="#3A2416" stroke-width="4.5"/>
+  <ellipse cx="135" cy="78" rx="16.5" ry="22.5" fill="#14100D"/>
+  <!-- Two Tiny Paws resting on the top edge -->
+  <path d="M58 118 C54 102 68 95 79 102 C85 106 86 116 82 120 Z" fill="#14100D" stroke="#3A2416" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M162 118 C166 102 152 95 141 102 C135 106 134 116 138 120 Z" fill="#14100D" stroke="#3A2416" stroke-width="5" stroke-linejoin="round"/>
+</svg>

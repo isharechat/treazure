@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 50" width="64" height="50" fill="none">
+  <!-- Tiny Solid-Black Pointed Ears -->
+  <path d="M14 18 L18 6 L27 14 Z" fill="#14100D" stroke="#3A2416" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M50 18 L46 6 L37 14 Z" fill="#14100D" stroke="#3A2416" stroke-width="2.4" stroke-linejoin="round"/>
+  <!-- Chubby Dumpling Body -->
+  <path d="M8 31 C8 18 18 12 32 12 C46 12 56 18 56 31 C56 42 48 46 32 46 C16 46 8 42 8 31 Z" fill="#14100D" stroke="#3A2416" stroke-width="2.4" stroke-linejoin="round"/>
+  <!-- Eyes -->
+  <ellipse cx="22" cy="30" rx="8.5" ry="10" fill="#FFF8C8" stroke="#3A2416" stroke-width="1.8"/>
+  <ellipse cx="42" cy="30" rx="8.5" ry="10" fill="#FFF8C8" stroke="#3A2416" stroke-width="1.8"/>
+  <!-- Pupils -->
+  <ellipse cx="23" cy="30.5" rx="5" ry="6.5" fill="#14100D"/>
+  <ellipse cx="41" cy="30.5" rx="5" ry="6.5" fill="#14100D"/>
+</svg>

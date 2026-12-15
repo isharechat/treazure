@@ -1,6 +1,9 @@
-/// 账本列表、建账、输入邀请码加入与只读副本管理（v1-01 / v1-07 / v1-08 / v1-15）。
+/// P1-1 账本管理与空间切换页（v1-01 / v1-07 / v1-08 / v1-15）。
 ///
-/// 硬规则：个人账本与共享账本分列不混排；只读副本单独灰显并提供导出/删除副本入口。
+/// 硬规则：
+/// - 个人账本、多人共享账本与只读副本严格分区不混排；
+/// - 个人账本支持拖拽 `≡` 排序并持久化；
+/// - 输入邀请码加入覆盖 v1-08 6 类明确结构化异常反馈卡片。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -12,7 +15,10 @@ import '../../domain/ledger/money.dart';
 import '../../domain/sync/app_terminology.dart';
 import '../../domain/sync/sync_api.dart';
 import '../theme/treazure_theme.dart';
+import '../theme/treazure_transitions.dart';
+import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/tactile_components.dart';
+import '../widgets/treazure_plugins.dart';
 import 'auth_page.dart';
 import 'book_members_page.dart';
 
@@ -26,13 +32,65 @@ class BooksManagementPage extends StatefulWidget {
 }
 
 class _BooksManagementPageState extends State<BooksManagementPage> {
+  ({String title, String advice, IconData icon}) _inviteErrorCard(
+    String code,
+    String message,
+  ) {
+    switch (code) {
+      case 'INVITE_EXPIRED':
+        return (
+          title: '邀请码已过期',
+          advice: '每位所有者生成的邀请码有效期有限，请让对方在「成员管理」重新生成新的 8 位邀请码。',
+          icon: Icons.schedule_rounded,
+        );
+      case 'INVITE_REVOKED':
+      case 'INVITE_NOT_FOUND':
+        return (
+          title: '邀请码已失效或不存在',
+          advice: '请检查 8 位大小写字母/数字是否输入有误，或联系账本所有者重新发送。',
+          icon: Icons.link_off_rounded,
+        );
+      case 'INVITE_EXHAUSTED':
+      case 'SELF_INVITE':
+        return (
+          title: '该邀请码不可重复或由自己使用',
+          advice: '此邀请码已被其他设备激活或属于当前登录账号。如需邀请其他成员，请生成新码。',
+          icon: Icons.person_off_outlined,
+        );
+      case 'ALREADY_MEMBER':
+        return (
+          title: '你已经是这本账本的成员',
+          advice: '无需重复加入，直接点击顶部同步刷新即可在列表里看到这本账本。',
+          icon: Icons.how_to_reg_rounded,
+        );
+      case 'BOOK_NOT_FOUND':
+        return (
+          title: '目标账本已不存在',
+          advice: '该账本可能已被所有者停止共享或删除，无法再加入。',
+          icon: Icons.folder_off_outlined,
+        );
+      case 'QUOTA_EXCEEDED':
+        return (
+          title: '共享账本人数已满（10 / 10）',
+          advice: '每本共享账本最多支持 10 位成员，或你的云端账本数量已达 50 本上限。',
+          icon: Icons.group_off_outlined,
+        );
+      default:
+        return (
+          title: '暂时无法加入该账本',
+          advice: humanizeApiError(code, message),
+          icon: Icons.error_outline_rounded,
+        );
+    }
+  }
+
   Future<void> _showCreateBookDialog() async {
     final nameCtrl = TextEditingController();
     final accountCtrl = TextEditingController(text: '日常储蓄卡');
     var currency = 'CNY';
     String? error;
 
-    final created = await showDialog<bool>(
+    final created = await showTreazureDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) {
@@ -58,16 +116,15 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: currency,
-                    decoration: const InputDecoration(labelText: '默认币种'),
-                    items: [
+                  TreazureDropdownField<String>(
+                    label: '默认币种',
+                    sheetTitle: '选择账本默认币种',
+                    value: currency,
+                    options: [
                       for (final c in kSupportedCurrencies.values)
-                        DropdownMenuItem(value: c.code, child: Text(c.label)),
+                        TreazureDropdownOption(value: c.code, label: c.label),
                     ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => currency = v);
-                    },
+                    onChanged: (v) => setState(() => currency = v),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -133,11 +190,11 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
     }
 
     final codeCtrl = TextEditingController();
-    String? error;
+    ({String title, String advice, IconData icon})? errorCard;
     var joining = false;
 
     if (!mounted) return;
-    final joined = await showDialog<bool>(
+    final joined = await showTreazureDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) {
@@ -168,23 +225,46 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                       hintText: '例如 A7K9P2M4',
                     ),
                   ),
-                  if (error != null) ...[
-                    const SizedBox(height: 10),
+                  if (errorCard != null) ...[
+                    const SizedBox(height: 12),
                     Container(
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: t.coralSoft,
                         borderRadius: BorderRadius.circular(
-                          TreazureTheme.radiusSm,
+                          TreazureTheme.radiusMd,
                         ),
                         border: Border.all(
                           color: t.coralInk,
-                          width: TreazureTheme.strokeHairline,
+                          width: TreazureTheme.strokeRegular,
                         ),
                       ),
-                      child: Text(
-                        error!,
-                        style: t.bodySm.copyWith(color: t.coralInk),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            errorCard!.icon,
+                            size: 20,
+                            color: t.coralInk,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  errorCard!.title,
+                                  style: t.labelLg.copyWith(color: t.coralInk),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  errorCard!.advice,
+                                  style: t.bodySm.copyWith(color: t.coralInk),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -205,12 +285,18 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                     : () async {
                         final code = codeCtrl.text.trim().toUpperCase();
                         if (code.length < 6) {
-                          setState(() => error = '请输入完整的邀请码');
+                          setState(
+                            () => errorCard = (
+                              title: '邀请码长度不足',
+                              advice: '请完整输入 8 位共享邀请码后重试。',
+                              icon: Icons.short_text_rounded,
+                            ),
+                          );
                           return;
                         }
                         setState(() {
                           joining = true;
-                          error = null;
+                          errorCard = null;
                         });
                         try {
                           await widget.controller.joinBookByCode(code);
@@ -218,12 +304,12 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                         } on SyncApiException catch (e) {
                           setState(() {
                             joining = false;
-                            error = humanizeApiError(e.code, e.message);
+                            errorCard = _inviteErrorCard(e.code, e.message);
                           });
                         } on Object catch (e) {
                           setState(() {
                             joining = false;
-                            error = humanizeApiError('', e.toString());
+                            errorCard = _inviteErrorCard('', e.toString());
                           });
                         }
                       },
@@ -252,6 +338,24 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
     await widget.controller.deleteReadOnlyLocalCopy(entry.bookId);
   }
 
+  Future<void> _reorderSection(
+    List<BookEntry> sectionBooks,
+    List<BookEntry> allBooks,
+    int oldIndex,
+    int newIndex,
+  ) async {
+    final mutable = List<BookEntry>.from(sectionBooks);
+    final moved = mutable.removeAt(oldIndex);
+    mutable.insert(newIndex, moved);
+
+    final reorderedSet = mutable.map((b) => b.bookId).toList();
+    final remainingIds = allBooks
+        .where((b) => !reorderedSet.contains(b.bookId))
+        .map((b) => b.bookId);
+    await widget.controller.reorderBooks([...reorderedSet, ...remainingIds]);
+    if (mounted) showTreazureToast(context, '已保存账本排序');
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
@@ -270,6 +374,7 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
         final readOnlyCopies = books.where((b) => b.readOnly).toList();
 
         return Scaffold(
+          backgroundColor: t.canvas,
           appBar: AppBar(
             title: const Text('切换与管理账本'),
             actions: [
@@ -284,6 +389,42 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
           body: ListView(
             padding: const EdgeInsets.all(TreazureTheme.spaceMd),
             children: [
+              // 罗小黑堆叠账本摘要卡（P1-1）
+              TactileCard(
+                backgroundColor: t.butter,
+                child: Row(
+                  children: [
+                    const LuoIllustration(
+                      asset: LuoAsset.ledgerStackLuoXiaohei,
+                      width: 82,
+                      height: 62,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '共 ${books.length} 本独立账本',
+                            style: t.headlineSm.copyWith(
+                              color: const Color(0xFF3A2416),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '个人 ${personal.length} · 共享 ${shared.length} · 只读 ${readOnlyCopies.length}\n每本账本单独存储，个人账本支持拖拽排序',
+                            style: t.bodySm.copyWith(
+                              color: const Color(0xFF3A2416),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: TreazureTheme.spaceMd),
+
               Row(
                 children: [
                   Expanded(
@@ -309,6 +450,7 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                 ],
               ),
               const SizedBox(height: TreazureTheme.spaceLg),
+
               _buildSectionHeader(context, '个人账本', personal.length),
               if (personal.isEmpty)
                 Padding(
@@ -316,18 +458,37 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                   child: Text('暂无个人账本', style: t.bodySm),
                 )
               else
-                for (final b in personal)
-                  _buildBookCard(context, b, isActive: b.bookId == activeId),
+                ReorderableListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  buildDefaultDragHandles: false,
+                  itemCount: personal.length,
+                  onReorderItem: (o, n) => _reorderSection(personal, books, o, n),
+                  itemBuilder: (ctx, idx) {
+                    final b = personal[idx];
+                    return _buildBookCard(
+                      ctx,
+                      b,
+                      isActive: b.bookId == activeId,
+                      reorderIndex: idx,
+                    );
+                  },
+                ),
+
               const SizedBox(height: TreazureTheme.spaceMd),
               _buildSectionHeader(context, '多人共享账本', shared.length),
               if (shared.isEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: TreazureTheme.spaceMd),
-                  child: Text('暂无多人共享账本，可在任意账本内邀请家人朋友共同记账', style: t.bodySm),
+                  child: Text(
+                    '暂无多人共享账本，可在任意账本内邀请家人朋友共同记账',
+                    style: t.bodySm,
+                  ),
                 )
               else
                 for (final b in shared)
                   _buildBookCard(context, b, isActive: b.bookId == activeId),
+
               if (readOnlyCopies.isNotEmpty) ...[
                 const SizedBox(height: TreazureTheme.spaceMd),
                 _buildSectionHeader(
@@ -363,11 +524,14 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
     BuildContext context,
     BookEntry b, {
     required bool isActive,
+    int? reorderIndex,
   }) {
     final t = TreazureTheme.of(context);
     return Padding(
+      key: ValueKey('book_card_${b.bookId}'),
       padding: const EdgeInsets.only(bottom: 12),
-      child: TactileCard(
+      child: RepaintBoundary(
+        child: TactileCard(
         readOnly: b.readOnly,
         borderColor: isActive && !b.readOnly ? t.mintDeep : null,
         onTap: () async {
@@ -379,6 +543,17 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
           children: [
             Row(
               children: [
+                if (reorderIndex != null)
+                  ReorderableDragStartListener(
+                    index: reorderIndex,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Icon(
+                        Icons.drag_handle_rounded,
+                        color: t.inkSoft,
+                      ),
+                    ),
+                  ),
                 Expanded(
                   child: Text(
                     b.displayName,
@@ -488,6 +663,7 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
