@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 175" width="260" height="175">
+  <!-- P1-1 Multi-Book Cutout: Sitting Luo Xiaohei beside a stack of pastel ledger books + tiny Heixiu -->
+  <!-- Ground shadow -->
+  <ellipse cx="130" cy="158" rx="105" ry="9" fill="#3A2416" opacity="0.12"/>
+
+  <!-- Stack of 3 Ledger Books (left side) -->
+  <!-- Bottom Book (Lavender) -->
+  <g transform="translate(22, 114)">
+    <rect x="0" y="0" width="84" height="32" rx="7" fill="#A799F5" stroke="#3A2416" stroke-width="4"/>
+    <rect x="12" y="6" width="66" height="20" rx="3" fill="#FAF9F3" stroke="#3A2416" stroke-width="2.5"/>
+    <line x1="20" y1="16" x2="68" y2="16" stroke="#3A2416" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <!-- Middle Book (Butter-Yellow, slightly shifted) -->
+  <g transform="translate(28, 84)">
+    <rect x="0" y="0" width="82" height="30" rx="7" fill="#FFF4BD" stroke="#3A2416" stroke-width="4"/>
+    <rect x="12" y="6" width="64" height="18" rx="3" fill="#FFFFFF" stroke="#3A2416" stroke-width="2.5"/>
+    <line x1="20" y1="15" x2="66" y2="15" stroke="#3A2416" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <!-- Top Book (Mint-Green, slightly tilted) -->
+  <g transform="translate(20, 56) rotate(-4)">
+    <rect x="0" y="0" width="82" height="28" rx="7" fill="#9EE093" stroke="#3A2416" stroke-width="4"/>
+    <rect x="12" y="6" width="62" height="16" rx="3" fill="#FAF9F3" stroke="#3A2416" stroke-width="2.5"/>
+    <circle cx="6" cy="14" r="2.2" fill="#3A2416"/>
+  </g>
+
+  <!-- Sitting Luo Xiaohei (center-right, strict match to EB5FA996) -->
+  <g transform="translate(106, 16)">
+    <!-- Body & legs -->
+    <path d="M29 90 C22 104 18 119 20 130 C22 136 31 138 38 134 C41 138 50 139 53 135 C56 139 65 138 68 134 C75 138 84 136 86 130 C88 119 84 104 77 90 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M38 106 C37 117 37 127 38 134" fill="none" stroke="#3A2416" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M68 106 C69 117 69 127 68 134" fill="none" stroke="#3A2416" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M53 110 L53 135" fill="none" stroke="#3A2416" stroke-width="3.6" stroke-linecap="round"/>
+    <!-- Left Ear -->
+    <path d="M12 51 C6 32 6 14 12 6 C22 4 37 10 47 20 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M15 41 C11 29 12 17 16 12 C23 12 32 17 38 25 Z" fill="#A8E49D"/>
+    <!-- Right Ear -->
+    <path d="M94 51 C100 32 100 14 94 6 C84 4 69 10 59 20 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M91 41 C95 29 94 17 90 12 C83 12 74 17 68 25 Z" fill="#A8E49D"/>
+    <!-- Head -->
+    <ellipse cx="53" cy="54" rx="42" ry="38" fill="#14100D" stroke="#3A2416" stroke-width="4.5"/>
+    <!-- Butter-Yellow Eyes -->
+    <ellipse cx="34" cy="54" rx="18" ry="24" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.4"/>
+    <ellipse cx="36" cy="55" rx="11.5" ry="16.5" fill="#14100D"/>
+    <ellipse cx="72" cy="54" rx="18" ry="24" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.4"/>
+    <ellipse cx="70" cy="55" rx="11.5" ry="16.5" fill="#14100D"/>
+  </g>
+
+  <!-- Tiny Front-Facing Heixiu sitting on the far right (match FBB90776) -->
+  <g transform="translate(202, 108)">
+    <path d="M10 10 L13 0 L20 8 Z" fill="#14100D" stroke="#3A2416" stroke-width="3.2" stroke-linejoin="round"/>
+    <path d="M40 10 L37 0 L30 8 Z" fill="#14100D" stroke="#3A2416" stroke-width="3.2" stroke-linejoin="round"/>
+    <path d="M4 30 C2 13 13 6 25 6 C37 6 48 13 46 30 C45 41 37 46 25 46 C13 46 5 41 4 30 Z" fill="#14100D" stroke="#3A2416" stroke-width="3.6" stroke-linejoin="round"/>
+    <ellipse cx="16" cy="26" rx="9.5" ry="12.5" fill="#FFF8C8" stroke="#3A2416" stroke-width="2.5"/>
+    <ellipse cx="16" cy="27" rx="6" ry="8.5" fill="#14100D"/>
+    <ellipse cx="34" cy="26" rx="9.5" ry="12.5" fill="#FFF8C8" stroke="#3A2416" stroke-width="2.5"/>
+    <ellipse cx="34" cy="27" rx="6" ry="8.5" fill="#14100D"/>
+  </g>
+</svg>

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 180" width="200" height="180" fill="none">
+  <!-- Tiny Solid-Black Pointed Ears (NO green inside) -->
+  <path d="M52 54 L62 24 L84 44 Z" fill="#0B0806" stroke="#3E2718" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M148 54 L138 24 L116 44 Z" fill="#0B0806" stroke="#3E2718" stroke-width="6" stroke-linejoin="round"/>
+
+  <!-- Chubby Round Dumpling Body -->
+  <path d="M28 106 C28 58, 56 38, 100 38 C144 38, 172 58, 172 106 C172 146, 148 162, 100 162 C52 162, 28 146, 28 106 Z" fill="#0B0806" stroke="#3E2718" stroke-width="6" stroke-linejoin="round"/>
+
+  <!-- Huge Creamy Butter-Yellow Oval Eyes -->
+  <ellipse cx="66" cy="100" rx="30" ry="38" fill="#FFF9CC" stroke="#3E2718" stroke-width="5.5"/>
+  <ellipse cx="134" cy="100" rx="30" ry="38" fill="#FFF9CC" stroke="#3E2718" stroke-width="5.5"/>
+
+  <!-- Giant Black Pupils Looking Straight -->
+  <ellipse cx="68" cy="101" rx="18" ry="25" fill="#0B0806"/>
+  <ellipse cx="132" cy="101" rx="18" ry="25" fill="#0B0806"/>
+</svg>

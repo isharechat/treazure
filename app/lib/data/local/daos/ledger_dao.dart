@@ -527,6 +527,81 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
+  /// 单事务批量更新分类排序，避免逐条开事务造成的磁盘同步开销。仅 OWNER。
+  Future<void> reorderCategories(List<String> orderedIds) {
+    if (orderedIds.isEmpty) return Future.value();
+    return transaction(() async {
+      await _assertOwner('categories.reorder');
+      final now = _now;
+      final existing = await (select(
+        categories,
+      )..where((t) => t.id.isIn(orderedIds))).get();
+      final byId = {for (final row in existing) row.id: row};
+      for (var i = 0; i < orderedIds.length; i++) {
+        final id = orderedIds[i];
+        final row = byId[id];
+        if (row == null) continue;
+        _assertNotFrozen('categories', id, row.syncStatus);
+        final nextSort = i * 10;
+        if (row.sortOrder == nextSort) continue;
+        await (update(categories)..where((t) => t.id.equals(id))).write(
+          CategoriesCompanion(
+            sortOrder: Value(nextSort),
+            updatedAtMs: Value(now),
+            localRev: Value(row.localRev + 1),
+            syncStatus: const Value(SyncStatus.pending),
+          ),
+        );
+      }
+    });
+  }
+
+  /// 单事务批量将已删除账户下的历史账单迁移到目标账户，仅重算受影响的两个账户余额。
+  Future<int> migrateAccountTransactions({
+    required String fromAccountId,
+    required String toAccountId,
+  }) {
+    if (fromAccountId == toAccountId) return Future.value(0);
+    return transaction(() async {
+      await _assertActiveMember('transactions.migrateAccount');
+      await _requireAccount(toAccountId);
+      final rows = await (select(transactions)
+            ..where(
+              (t) =>
+                  t.isDeleted.equals(false) &
+                  (t.accountId.equals(fromAccountId) |
+                      t.toAccountId.equals(fromAccountId)),
+            ))
+          .get();
+      if (rows.isEmpty) return 0;
+
+      final now = _now;
+      var migrated = 0;
+      for (final row in rows) {
+        _assertNotFrozen('transactions', row.id, row.syncStatus);
+        final newAccountId =
+            row.accountId == fromAccountId ? toAccountId : row.accountId;
+        final newToAccountId =
+            row.toAccountId == fromAccountId ? toAccountId : row.toAccountId;
+        await (update(transactions)..where((t) => t.id.equals(row.id))).write(
+          TransactionsCompanion(
+            accountId: Value(newAccountId),
+            toAccountId: Value(newToAccountId),
+            updatedAtMs: Value(now),
+            localRev: Value(row.localRev + 1),
+            syncStatus: const Value(SyncStatus.pending),
+          ),
+        );
+        migrated++;
+      }
+
+      if (migrated > 0) {
+        await _recalculateBalances({fromAccountId, toAccountId});
+      }
+      return migrated;
+    });
+  }
+
   // ------------------------------------------------------------------
   // 账单（OWNER / EDITOR 均可）
   // ------------------------------------------------------------------

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/treazure_theme.dart';
+import '../theme/treazure_transitions.dart';
 
 /// 2px 可可/奶油硬描边 + 硬阴影卡片。
 class TactileCard extends StatelessWidget {
@@ -70,6 +71,174 @@ class TactileCard extends StatelessWidget {
       child: box,
     );
   }
+}
+
+/// 虚拟化列表专用的卡片切片（支持首行顶圆角、尾行底圆角、中间行无缝衔接与内部分割线）。
+class TreazureCardSlice extends StatelessWidget {
+  const TreazureCardSlice({
+    super.key,
+    required this.child,
+    required this.isFirst,
+    required this.isLast,
+    this.radius = TreazureTheme.radiusXl,
+    this.readOnly = false,
+    this.dividerThickness = 1.5,
+  });
+
+  final Widget child;
+  final bool isFirst;
+  final bool isLast;
+  final double radius;
+  final bool readOnly;
+  final double dividerThickness;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    final bg = readOnly ? t.readOnlySurface : t.surface;
+    final border = readOnly ? t.readOnlyInk : t.ink;
+
+    if (isFirst && isLast) {
+      return TactileCard(
+        readOnly: readOnly,
+        radius: radius,
+        padding: EdgeInsets.zero,
+        child: child,
+      );
+    }
+
+    final clipRadius = BorderRadius.vertical(
+      top: isFirst ? Radius.circular(radius) : Radius.zero,
+      bottom: isLast ? Radius.circular(radius) : Radius.zero,
+    );
+
+    return ClipRRect(
+      borderRadius: clipRadius,
+      child: CustomPaint(
+        painter: _TreazureCardSlicePainter(
+          backgroundColor: bg,
+          borderColor: border,
+          dividerColor: t.divider,
+          strokeWidth: TreazureTheme.strokeRegular,
+          dividerThickness: dividerThickness,
+          radius: radius,
+          isFirst: isFirst,
+          isLast: isLast,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _TreazureCardSlicePainter extends CustomPainter {
+  const _TreazureCardSlicePainter({
+    required this.backgroundColor,
+    required this.borderColor,
+    required this.dividerColor,
+    required this.strokeWidth,
+    required this.dividerThickness,
+    required this.radius,
+    required this.isFirst,
+    required this.isLast,
+  });
+
+  final Color backgroundColor;
+  final Color borderColor;
+  final Color dividerColor;
+  final double strokeWidth;
+  final double dividerThickness;
+  final double radius;
+  final bool isFirst;
+  final bool isLast;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndCorners(
+      rect,
+      topLeft: isFirst ? Radius.circular(radius) : Radius.zero,
+      topRight: isFirst ? Radius.circular(radius) : Radius.zero,
+      bottomLeft: isLast ? Radius.circular(radius) : Radius.zero,
+      bottomRight: isLast ? Radius.circular(radius) : Radius.zero,
+    );
+    canvas.drawRRect(rrect, Paint()..color = backgroundColor);
+
+    final half = strokeWidth / 2;
+    if (!isLast) {
+      final divY = size.height - dividerThickness / 2;
+      canvas.drawLine(
+        Offset(strokeWidth, divY),
+        Offset(size.width - strokeWidth, divY),
+        Paint()
+          ..color = dividerColor
+          ..strokeWidth = dividerThickness,
+      );
+    }
+
+    final borderPaint = Paint()
+      ..color = borderColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+
+    if (isFirst) {
+      final r = radius - half;
+      final path = Path()
+        ..moveTo(half, size.height)
+        ..lineTo(half, half + r)
+        ..arcToPoint(Offset(half + r, half), radius: Radius.circular(r))
+        ..lineTo(size.width - half - r, half)
+        ..arcToPoint(
+          Offset(size.width - half, half + r),
+          radius: Radius.circular(r),
+        )
+        ..lineTo(size.width - half, size.height);
+      canvas.drawPath(path, borderPaint);
+    } else if (isLast) {
+      final r = radius - half;
+      final path = Path()
+        ..moveTo(half, 0)
+        ..lineTo(half, size.height - half - r)
+        ..arcToPoint(
+          Offset(half + r, size.height - half),
+          radius: Radius.circular(r),
+          clockwise: false,
+        )
+        ..lineTo(size.width - half - r, size.height - half)
+        ..arcToPoint(
+          Offset(size.width - half, size.height - half - r),
+          radius: Radius.circular(r),
+          clockwise: false,
+        )
+        ..lineTo(size.width - half, 0);
+      canvas.drawPath(path, borderPaint);
+    } else {
+      canvas.drawLine(
+        Offset(half, 0),
+        Offset(half, size.height),
+        borderPaint,
+      );
+      canvas.drawLine(
+        Offset(size.width - half, 0),
+        Offset(size.width - half, size.height),
+        borderPaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TreazureCardSlicePainter oldDelegate) =>
+      oldDelegate.backgroundColor != backgroundColor ||
+      oldDelegate.borderColor != borderColor ||
+      oldDelegate.dividerColor != dividerColor ||
+      oldDelegate.strokeWidth != strokeWidth ||
+      oldDelegate.dividerThickness != dividerThickness ||
+      oldDelegate.radius != radius ||
+      oldDelegate.isFirst != isFirst ||
+      oldDelegate.isLast != isLast;
 }
 
 enum TactileButtonVariant { primary, secondary, danger, butter, ghost }
@@ -515,12 +684,10 @@ Future<bool> showCriticalConfirmDialog(
   String cancelLabel = '先不操作',
   bool dangerous = true,
 }) async {
-  final result = await showGeneralDialog<bool>(
+  final result = await showTreazureDialog<bool>(
     context: context,
-    barrierDismissible: true,
     barrierLabel: cancelLabel,
-    transitionDuration: TreazureMotion.sheetDuration,
-    pageBuilder: (dialogContext, _, _) {
+    builder: (dialogContext) {
       final t = TreazureTheme.of(dialogContext);
       return Center(
         child: Padding(
@@ -562,19 +729,6 @@ Future<bool> showCriticalConfirmDialog(
         ),
       );
     },
-    transitionBuilder: (context, anim, _, child) {
-      final curved = CurvedAnimation(
-        parent: anim,
-        curve: TreazureMotion.standardCurve,
-      );
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
-          child: child,
-        ),
-      );
-    },
   );
   return result ?? false;
 }
@@ -586,10 +740,9 @@ Future<void> showExportPreviewSheet(
   required String subtitle,
   required String content,
 }) async {
-  await showModalBottomSheet<void>(
+  await showTreazureModalSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     builder: (sheetCtx) {
       final t = TreazureTheme.of(sheetCtx);
       return SafeArea(
@@ -655,6 +808,206 @@ Future<void> showExportPreviewSheet(
                   ],
                 ),
               ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// 顶部炭黑胶囊 Toast（还原 Stitch 核心-3 / 核心-5 轻反馈）。
+void showTreazureToast(BuildContext context, String message) {
+  final overlay = Overlay.maybeOf(context);
+  if (overlay == null) return;
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (ctx) => _TreazureToastOverlay(
+      message: message,
+      onDone: () {
+        if (entry.mounted) entry.remove();
+      },
+    ),
+  );
+  overlay.insert(entry);
+}
+
+class _TreazureToastOverlay extends StatefulWidget {
+  const _TreazureToastOverlay({
+    required this.message,
+    required this.onDone,
+  });
+
+  final String message;
+  final VoidCallback onDone;
+
+  @override
+  State<_TreazureToastOverlay> createState() => _TreazureToastOverlayState();
+}
+
+class _TreazureToastOverlayState extends State<_TreazureToastOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    )..addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        widget.onDone();
+      }
+    });
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return Positioned(
+      top: MediaQuery.of(context).padding.top + 14,
+      left: 24,
+      right: 24,
+      child: IgnorePointer(
+        child: Center(
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+              decoration: BoxDecoration(
+                color: t.heroBlack,
+                borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
+                border: Border.all(
+                  color: t.ink,
+                  width: TreazureTheme.strokeRegular,
+                ),
+                boxShadow: t.hardMd,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.check_circle_rounded,
+                    size: 16,
+                    color: t.mint,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      widget.message,
+                      style: t.labelMd.copyWith(color: t.butterLight),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 还原 Stitch #139 错误弹窗与异常提示（珊瑚警告徽标 + 可可描边 + 重试/排查指南）。
+Future<void> showTreazureErrorDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String retryLabel = '重试连接',
+  VoidCallback? onRetry,
+  String? guideLabel = '查看排查指南',
+  VoidCallback? onGuide,
+}) async {
+  await showTreazureDialog<void>(
+    context: context,
+    barrierLabel: '关闭',
+    builder: (dialogContext) {
+      final t = TreazureTheme.of(dialogContext);
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(TreazureTheme.spaceMd),
+          child: Material(
+            color: Colors.transparent,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: TactileCard(
+                radius: TreazureTheme.radiusXl,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: t.coralSoft,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: t.ink,
+                              width: TreazureTheme.strokeRegular,
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.warning_amber_rounded,
+                            color: t.coralInk,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(title, style: t.headlineMd)),
+                        IconButton(
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(message, style: t.bodyMd),
+                    const SizedBox(height: 16),
+                    if (onRetry != null) ...[
+                      TactileButton(
+                        label: retryLabel,
+                        icon: Icons.refresh_rounded,
+                        expanded: true,
+                        onPressed: () {
+                          Navigator.of(dialogContext).pop();
+                          onRetry();
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (onGuide != null && guideLabel != null) ...[
+                      TactileButton(
+                        label: guideLabel,
+                        icon: Icons.help_outline_rounded,
+                        variant: TactileButtonVariant.secondary,
+                        expanded: true,
+                        onPressed: () {
+                          Navigator.of(dialogContext).pop();
+                          onGuide();
+                        },
+                      ),
+                    ] else
+                      TactileButton(
+                        label: '知道了',
+                        variant: TactileButtonVariant.secondary,
+                        expanded: true,
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

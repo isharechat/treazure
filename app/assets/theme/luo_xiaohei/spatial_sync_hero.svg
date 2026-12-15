@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 190" width="360" height="190" fill="none">
+  <!-- Background Subtle Motion Arcs & Dots -->
+  <path d="M168 118 Q170 96 184 88" stroke="#A3E496" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="4 4" opacity="0.65"/>
+  <path d="M214 64 Q230 62 238 72" stroke="#A99AF5" stroke-width="1.8" stroke-linecap="round" opacity="0.7"/>
+  <circle cx="156" cy="144" r="2.2" fill="#FFF8C8" opacity="0.9"/>
+  <circle cx="240" cy="44" r="1.8" fill="#A3E496" opacity="0.8"/>
+
+  <!-- Left Small Cloud -->
+  <g transform="translate(-14, 6)">
+    <path d="M36 98 C30 98 26 94 26 89 C26 85 29 81 33 80 C35 75 40 72 46 72 C53 72 58 76 60 82 C64 83 67 86 67 90 C67 95 63 98 58 98 Z" fill="#DDF3F7" stroke="#5A4A3E" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+  <!-- Top-Right Small Lavender Cloud -->
+  <path d="M236 44 C231 44 227 40 227 36 C227 32 230 29 234 28 C236 23 241 20 247 20 C253 20 258 24 260 29 C264 30 267 33 267 37 C267 41 263 44 258 44 Z" fill="#E3E4FA" stroke="#5A4A3E" stroke-width="2" stroke-linejoin="round"/>
+  <!-- Far-Right Cyan Cloud -->
+  <path d="M276 74 C270 74 265 69 265 63 C265 58 269 54 274 53 C276 46 283 42 291 42 C299 42 306 47 308 55 C313 56 317 60 317 65 C317 70 312 74 306 74 Z" fill="#D5EFF5" stroke="#5A4A3E" stroke-width="2" stroke-linejoin="round"/>
+
+  <!-- Sparkle Stars -->
+  <!-- Top Center Golden Star -->
+  <path d="M180 20 L183 28 L191 31 L183 34 L180 42 L177 34 L169 31 L177 28 Z" fill="#F8D866"/>
+  <!-- Left Mint Star -->
+  <path d="M44 64 L46 69 L51 71 L46 73 L44 78 L42 73 L37 71 L42 69 Z" fill="#9EE093"/>
+  <!-- Mid Lavender Sparkle -->
+  <path d="M208 106 L210 110 L214 112 L210 114 L208 118 L206 114 L202 112 L206 110 Z" fill="#A99AF5"/>
+  <!-- Right Golden Star -->
+  <path d="M286 82 L289 89 L296 92 L289 95 L286 102 L283 95 L276 92 L283 89 Z" fill="#F8D866"/>
+  <!-- Cute Motion Lines Right of Right Heixiu -->
+  <path d="M310 106 L316 99 M314 115 L322 112 M315 125 L322 126" stroke="#F8D866" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- 3D Isometric Mint-Green Cube (Top Center) -->
+  <g transform="translate(182, 46)">
+    <polygon points="22,0 44,11 22,23 0,11" fill="#C4F2BC" stroke="#3A2416" stroke-width="2.2" stroke-linejoin="round"/>
+    <polygon points="0,11 22,23 22,48 0,36" fill="#9EE093" stroke="#3A2416" stroke-width="2.2" stroke-linejoin="round"/>
+    <polygon points="22,23 44,11 44,36 22,48" fill="#77C36D" stroke="#3A2416" stroke-width="2.2" stroke-linejoin="round"/>
+  </g>
+
+  <!-- 3D Isometric Cyan-Blue Cube (Mid Left) -->
+  <g transform="translate(162, 108)">
+    <polygon points="16,0 32,9 16,18 0,9" fill="#BCE8F5" stroke="#3A2416" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="0,9 16,18 16,36 0,27" fill="#84CCE0" stroke="#3A2416" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="16,18 32,9 32,27 16,36" fill="#5BA7BE" stroke="#3A2416" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+
+  <!-- 3D Isometric Lavender-Purple Cube (Mid Right) -->
+  <g transform="translate(226, 76)">
+    <polygon points="17,0 34,9 17,18 0,9" fill="#D1C9FA" stroke="#3A2416" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="0,9 17,18 17,37 0,28" fill="#A99AF5" stroke="#3A2416" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="17,18 34,9 34,28 17,37" fill="#8270DC" stroke="#3A2416" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Ground Shadow Pads (Light Cream-Gray for Dark Card Contrast) -->
+  <ellipse cx="110" cy="166" rx="44" ry="8" fill="#E4E0D5" opacity="0.88"/>
+  <ellipse cx="222" cy="168" rx="25" ry="5.5" fill="#E4E0D5" opacity="0.85"/>
+  <ellipse cx="280" cy="166" rx="24" ry="5.5" fill="#E4E0D5" opacity="0.85"/>
+
+  <!-- === SITTING LUO XIAOHEI (Left, Slightly Tilted) === -->
+  <g transform="translate(52, 20)">
+    <!-- Sitting Body -->
+    <path d="M38 96 C30 116 24 134 30 144 C36 151 54 152 68 148 C82 151 94 146 92 132 C90 118 84 106 78 96 Z" fill="#14100D" stroke="#61432E" stroke-width="3.2" stroke-linejoin="round"/>
+    <!-- Front Paws -->
+    <path d="M44 116 C43 130 46 146 56 148 C62 149 65 144 65 136 L64 118" fill="#14100D" stroke="#61432E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M70 118 L70 138 C70 145 75 148 82 146 C88 144 89 132 85 116" fill="#14100D" stroke="#61432E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Slightly Tilted Head Group -->
+    <g transform="rotate(-4 58 62)">
+      <!-- Left Ear -->
+      <path d="M12 58 C6 36 8 18 14 12 C22 8 40 16 52 24 Z" fill="#14100D" stroke="#61432E" stroke-width="3.2" stroke-linejoin="round"/>
+      <path d="M15 50 C11 34 12 22 16 18 C22 20 31 27 36 35 C28 40 20 45 15 50 Z" fill="#A8E49D"/>
+      <!-- Right Ear -->
+      <path d="M108 56 C114 34 112 16 106 10 C98 6 80 14 68 24 Z" fill="#14100D" stroke="#61432E" stroke-width="3.2" stroke-linejoin="round"/>
+      <path d="M105 48 C109 32 108 20 104 16 C98 18 89 25 84 33 C92 38 100 43 105 48 Z" fill="#A8E49D"/>
+      <!-- Wide Rounded Cat Head -->
+      <path d="M12 62 C10 34 34 18 60 18 C86 18 110 34 108 62 C106 88 86 102 60 102 C34 102 14 88 12 62 Z" fill="#14100D" stroke="#61432E" stroke-width="3.2" stroke-linejoin="round"/>
+      <!-- Huge Creamy Butter-Yellow Eyes -->
+      <ellipse cx="36" cy="63" rx="22" ry="29" transform="rotate(-6 36 63)" fill="#FFF8C8" stroke="#61432E" stroke-width="2.8"/>
+      <ellipse cx="84" cy="63" rx="22" ry="29" transform="rotate(6 84 63)" fill="#FFF8C8" stroke="#61432E" stroke-width="2.8"/>
+      <!-- Giant Solid Black Pupils -->
+      <ellipse cx="39" cy="64" rx="14" ry="20" transform="rotate(-4 39 64)" fill="#14100D"/>
+      <ellipse cx="81" cy="64" rx="14" ry="20" transform="rotate(4 81 64)" fill="#14100D"/>
+    </g>
+  </g>
+
+  <!-- === LEFT HEIXIU (Glancing Right) === -->
+  <g transform="translate(194, 114)">
+    <!-- Tiny Solid-Black Pointed Ears (NO green inside) -->
+    <path d="M10 18 L16 5 L26 14 Z" fill="#14100D" stroke="#61432E" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M46 18 L40 5 L30 14 Z" fill="#14100D" stroke="#61432E" stroke-width="2.6" stroke-linejoin="round"/>
+    <!-- Chubby Dumpling Body -->
+    <path d="M4 34 C4 18 14 12 28 12 C42 12 52 18 52 34 C52 48 44 54 28 54 C12 54 4 48 4 34 Z" fill="#14100D" stroke="#61432E" stroke-width="2.6" stroke-linejoin="round"/>
+    <!-- Creamy Butter-Yellow Oval Eyes -->
+    <ellipse cx="18" cy="34" rx="10" ry="12.5" fill="#FFF8C8" stroke="#61432E" stroke-width="2"/>
+    <ellipse cx="39" cy="34" rx="10" ry="12.5" fill="#FFF8C8" stroke="#61432E" stroke-width="2"/>
+    <!-- Giant Black Pupils Glancing Right -->
+    <ellipse cx="21.5" cy="34.5" rx="6.2" ry="8.5" fill="#14100D"/>
+    <ellipse cx="42.5" cy="34.5" rx="6.2" ry="8.5" fill="#14100D"/>
+  </g>
+
+  <!-- === RIGHT HEIXIU (Looking Forward) === -->
+  <g transform="translate(254, 110)">
+    <!-- Tiny Solid-Black Pointed Ears (NO green inside) -->
+    <path d="M10 18 L15 5 L25 14 Z" fill="#14100D" stroke="#61432E" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M44 18 L39 5 L29 14 Z" fill="#14100D" stroke="#61432E" stroke-width="2.6" stroke-linejoin="round"/>
+    <!-- Chubby Dumpling Body -->
+    <path d="M4 34 C4 18 14 12 27 12 C40 12 50 18 50 34 C50 48 42 54 27 54 C12 54 4 48 4 34 Z" fill="#14100D" stroke="#61432E" stroke-width="2.6" stroke-linejoin="round"/>
+    <!-- Creamy Butter-Yellow Oval Eyes -->
+    <ellipse cx="17" cy="34" rx="9.5" ry="12" fill="#FFF8C8" stroke="#61432E" stroke-width="2"/>
+    <ellipse cx="37" cy="34" rx="9.5" ry="12" fill="#FFF8C8" stroke="#61432E" stroke-width="2"/>
+    <!-- Giant Black Pupils Looking Straight -->
+    <ellipse cx="17.5" cy="34.5" rx="5.8" ry="8" fill="#14100D"/>
+    <ellipse cx="36.5" cy="34.5" rx="5.8" ry="8" fill="#14100D"/>
+  </g>
+</svg>

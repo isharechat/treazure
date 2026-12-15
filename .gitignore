@@ -6,3 +6,4 @@ server/target/
 .DS_Store
 .idea/
 *.iml
+.stitch/

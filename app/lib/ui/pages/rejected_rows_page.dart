@@ -14,8 +14,10 @@ import '../../domain/ledger/ledger_rules.dart';
 import '../../domain/ledger/money.dart';
 import '../../domain/sync/app_terminology.dart';
 import '../theme/treazure_theme.dart';
+import '../theme/treazure_transitions.dart';
 import '../widgets/money_widgets.dart';
 import '../widgets/tactile_components.dart';
+import '../widgets/treazure_plugins.dart';
 import '../widgets/yaya_illustrations.dart';
 
 class RejectedRowsPage extends StatelessWidget {
@@ -57,10 +59,9 @@ class RejectedRowsPage extends StatelessWidget {
     final noteCtrl = TextEditingController(text: tx.note ?? '');
     String? error;
 
-    await showModalBottomSheet<void>(
+    await showTreazureModalSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (sheetCtx) => StatefulBuilder(
         builder: (sheetCtx, setState) {
           final t = TreazureTheme.of(sheetCtx);
@@ -96,19 +97,20 @@ class RejectedRowsPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
+                    TreazureDropdownField<String?>(
                       key: const Key('rejected_fix_account_dropdown'),
-                      initialValue: activeAccounts.any(
+                      label: '重新选择账户',
+                      sheetTitle: '选择归属账户',
+                      value: activeAccounts.any(
                             (a) => a.id == selectedAccountId,
                           )
                           ? selectedAccountId
                           : null,
-                      decoration: const InputDecoration(labelText: '重新选择账户'),
-                      items: [
+                      options: [
                         for (final a in activeAccounts)
-                          DropdownMenuItem(
+                          TreazureDropdownOption<String?>(
                             value: a.id,
-                            child: Text('${a.name} (${a.currency})'),
+                            label: '${a.name} (${a.currency})',
                           ),
                       ],
                       onChanged: (v) {
@@ -117,20 +119,19 @@ class RejectedRowsPage extends StatelessWidget {
                     ),
                     if (tx.txType != TxType.transfer) ...[
                       const SizedBox(height: 10),
-                      DropdownButtonFormField<String?>(
-                        initialValue: selectedCategoryId,
-                        decoration: const InputDecoration(
-                          labelText: '重新选择分类（可选）',
-                        ),
-                        items: [
-                          const DropdownMenuItem<String?>(
+                      TreazureDropdownField<String?>(
+                        label: '重新选择分类（可选）',
+                        sheetTitle: '选择账单分类',
+                        value: selectedCategoryId,
+                        options: [
+                          const TreazureDropdownOption<String?>(
                             value: null,
-                            child: Text('未分类'),
+                            label: '未分类',
                           ),
                           for (final cat in activeCategories)
-                            DropdownMenuItem<String?>(
+                            TreazureDropdownOption<String?>(
                               value: cat.id,
-                              child: Text(cat.name),
+                              label: cat.name,
                             ),
                         ],
                         onChanged: (v) =>

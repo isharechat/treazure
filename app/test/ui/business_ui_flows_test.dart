@@ -468,7 +468,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('tx_note_field')), '午饭咖啡');
     await tester.pump();
 
-    await tester.tap(find.text('保存这笔账'));
+    await tester.tap(find.byKey(const Key('tx_save_button')));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );

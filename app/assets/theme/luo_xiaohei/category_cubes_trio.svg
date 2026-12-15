@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 155" width="260" height="155">
+  <!-- P1-3 Category Management Cutout: Sitting Luo Xiaohei & Heixiu organizing pastel category cubes -->
+  <!-- Ground shadow -->
+  <ellipse cx="130" cy="140" rx="108" ry="8" fill="#3A2416" opacity="0.12"/>
+
+  <!-- Pastel Category Cubes (stacked neatly on left) -->
+  <!-- Mint Cube -->
+  <g transform="translate(22, 76)">
+    <polygon points="18,0 36,10 18,20 0,10" fill="#C7F3BE" stroke="#3A2416" stroke-width="2.8" stroke-linejoin="round"/>
+    <polygon points="0,10 18,20 18,40 0,30" fill="#9EE093" stroke="#3A2416" stroke-width="2.8" stroke-linejoin="round"/>
+    <polygon points="36,10 18,20 18,40 36,30" fill="#7AC86E" stroke="#3A2416" stroke-width="2.8" stroke-linejoin="round"/>
+  </g>
+  <!-- Sky-Blue Cube -->
+  <g transform="translate(56, 94)">
+    <polygon points="16,0 32,9 16,18 0,9" fill="#BCE8F4" stroke="#3A2416" stroke-width="2.8" stroke-linejoin="round"/>
+    <polygon points="0,9 16,18 16,36 0,27" fill="#84CCE0" stroke="#3A2416" stroke-width="2.8" stroke-linejoin="round"/>
+    <polygon points="32,9 16,18 16,36 32,27" fill="#5BAEC6" stroke="#3A2416" stroke-width="2.8" stroke-linejoin="round"/>
+  </g>
+  <!-- Lavender Cube floating slightly above -->
+  <g transform="translate(46, 36) rotate(-8)">
+    <polygon points="15,0 30,8.5 15,17 0,8.5" fill="#D0C7FC" stroke="#3A2416" stroke-width="2.8" stroke-linejoin="round"/>
+    <polygon points="0,8.5 15,17 15,34 0,25.5" fill="#A799F5" stroke="#3A2416" stroke-width="2.8" stroke-linejoin="round"/>
+    <polygon points="30,8.5 15,17 15,34 30,25.5" fill="#8272DE" stroke="#3A2416" stroke-width="2.8" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Sitting Luo Xiaohei (center-right, strict match to EB5FA996) -->
+  <g transform="translate(106, 14)">
+    <path d="M27 84 C20 97 17 110 19 120 C21 126 29 128 35 124 C38 128 46 129 49 125 C52 129 60 128 63 124 C69 128 77 126 79 120 C81 110 78 97 71 84 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.2" stroke-linejoin="round"/>
+    <path d="M35 98 C34 108 34 117 35 124" fill="none" stroke="#3A2416" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M63 98 C64 108 64 117 63 124" fill="none" stroke="#3A2416" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M49 102 L49 125" fill="none" stroke="#3A2416" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M11 47 C5 29 5 13 11 5 C20 3 34 9 43 18 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.2" stroke-linejoin="round"/>
+    <path d="M14 38 C10 27 11 16 15 11 C21 11 30 16 35 23 Z" fill="#A8E49D"/>
+    <path d="M87 47 C93 29 93 13 87 5 C78 3 64 9 55 18 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.2" stroke-linejoin="round"/>
+    <path d="M84 38 C88 27 87 16 83 11 C77 11 68 16 63 23 Z" fill="#A8E49D"/>
+    <ellipse cx="49" cy="50" rx="39" ry="35" fill="#14100D" stroke="#3A2416" stroke-width="4.2"/>
+    <ellipse cx="32" cy="50" rx="16.5" ry="22" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.2"/>
+    <ellipse cx="33.5" cy="51" rx="10.5" ry="15" fill="#14100D"/>
+    <ellipse cx="66" cy="50" rx="16.5" ry="22" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.2"/>
+    <ellipse cx="64.5" cy="51" rx="10.5" ry="15" fill="#14100D"/>
+  </g>
+
+  <!-- Heixiu glancing left toward cubes (match 137E6379 mirrored) -->
+  <g transform="translate(198, 92)">
+    <path d="M10 10 L13 0 L20 8 Z" fill="#14100D" stroke="#3A2416" stroke-width="3.2" stroke-linejoin="round"/>
+    <path d="M40 10 L37 0 L30 8 Z" fill="#14100D" stroke="#3A2416" stroke-width="3.2" stroke-linejoin="round"/>
+    <path d="M4 30 C2 13 13 6 25 6 C37 6 48 13 46 30 C45 41 37 46 25 46 C13 46 5 41 4 30 Z" fill="#14100D" stroke="#3A2416" stroke-width="3.6" stroke-linejoin="round"/>
+    <ellipse cx="16" cy="26" rx="9.5" ry="12.5" fill="#FFF8C8" stroke="#3A2416" stroke-width="2.5"/>
+    <ellipse cx="13.5" cy="27" rx="6" ry="8.5" fill="#14100D"/>
+    <ellipse cx="34" cy="26" rx="9.5" ry="12.5" fill="#FFF8C8" stroke="#3A2416" stroke-width="2.5"/>
+    <ellipse cx="31.5" cy="27" rx="6" ry="8.5" fill="#14100D"/>
+  </g>
+</svg>

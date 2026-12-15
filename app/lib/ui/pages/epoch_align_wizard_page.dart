@@ -20,6 +20,7 @@ import '../../domain/sync/sync_api.dart';
 import '../theme/treazure_theme.dart';
 import '../widgets/money_widgets.dart';
 import '../widgets/tactile_components.dart';
+import '../widgets/treazure_plugins.dart';
 import '../widgets/yaya_illustrations.dart';
 
 class EpochAlignWizardPage extends StatefulWidget {
@@ -130,7 +131,7 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('重新连接账本')),
       body: bd == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const TreazureLoadingView(message: '正在读取本机未上传明细…')
           : ListView(
               padding: const EdgeInsets.all(TreazureTheme.spaceMd),
               children: [
@@ -258,6 +259,28 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
                         Text(
                           '先将本机全部未上传账单与冲突记录导出留存，再同步云端最新账本，零隐性丢账风险。',
                           style: t.bodySm,
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: t.butter,
+                            borderRadius: BorderRadius.circular(
+                              TreazureTheme.radiusMd,
+                            ),
+                            border: Border.all(
+                              color: t.ink,
+                              width: TreazureTheme.strokeHairline,
+                            ),
+                          ),
+                          child: Text(
+                            '1. 导出未上传留底  ->  2. 拉取云端最新账本  ->  3. 恢复正常同步',
+                            style: t.labelSm.copyWith(color: t.onAccentInk),
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         TactileButton(
@@ -403,12 +426,14 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
               style: t.bodySm.copyWith(color: t.coralInk),
             ),
             const SizedBox(height: 4),
-            DropdownButtonFormField<String>(
-              initialValue: null,
-              hint: const Text('选择归属账户'),
-              items: [
+            TreazureDropdownField<String?>(
+              label: '重选归属账户',
+              hintText: '选择归属账户',
+              sheetTitle: '为离线账单重选账户',
+              value: _remaps[tx.id]?.accountId,
+              options: [
                 for (final a in activeAccs)
-                  DropdownMenuItem(value: a.id, child: Text(a.name)),
+                  TreazureDropdownOption<String?>(value: a.id, label: a.name),
               ],
               onChanged: (v) {
                 if (v != null) {

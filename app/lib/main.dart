@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app/treazure_controller.dart';
 import 'ui/pages/main_shell_page.dart';
 import 'ui/theme/treazure_theme.dart';
+import 'ui/widgets/treazure_plugins.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,6 +23,13 @@ class TreazureApp extends StatefulWidget {
 }
 
 class _TreazureAppState extends State<TreazureApp> with WidgetsBindingObserver {
+  static final ThemeData _lightTheme = buildTreazureMaterialTheme(
+    TreazureTheme.light,
+  );
+  static final ThemeData _darkTheme = buildTreazureMaterialTheme(
+    TreazureTheme.dark,
+  );
+
   TreazureController? _controller;
   bool _ownsController = false;
   Object? _bootError;
@@ -81,8 +89,9 @@ class _TreazureAppState extends State<TreazureApp> with WidgetsBindingObserver {
     if (_bootError != null) {
       return MaterialApp(
         title: 'Treazure',
-        theme: buildTreazureMaterialTheme(TreazureTheme.light),
-        darkTheme: buildTreazureMaterialTheme(TreazureTheme.dark),
+        scrollBehavior: const TreazureScrollBehavior(),
+        theme: _lightTheme,
+        darkTheme: _darkTheme,
         home: Scaffold(
           body: Center(
             child: Padding(
@@ -97,25 +106,28 @@ class _TreazureAppState extends State<TreazureApp> with WidgetsBindingObserver {
     if (ctrl == null) {
       return MaterialApp(
         title: 'Treazure',
-        theme: buildTreazureMaterialTheme(TreazureTheme.light),
-        darkTheme: buildTreazureMaterialTheme(TreazureTheme.dark),
+        scrollBehavior: const TreazureScrollBehavior(),
+        theme: _lightTheme,
+        darkTheme: _darkTheme,
         home: const Scaffold(
-          body: Center(child: CircularProgressIndicator()),
+          body: TreazureLoadingView(message: '正在翻开手账…'),
         ),
       );
     }
 
-    return ListenableBuilder(
-      listenable: ctrl,
-      builder: (context, _) {
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: ctrl.themeModeListenable,
+      builder: (context, mode, child) {
         return MaterialApp(
           title: 'Treazure',
-          theme: buildTreazureMaterialTheme(TreazureTheme.light),
-          darkTheme: buildTreazureMaterialTheme(TreazureTheme.dark),
-          themeMode: ctrl.themeMode,
-          home: MainShellPage(controller: ctrl),
+          scrollBehavior: const TreazureScrollBehavior(),
+          theme: _lightTheme,
+          darkTheme: _darkTheme,
+          themeMode: mode,
+          home: child,
         );
       },
+      child: MainShellPage(controller: ctrl),
     );
   }
 }

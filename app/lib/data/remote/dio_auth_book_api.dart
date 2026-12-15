@@ -1,6 +1,7 @@
 /// 认证、共享成员、邀请码、转让与快照管理的 Dio 实现。
 library;
 
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -14,8 +15,16 @@ import 'sync_auth.dart';
 
 const String kDefaultApiBaseUrl = String.fromEnvironment(
   'TREAZURE_API_BASE_URL',
-  defaultValue: 'http://127.0.0.1:18080',
+  defaultValue: '',
 );
+
+/// 平台自适应默认后端地址：Android 模拟器用 `10.0.2.2`，其余平台用 `127.0.0.1`。
+String defaultPlatformApiBaseUrl() {
+  if (kDefaultApiBaseUrl.isNotEmpty) return kDefaultApiBaseUrl;
+  return Platform.isAndroid
+      ? 'http://10.0.2.2:18080'
+      : 'http://127.0.0.1:18080';
+}
 
 /// 构造共享同一连接池与 401 单飞刷新拦截器的 Dio 实例。
 Dio createTreazureDio({

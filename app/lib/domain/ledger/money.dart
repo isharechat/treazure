@@ -155,6 +155,88 @@ String minorUnitsToEditableString(int minorUnits, {String currency = 'CNY'}) {
   return '$whole.$trimmed';
 }
 
+/// 纯整数算式求值：支持 `+` 与 `-` 连续运算（禁用 `double`），用于记一笔贴纸键盘。
+///
+/// 例如 `"38+12.5-5"`（CNY）返回 `4550`；空串或非法格式返回 null。
+int? evaluateAmountExpression(String rawExpr, {String currency = 'CNY'}) {
+  final cleaned = rawExpr.replaceAll(',', '').trim();
+  if (cleaned.isEmpty) return null;
+
+  // 若是纯数字直接走 parseMinorUnitsInput
+  if (!cleaned.contains('+') && !cleaned.contains('-')) {
+    return parseMinorUnitsInput(cleaned, currency: currency);
+  }
+
+  // 逐 token 解析，不允许连续运算符或尾随运算符未闭合时直接报错（末尾允许先截断展示）
+  final tokens = <String>[];
+  final ops = <String>[];
+  var current = StringBuffer();
+  for (var i = 0; i < cleaned.length; i++) {
+    final ch = cleaned[i];
+    if (ch == '+' || ch == '-') {
+      final part = current.toString();
+      if (part.isEmpty) return null;
+      tokens.add(part);
+      ops.add(ch);
+      current = StringBuffer();
+    } else {
+      current.write(ch);
+    }
+  }
+  final tail = current.toString();
+  if (tail.isNotEmpty) {
+    tokens.add(tail);
+  }
+  if (tokens.isEmpty) return null;
+
+  final first = parseMinorUnitsInput(tokens.first, currency: currency);
+  if (first == null) return null;
+  var acc = BigInt.from(first);
+
+  for (var i = 0; i < ops.length; i++) {
+    if (i + 1 >= tokens.length) {
+      // 末尾悬空运算符，按已输入部分求值或提示无效；记一笔完成时若末尾是运算符则忽略最后一个运算符
+      break;
+    }
+    final operand = parseMinorUnitsInput(tokens[i + 1], currency: currency);
+    if (operand == null) return null;
+    if (ops[i] == '+') {
+      acc += BigInt.from(operand);
+    } else {
+      acc -= BigInt.from(operand);
+    }
+  }
+  if (acc > BigInt.from(9223372036854775807) ||
+      acc < BigInt.from(-9223372036854775807)) {
+    return null;
+  }
+  return acc.toInt();
+}
+
+/// 纯整数定点计算跨币种参考汇率（如 `1 CNY ≈ 21.35 JPY`），禁用浮点。
+String formatExchangeRatio(
+  int fromMinor,
+  String fromCurrency,
+  int toMinor,
+  String toCurrency,
+) {
+  if (fromMinor <= 0 || toMinor <= 0) {
+    return '⇄ 请输入双方金额';
+  }
+  final fromSpec = currencySpecOf(fromCurrency);
+  final toSpec = currencySpecOf(toCurrency);
+  // ratio = (toMinor / toFactor) / (fromMinor / fromFactor)
+  // 放大 100 倍保留两位小数（纯 BigInt）
+  final numerator =
+      BigInt.from(toMinor) * BigInt.from(fromSpec.minorFactor) * BigInt.from(100);
+  final denominator = BigInt.from(fromMinor) * BigInt.from(toSpec.minorFactor);
+  if (denominator == BigInt.zero) return '⇄ 请输入双方金额';
+  final scaled = (numerator + denominator ~/ BigInt.two) ~/ denominator;
+  final whole = scaled ~/ BigInt.from(100);
+  final frac = (scaled % BigInt.from(100)).toString().padLeft(2, '0');
+  return '⇄ 1 ${fromSpec.code} ≈ $whole.$frac ${toSpec.code}';
+}
+
 /// 纯整数百分比（0..100），避免浮点除法。
 int integerPercent(int part, int total) {
   if (total <= 0 || part <= 0) return 0;
@@ -219,6 +301,20 @@ String formatDayHeader(String dateKey) {
   return '$y年$base';
 }
 
+/// 带中文周几的日期分组头（如 `今天 · 12月11日 周五`）。
+String formatDayHeaderWithWeekday(String dateKey) {
+  final parts = dateKey.split('-');
+  if (parts.length != 3) return dateKey;
+  final y = int.tryParse(parts[0]);
+  final m = int.tryParse(parts[1]);
+  final d = int.tryParse(parts[2]);
+  if (y == null || m == null || d == null) return dateKey;
+  const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  final target = DateTime(y, m, d);
+  final wd = weekdays[target.weekday - 1];
+  return '${formatDayHeader(dateKey)} $wd';
+}
+
 String _addThousandsSeparator(String digits) {
   final buf = StringBuffer();
   for (var i = 0; i < digits.length; i++) {
@@ -238,15 +334,15 @@ const List<SeedCategorySpec> kDefaultBookSeedCategories = [
     name: '餐饮美食',
     txType: CategoryTxType.expense,
     icon: 'restaurant',
-    colorHex: '#FFF4BD',
+    colorHex: '#FFC233',
     sortOrder: 10,
   ),
   SeedCategorySpec(
     seedKey: 'expense:food.meal',
-    name: '三餐',
+    name: '正餐',
     txType: CategoryTxType.expense,
     icon: 'lunch_dining',
-    colorHex: '#FFF4BD',
+    colorHex: '#FFC233',
     parentSeedKey: 'expense:food',
     sortOrder: 11,
   ),
@@ -255,49 +351,163 @@ const List<SeedCategorySpec> kDefaultBookSeedCategories = [
     name: '咖啡茶饮',
     txType: CategoryTxType.expense,
     icon: 'local_cafe',
-    colorHex: '#FFF4BD',
+    colorHex: '#FFF8C8',
     parentSeedKey: 'expense:food',
     sortOrder: 12,
   ),
   SeedCategorySpec(
-    seedKey: 'expense:daily',
-    name: '日常居家',
+    seedKey: 'expense:food.snack',
+    name: '水果零食',
     txType: CategoryTxType.expense,
-    icon: 'home',
-    colorHex: '#D0C7FC',
-    sortOrder: 20,
+    icon: 'icecream',
+    colorHex: '#F4978E',
+    parentSeedKey: 'expense:food',
+    sortOrder: 13,
   ),
   SeedCategorySpec(
-    seedKey: 'expense:daily.groceries',
-    name: '日用百货',
+    seedKey: 'expense:food.grocery',
+    name: '买菜生鲜',
     txType: CategoryTxType.expense,
-    icon: 'shopping_bag',
-    colorHex: '#D0C7FC',
-    parentSeedKey: 'expense:daily',
-    sortOrder: 21,
+    icon: 'local_grocery_store',
+    colorHex: '#A3E496',
+    parentSeedKey: 'expense:food',
+    sortOrder: 14,
   ),
   SeedCategorySpec(
     seedKey: 'expense:transport',
     name: '交通出行',
     txType: CategoryTxType.expense,
     icon: 'directions_subway',
-    colorHex: '#84CCE0',
+    colorHex: '#248EA6',
+    sortOrder: 20,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:transport.subway',
+    name: '地铁公交',
+    txType: CategoryTxType.expense,
+    icon: 'directions_subway',
+    colorHex: '#248EA6',
+    parentSeedKey: 'expense:transport',
+    sortOrder: 21,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:transport.taxi',
+    name: '打车',
+    txType: CategoryTxType.expense,
+    icon: 'local_taxi',
+    colorHex: '#FFF8C8',
+    parentSeedKey: 'expense:transport',
+    sortOrder: 22,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:transport.rail',
+    name: '高铁机票',
+    txType: CategoryTxType.expense,
+    icon: 'train',
+    colorHex: '#A799F5',
+    parentSeedKey: 'expense:transport',
+    sortOrder: 23,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:shopping',
+    name: '购物消费',
+    txType: CategoryTxType.expense,
+    icon: 'shopping_bag',
+    colorHex: '#F4978E',
     sortOrder: 30,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:shopping.clothes',
+    name: '服饰穿搭',
+    txType: CategoryTxType.expense,
+    icon: 'checkroom',
+    colorHex: '#F4978E',
+    parentSeedKey: 'expense:shopping',
+    sortOrder: 31,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:shopping.digital',
+    name: '数码配件',
+    txType: CategoryTxType.expense,
+    icon: 'devices',
+    colorHex: '#A799F5',
+    parentSeedKey: 'expense:shopping',
+    sortOrder: 32,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:daily',
+    name: '居家生活',
+    txType: CategoryTxType.expense,
+    icon: 'home',
+    colorHex: '#A799F5',
+    sortOrder: 40,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:daily.groceries',
+    name: '日用百货',
+    txType: CategoryTxType.expense,
+    icon: 'shopping_bag',
+    colorHex: '#A799F5',
+    parentSeedKey: 'expense:daily',
+    sortOrder: 41,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:daily.utility',
+    name: '水电燃气',
+    txType: CategoryTxType.expense,
+    icon: 'bolt',
+    colorHex: '#FFF8C8',
+    parentSeedKey: 'expense:daily',
+    sortOrder: 42,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:daily.pets',
+    name: '宠物猫粮',
+    txType: CategoryTxType.expense,
+    icon: 'pets',
+    colorHex: '#F4978E',
+    parentSeedKey: 'expense:daily',
+    sortOrder: 43,
   ),
   SeedCategorySpec(
     seedKey: 'expense:leisure',
     name: '休闲娱乐',
     txType: CategoryTxType.expense,
+    icon: 'sports_esports',
+    colorHex: '#F4978E',
+    sortOrder: 50,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:leisure.movie',
+    name: '电影演出',
+    txType: CategoryTxType.expense,
     icon: 'movie',
-    colorHex: '#FDE2DF',
-    sortOrder: 40,
+    colorHex: '#A799F5',
+    parentSeedKey: 'expense:leisure',
+    sortOrder: 51,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:medical',
+    name: '医疗健康',
+    txType: CategoryTxType.expense,
+    icon: 'medical_services',
+    colorHex: '#A3E496',
+    sortOrder: 60,
+  ),
+  SeedCategorySpec(
+    seedKey: 'expense:study',
+    name: '学习成长',
+    txType: CategoryTxType.expense,
+    icon: 'menu_book',
+    colorHex: '#FFC233',
+    sortOrder: 70,
   ),
   SeedCategorySpec(
     seedKey: 'income:salary',
     name: '工资薪酬',
     txType: CategoryTxType.income,
     icon: 'payments',
-    colorHex: '#9EE093',
+    colorHex: '#A3E496',
     sortOrder: 10,
   ),
   SeedCategorySpec(
@@ -305,7 +515,7 @@ const List<SeedCategorySpec> kDefaultBookSeedCategories = [
     name: '奖金补贴',
     txType: CategoryTxType.income,
     icon: 'card_giftcard',
-    colorHex: '#9EE093',
+    colorHex: '#A3E496',
     parentSeedKey: 'income:salary',
     sortOrder: 11,
   ),
@@ -314,7 +524,7 @@ const List<SeedCategorySpec> kDefaultBookSeedCategories = [
     name: '其他收入',
     txType: CategoryTxType.income,
     icon: 'savings',
-    colorHex: '#FFF4BD',
+    colorHex: '#FFF8C8',
     sortOrder: 20,
   ),
 ];
@@ -329,14 +539,36 @@ IconData categoryIconData(String iconKey) {
       return const IconData(0xe3a8, fontFamily: 'MaterialIcons');
     case 'local_cafe':
       return const IconData(0xe38f, fontFamily: 'MaterialIcons');
+    case 'local_grocery_store':
+      return const IconData(0xe399, fontFamily: 'MaterialIcons');
+    case 'icecream':
+      return const IconData(0xe331, fontFamily: 'MaterialIcons');
     case 'home':
       return const IconData(0xe318, fontFamily: 'MaterialIcons');
     case 'shopping_bag':
       return const IconData(0xe59a, fontFamily: 'MaterialIcons');
+    case 'checkroom':
+      return const IconData(0xe15c, fontFamily: 'MaterialIcons');
+    case 'devices':
+      return const IconData(0xe1c5, fontFamily: 'MaterialIcons');
     case 'directions_subway':
       return const IconData(0xe1dd, fontFamily: 'MaterialIcons');
+    case 'local_taxi':
+      return const IconData(0xe3a1, fontFamily: 'MaterialIcons');
+    case 'train':
+      return const IconData(0xe672, fontFamily: 'MaterialIcons');
+    case 'bolt':
+      return const IconData(0xe0ef, fontFamily: 'MaterialIcons');
+    case 'pets':
+      return const IconData(0xe4a1, fontFamily: 'MaterialIcons');
+    case 'sports_esports':
+      return const IconData(0xe5e6, fontFamily: 'MaterialIcons');
     case 'movie':
       return const IconData(0xe40e, fontFamily: 'MaterialIcons');
+    case 'medical_services':
+      return const IconData(0xe3cf, fontFamily: 'MaterialIcons');
+    case 'menu_book':
+      return const IconData(0xe3dd, fontFamily: 'MaterialIcons');
     case 'payments':
       return const IconData(0xe481, fontFamily: 'MaterialIcons');
     case 'card_giftcard':
@@ -346,7 +578,51 @@ IconData categoryIconData(String iconKey) {
     case 'account_balance_wallet':
     case 'wallet':
       return const IconData(0xe041, fontFamily: 'MaterialIcons');
+    case 'more_horiz':
+      return const IconData(0xe402, fontFamily: 'MaterialIcons');
     default:
       return const IconData(0xe3b8, fontFamily: 'MaterialIcons');
+  }
+}
+
+/// 根据分类 hex 或图标键返回糖果色背景，确保圆形徽章有统一手账风格。
+Color categoryCandyColor(String? colorHex, [String? iconKey]) {
+  if (colorHex != null && colorHex.trim().isNotEmpty) {
+    final normalized = colorHex.trim().replaceFirst('#', '');
+    if (normalized.length == 6) {
+      final parsed = int.tryParse('FF$normalized', radix: 16);
+      if (parsed != null) return Color(parsed);
+    }
+  }
+  switch (iconKey) {
+    case 'local_cafe':
+    case 'bolt':
+    case 'local_taxi':
+    case 'savings':
+      return const Color(0xFFFFF8C8);
+    case 'restaurant':
+    case 'lunch_dining':
+    case 'menu_book':
+      return const Color(0xFFFFC233);
+    case 'directions_subway':
+    case 'train':
+      return const Color(0xFF248EA6);
+    case 'shopping_bag':
+    case 'checkroom':
+    case 'sports_esports':
+    case 'icecream':
+    case 'pets':
+      return const Color(0xFFF4978E);
+    case 'home':
+    case 'devices':
+    case 'movie':
+      return const Color(0xFFA799F5);
+    case 'payments':
+    case 'card_giftcard':
+    case 'medical_services':
+    case 'local_grocery_store':
+      return const Color(0xFFA3E496);
+    default:
+      return const Color(0xFFFFF4BD);
   }
 }

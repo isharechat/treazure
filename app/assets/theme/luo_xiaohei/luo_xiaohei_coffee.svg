@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 260" width="280" height="260" fill="none">
+  <!-- Floating Candy Cubes & Stars -->
+  <!-- Top-left coral star -->
+  <path d="M26 52 L29 60 L37 60 L31 65 L33 73 L26 68 L19 73 L21 65 L15 60 L23 60 Z" fill="#F3968D"/>
+  <!-- Top-right yellow star -->
+  <path d="M248 112 L252 121 L262 121 L254 127 L257 136 L248 130 L239 136 L242 127 L234 121 L244 121 Z" fill="#FFC233"/>
+  <!-- Floating candy cube top-left -->
+  <g transform="translate(66 24) rotate(-14)">
+    <polygon points="10,0 22,6 10,14 -2,6" fill="#A799F5"/>
+    <polygon points="-2,6 10,14 10,26 -2,18" fill="#A3E496"/>
+    <polygon points="10,14 22,6 22,18 10,26" fill="#F3968D"/>
+  </g>
+  <!-- Floating candy cube top-right -->
+  <g transform="translate(226 42) rotate(18)">
+    <polygon points="8,0 18,5 8,11 -2,5" fill="#F3968D"/>
+    <polygon points="-2,5 8,11 8,21 -2,15" fill="#A3E496"/>
+    <polygon points="8,11 18,5 18,15 8,21" fill="#A799F5"/>
+  </g>
+  <!-- Floating candy cube bottom-right -->
+  <g transform="translate(224 166) rotate(-10)">
+    <polygon points="10,0 22,6 10,13 -2,6" fill="#A799F5"/>
+    <polygon points="-2,6 10,13 10,25 -2,18" fill="#A3E496"/>
+    <polygon points="10,13 22,6 22,18 10,25" fill="#F3968D"/>
+  </g>
+  <!-- Floating candy cube bottom-left -->
+  <g transform="translate(18 156) rotate(12)">
+    <polygon points="8,0 19,5 8,12 -2,5" fill="#A799F5"/>
+    <polygon points="-2,5 8,12 8,22 -2,16" fill="#A799F5"/>
+    <polygon points="8,12 19,5 19,16 8,22" fill="#F3968D"/>
+  </g>
+
+  <!-- Tail curled right -->
+  <path d="M180 226 C198 232, 214 220, 212 204 C210 192, 196 190, 186 202 Z" fill="#0B0806" stroke="#3E2718" stroke-width="5.5" stroke-linejoin="round"/>
+
+  <!-- Sitting Hind Legs -->
+  <ellipse cx="90" cy="212" rx="26" ry="30" fill="#0B0806" stroke="#3E2718" stroke-width="5.5"/>
+  <ellipse cx="174" cy="212" rx="26" ry="30" fill="#0B0806" stroke="#3E2718" stroke-width="5.5"/>
+
+  <!-- Left Ear (Outer Black + Mint Green Inner) -->
+  <path d="M62 118 C50 86, 52 58, 60 50 C70 46, 94 54, 110 64 Z" fill="#0B0806" stroke="#3E2718" stroke-width="5.5" stroke-linejoin="round"/>
+  <path d="M66 108 C58 84, 58 64, 63 58 C71 60, 82 70, 88 84 C78 92, 70 100, 66 108 Z" fill="#A8E49D"/>
+
+  <!-- Right Ear (Outer Black + Mint Green Inner) -->
+  <path d="M202 118 C214 86, 212 58, 204 50 C194 46, 170 54, 154 64 Z" fill="#0B0806" stroke="#3E2718" stroke-width="5.5" stroke-linejoin="round"/>
+  <path d="M198 108 C206 84, 206 64, 201 58 C193 60, 182 70, 176 84 C186 92, 194 100, 198 108 Z" fill="#A8E49D"/>
+
+  <!-- Cat Head -->
+  <path d="M62 114 C62 68, 92 44, 132 44 C172 44, 202 68, 202 114 C202 154, 172 178, 132 178 C92 178, 62 154, 62 114 Z" fill="#0B0806" stroke="#3E2718" stroke-width="5.5"/>
+
+  <!-- Huge Creamy Butter-Yellow Eyes -->
+  <ellipse cx="97" cy="106" rx="34" ry="44" transform="rotate(-6 97 106)" fill="#FFF9CC" stroke="#3E2718" stroke-width="5"/>
+  <ellipse cx="167" cy="106" rx="34" ry="44" transform="rotate(6 167 106)" fill="#FFF9CC" stroke="#3E2718" stroke-width="5"/>
+
+  <!-- Giant Black Pupils -->
+  <ellipse cx="101" cy="108" rx="24" ry="33" fill="#0B0806"/>
+  <ellipse cx="163" cy="108" rx="24" ry="33" fill="#0B0806"/>
+
+  <!-- Left Eye Sparkles (Coral 4-point star + white bubbles + yellow star) -->
+  <path d="M89 88 L92 95 L99 98 L92 101 L89 108 L86 101 L79 98 L86 95 Z" fill="#F3968D"/>
+  <circle cx="110" cy="98" r="10" fill="#FFFFFF"/>
+  <circle cx="100" cy="122" r="8" fill="#FFFFFF"/>
+  <circle cx="86" cy="117" r="4" fill="#FFFFFF"/>
+  <path d="M114 114 L117 120 L123 120 L118 124 L120 130 L114 126 L108 130 L110 124 L105 120 L111 120 Z" fill="#FFC233"/>
+
+  <!-- Right Eye Sparkles -->
+  <path d="M151 88 L154 95 L161 98 L154 101 L151 108 L148 101 L141 98 L148 95 Z" fill="#F3968D"/>
+  <circle cx="172" cy="98" r="10" fill="#FFFFFF"/>
+  <circle cx="162" cy="122" r="8" fill="#FFFFFF"/>
+  <circle cx="148" cy="117" r="4" fill="#FFFFFF"/>
+  <path d="M176 114 L179 120 L185 120 L180 124 L182 130 L176 126 L170 130 L172 124 L167 120 L173 120 Z" fill="#FFC233"/>
+
+  <!-- Cute Teal Open Triangle Mouth -->
+  <path d="M123 142 Q132 138 141 142 L133 162 Q132 164 131 162 Z" fill="#1F8EA8" stroke="#3E2718" stroke-width="3.5" stroke-linejoin="round"/>
+
+  <!-- Two Front Paws resting on Coffee Cup -->
+  <ellipse cx="113" cy="184" rx="17" ry="18" fill="#0B0806" stroke="#3E2718" stroke-width="5"/>
+  <ellipse cx="147" cy="184" rx="17" ry="18" fill="#0B0806" stroke="#3E2718" stroke-width="5"/>
+
+  <!-- Warm Latte Coffee Cup & Saucer -->
+  <path d="M168 202 C184 202, 186 226, 166 228" fill="none" stroke="#DFC8A2" stroke-width="11" stroke-linecap="round"/>
+  <path d="M168 202 C184 202, 186 226, 166 228" fill="none" stroke="#3E2718" stroke-width="5" stroke-linecap="round"/>
+  <path d="M90 192 H174 L166 236 C164 242, 156 244, 132 244 C108 244, 100 242, 98 236 Z" fill="#DFC8A2" stroke="#3E2718" stroke-width="5" stroke-linejoin="round"/>
+  <rect x="86" y="242" width="92" height="10" rx="5" fill="#DFC8A2" stroke="#3E2718" stroke-width="5"/>
+</svg>

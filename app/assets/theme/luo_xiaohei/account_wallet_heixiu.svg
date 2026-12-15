@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 175" width="200" height="175">
+  <!-- P1-2 Account Balance Calibration Cutout: Heixiu peeking out of a mint wallet with gold coin -->
+  <!-- Ground shadow -->
+  <ellipse cx="100" cy="158" rx="74" ry="8" fill="#3A2416" opacity="0.12"/>
+
+  <!-- Floating Gold Coin (top-right) -->
+  <circle cx="152" cy="40" r="18" fill="#F7CA44" stroke="#3A2416" stroke-width="4"/>
+  <circle cx="152" cy="40" r="11" fill="#FFF4BD" stroke="#3A2416" stroke-width="2.2"/>
+  <text x="152" y="46" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="16" fill="#3A2416">¥</text>
+
+  <!-- Wallet Back Flap -->
+  <rect x="34" y="62" width="132" height="86" rx="16" fill="#7AC86E" stroke="#3A2416" stroke-width="4.5"/>
+
+  <!-- Front-Facing Heixiu peeking out of wallet (strict match to FBB90776: tiny solid-black ears, NO green, NO mouth) -->
+  <g transform="translate(60, 24)">
+    <path d="M16 16 L20 0 L32 13 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.2" stroke-linejoin="round"/>
+    <path d="M64 16 L60 0 L48 13 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.2" stroke-linejoin="round"/>
+    <path d="M7 46 C4 20 20 9 40 9 C60 9 76 20 73 46 C72 64 59 71 40 71 C21 71 8 64 7 46 Z" fill="#14100D" stroke="#3A2416" stroke-width="4.6" stroke-linejoin="round"/>
+    <ellipse cx="25" cy="40" rx="14.5" ry="19" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.4"/>
+    <ellipse cx="25" cy="41" rx="9.5" ry="13" fill="#14100D"/>
+    <ellipse cx="55" cy="40" rx="14.5" ry="19" fill="#FFF8C8" stroke="#3A2416" stroke-width="3.4"/>
+    <ellipse cx="55" cy="41" rx="9.5" ry="13" fill="#14100D"/>
+  </g>
+
+  <!-- Wallet Front Pocket -->
+  <rect x="28" y="84" width="144" height="68" rx="16" fill="#9EE093" stroke="#3A2416" stroke-width="4.5"/>
+  <!-- Wallet Clasp Strap -->
+  <rect x="122" y="104" width="54" height="28" rx="12" fill="#FFF4BD" stroke="#3A2416" stroke-width="4"/>
+  <circle cx="138" cy="118" r="5" fill="#3A2416"/>
+</svg>
