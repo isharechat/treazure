@@ -272,7 +272,7 @@ _buildEnv() async {
 }
 
 void main() {
-  testWidgets('底部 Tab GPU 合成切换动画、懒加载保活、TickerMode 冻结与控制器记忆化缓存', (tester) async {
+  testWidgets('底部 Tab 选中反馈、懒加载保活、TickerMode 冻结与控制器记忆化缓存', (tester) async {
     final env = await tester.runAsync(() => _buildEnv());
     if (env == null) fail('init failed');
     addTearDown(() async {
@@ -329,7 +329,27 @@ void main() {
     // 初始仅懒加载 slot 0 (LedgerHomePage)
     expect(find.byType(LedgerHomePage), findsOneWidget);
     expect(find.byType(StatsPage, skipOffstage: false), findsNothing);
-    expect(find.byType(AnimatedPositioned), findsOneWidget);
+    // Check the displayed highlight, independently of the animation mechanism.
+    void expectIndicator(String key) {
+      final indicator = find.descendant(
+        of: find.byKey(const Key('primary_navigation')),
+        matching: find.byWidgetPredicate(
+          (w) => w is Positioned && w.child is DecoratedBox && w.width != null,
+        ),
+      );
+      expect(indicator, findsOneWidget);
+      final slot = find.byKey(Key(key));
+      expect(
+        tester.getCenter(indicator).dx,
+        closeTo(tester.getCenter(slot).dx, .01),
+      );
+      expect(
+        tester.getSize(indicator).width,
+        closeTo(tester.getSize(slot).width, .01),
+      );
+    }
+
+    expectIndicator('nav_tab_0');
 
     Future<void> tapKey(String key) async {
       await tester.tap(find.byKey(Key(key)));
@@ -350,7 +370,15 @@ void main() {
     );
     expect(find.byKey(const Key('nav_tab_1')), findsNothing);
     expect(find.byKey(const Key('nav_tab_4')), findsNothing);
-    await tapKey('ledger_stats_button');
+    // The first push covers the old button. Replay the second physical tap
+    // at the same point without looking up a now-obscured widget.
+    final statsCenter = tester.getCenter(
+      find.byKey(const Key('ledger_stats_button')),
+    );
+    await tester.tapAt(statsCenter);
+    await tester.tapAt(statsCenter);
+    await tester.pumpAndSettle();
+    expect(find.byType(StatsPage, skipOffstage: false), findsOneWidget);
     expect(find.byKey(const Key('primary_navigation')), findsNothing);
     await tapKey('stats_date_filter_button');
     await tapKey('stats_date_mode_year');
@@ -364,6 +392,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LedgerHomePage), findsOneWidget);
     await tapKey('nav_tab_3');
+    expectIndicator('nav_tab_3');
     expect(
       tester
           .widget<Offstage>(
@@ -398,6 +427,7 @@ void main() {
     for (var i = 0; i < 20; i++) {
       await tester.tap(find.byKey(Key(i.isEven ? 'nav_tab_3' : 'nav_tab_0')));
       await tester.pump(const Duration(milliseconds: 40));
+      expectIndicator(i.isEven ? 'nav_tab_3' : 'nav_tab_0');
     }
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

@@ -500,7 +500,7 @@ class _MainShellPageState extends State<MainShellPage> {
   }
 }
 
-class _NavTabButton extends StatelessWidget {
+class _NavTabButton extends StatefulWidget {
   const _NavTabButton({
     super.key,
     required this.selected,
@@ -513,29 +513,55 @@ class _NavTabButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   @override
+  State<_NavTabButton> createState() => _NavTabButtonState();
+}
+
+class _NavTabButtonState extends State<_NavTabButton> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
-    final color = selected ? t.onAccentInk : t.ink;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 18, color: color),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: t.labelSm.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w700,
-                ),
+    final color = widget.selected ? t.onAccentInk : t.ink;
+    // Selection itself is the tap feedback. A Material splash would keep
+    // repainting the bar after the destination is already visible.
+    return FocusableActionDetector(
+      onShowFocusHighlight: (value) => setState(() => _focused = value),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap();
+            return null;
+          },
+        ),
+      },
+      child: Semantics(
+        button: true,
+        selected: widget.selected,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
+              border: _focused ? Border.all(color: t.ink, width: 2) : null,
+            ),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(widget.icon, size: 18, color: color),
+                  const SizedBox(height: 2),
+                  Text(
+                    widget.label,
+                    style: t.labelSm.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
