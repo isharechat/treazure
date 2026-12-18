@@ -201,6 +201,50 @@ void main() {
     expect(await charlieDb.select(charlieDb.categories).get(), hasLength(2));
 
     // ----------------------------------------------------------------
+    // 2b. SHARE-32 分类外观：Alice 新增两级分类（自定义图标/颜色）并同步，
+    //     Bob 原样回填；EDITOR 成员在自己设备上新增分类被数据层拒绝。
+    // ----------------------------------------------------------------
+    final catParentId = await aliceLedger.createCategory(
+      name: '旅行基金',
+      txType: CategoryTxType.expense,
+      icon: 'flight',
+      colorHex: '#123ABC',
+    );
+    final catChildId = await aliceLedger.createCategory(
+      name: '机票',
+      txType: CategoryTxType.expense,
+      icon: 'medical_services',
+      colorHex: '#0A1B2C',
+      parentId: catParentId,
+    );
+    expect((await alice.engine.syncBook(alice.userId, bookId)).error, isNull);
+
+    final bobCatLedger = LedgerDao(bobDb);
+    await expectLater(
+      bobCatLedger.createCategory(
+        name: '越权分类',
+        txType: CategoryTxType.expense,
+        icon: 'movie',
+      ),
+      throwsA(isA<InsufficientRoleException>()),
+    );
+
+    expect((await bob.engine.syncBook(bob.userId, bookId)).error, isNull);
+    final bobCatParent = await (bobDb.select(bobDb.categories)
+          ..where((t) => t.id.equals(catParentId)))
+        .getSingle();
+    expect(bobCatParent.icon, 'flight');
+    expect(bobCatParent.colorHex, '#123ABC');
+    final bobCatChild = await (bobDb.select(bobDb.categories)
+          ..where((t) => t.id.equals(catChildId)))
+        .getSingle();
+    expect(bobCatChild.parentId, catParentId);
+    expect(bobCatChild.icon, 'medical_services');
+    expect(bobCatChild.colorHex, '#0A1B2C');
+    // 被拒绝的新增不留脏行：Bob 仍只有 2 个种子 + Alice 同步来的 2 个。
+    expect(await bobDb.select(bobDb.categories).get(), hasLength(4));
+
+    // ----------------------------------------------------------------
     // 3. 三机离线并发改同一笔 tx1 → 409 CONFLICT_SET_CHANGED + 三选一合并
     // ----------------------------------------------------------------
     await aliceLedger.updateTransaction(tx1, amount: 1500, note: 'Alice改');

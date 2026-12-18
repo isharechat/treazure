@@ -12,12 +12,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/treazure_controller.dart';
 import '../../data/local/app_database.dart';
+import '../../domain/ledger/category_appearance.dart';
 import '../../domain/ledger/ledger_exceptions.dart';
 import '../../domain/ledger/ledger_rules.dart';
-import '../../domain/ledger/money.dart';
 import '../../domain/sync/app_terminology.dart';
 import '../theme/treazure_theme.dart';
 import '../theme/treazure_transitions.dart';
+import '../widgets/category_appearance_picker.dart';
 import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/tactile_components.dart';
 import '../widgets/treazure_plugins.dart';
@@ -49,17 +50,28 @@ class _CategoriesPageState extends State<CategoriesPage> {
 
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     var parentId = existing?.parentId ?? defaultParentId;
-    var iconKey = existing?.icon ?? 'restaurant';
+
+    // 外观初值：编辑时用分类自身值；新增二级时预填父级图标/颜色作初值。
+    // SHARE-32 拍板：两级外观完全独立，预填只是初值，之后各自独立编辑。
+    final prefillParent =
+        existing == null ? c.categoryById(defaultParentId) : null;
+    var iconKey =
+        existing?.icon ?? prefillParent?.icon ?? kDefaultCategoryIconKey;
+    var colorInput =
+        normalizeCategoryColorHex(existing?.colorHex) ??
+        normalizeCategoryColorHex(prefillParent?.colorHex) ??
+        categoryColorHexOf(categoryCandyColor(null, iconKey));
+    var appearanceTouched = false;
     String? error;
 
-    final parents = c.activeCategories
-        .where(
-          (cat) =>
-              cat.txType == _txType &&
-              cat.parentId == null &&
-              cat.id != existing?.id,
-        )
+    // 共用一二级选择器：候选上级恒为同类型的一级分类（层级上限 2，DAO 兜底）。
+    final parents = c
+        .topCategoriesForTxType(_txType)
+        .where((cat) => cat.id != existing?.id)
         .toList();
+    // 已有子分类的一级分类不能降为二级，否则形成三级。
+    final canReparent =
+        existing == null || c.subCategoriesOf(existing.id).isEmpty;
 
     await showTreazureModalSheet<void>(
       context: context,
@@ -116,45 +128,52 @@ class _CategoriesPageState extends State<CategoriesPage> {
                                   value: null,
                                   label: '作为一级分类',
                                 ),
-                                for (final p in parents)
-                                  TreazureDropdownOption<String?>(
-                                    value: p.id,
-                                    label: '归入「${p.name}」下',
-                                  ),
+                                if (canReparent)
+                                  for (final p in parents)
+                                    TreazureDropdownOption<String?>(
+                                      value: p.id,
+                                      label: '归入「${p.name}」下',
+                                    ),
                               ],
-                              onChanged: (v) => setState(() => parentId = v),
+                              onChanged: (v) {
+                                setState(() {
+                                  parentId = v;
+                                  // 未手动调整过外观时跟随上级重填初值。
+                                  if (!appearanceTouched) {
+                                    final parent = c.categoryById(v);
+                                    iconKey =
+                                        parent?.icon ??
+                                        kDefaultCategoryIconKey;
+                                    colorInput =
+                                        normalizeCategoryColorHex(
+                                          parent?.colorHex,
+                                        ) ??
+                                        categoryColorHexOf(
+                                          categoryCandyColor(null, iconKey),
+                                        );
+                                  }
+                                });
+                              },
                             ),
                             const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: [
-                                for (final key in const [
-                                  'restaurant',
-                                  'lunch_dining',
-                                  'local_cafe',
-                                  'local_grocery_store',
-                                  'home',
-                                  'shopping_bag',
-                                  'directions_subway',
-                                  'local_taxi',
-                                  'bolt',
-                                  'sports_esports',
-                                  'movie',
-                                  'payments',
-                                  'card_giftcard',
-                                  'savings',
-                                ])
-                                  ChoiceChip(
-                                    label: Icon(
-                                      categoryIconData(key),
-                                      size: 18,
-                                    ),
-                                    selected: iconKey == key,
-                                    onSelected: (_) =>
-                                        setState(() => iconKey = key),
-                                  ),
-                              ],
+                            CategoryAppearancePicker(
+                              iconKey: iconKey,
+                              colorInput: colorInput,
+                              onIconSelected: (key) {
+                                appearanceTouched = true;
+                                setState(() => iconKey = key);
+                              },
+                              onColorInputChanged: (raw) {
+                                appearanceTouched = true;
+                                setState(() {
+                                  colorInput = raw;
+                                  // 重新输入为合法颜色时清掉保存拦截提示。
+                                  if (error != null &&
+                                      normalizeCategoryColorHex(raw) != null) {
+                                    error = null;
+                                  }
+                                });
+                              },
                             ),
                             if (error != null) ...[
                               const SizedBox(height: 8),
@@ -178,12 +197,20 @@ class _CategoriesPageState extends State<CategoriesPage> {
                           setState(() => error = '请输入分类名称');
                           return;
                         }
+                        final colorHex = normalizeCategoryColorHex(colorInput);
+                        if (colorHex == null) {
+                          setState(
+                            () => error = '颜色格式需为 #RRGGBB，如 #FFC233',
+                          );
+                          return;
+                        }
                         try {
                           if (existing == null) {
                             await c.createCategory(
                               name: name,
                               txType: _txType,
                               icon: iconKey,
+                              colorHex: colorHex,
                               parentId: parentId,
                             );
                           } else {
@@ -191,6 +218,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                               existing.id,
                               name: name,
                               icon: iconKey,
+                              colorHex: colorHex,
                               parentId: parentId,
                               clearParent: parentId == null,
                             );

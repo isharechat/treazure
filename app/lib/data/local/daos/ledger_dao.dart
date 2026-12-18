@@ -509,6 +509,15 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
           throw const LedgerValidationException('分类不能以自己为父分类');
         }
         await _assertCategoryDepth(parentId);
+        // 防止把「已有子分类的分类」降级为二级而形成三级层级（层级上限 2）。
+        final hasActiveChildren =
+            await (select(categories)..where(
+                  (t) => t.parentId.equals(id) & t.isDeleted.equals(false),
+                ))
+                .get();
+        if (hasActiveChildren.isNotEmpty) {
+          throw const LedgerValidationException('该分类下已有子分类，不能改为二级分类');
+        }
       }
 
       await (update(categories)..where((t) => t.id.equals(id))).write(

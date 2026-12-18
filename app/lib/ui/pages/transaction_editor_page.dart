@@ -28,6 +28,7 @@ import '../../app/treazure_controller.dart';
 import '../../data/local/app_database.dart';
 import '../../domain/ledger/ledger_exceptions.dart';
 import '../../domain/ledger/ledger_rules.dart';
+import '../../domain/ledger/category_appearance.dart';
 import '../../domain/ledger/money.dart';
 import '../../domain/sync/app_terminology.dart';
 import '../theme/treazure_theme.dart';

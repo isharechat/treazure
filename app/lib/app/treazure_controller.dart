@@ -1920,7 +1920,8 @@ class TreazureController extends ChangeNotifier {
         parentCategoryName: parentName,
         leafCategoryName: leafName,
         categoryIcon: cat?.icon,
-        categoryColorHex: cat?.colorHex ?? parentCat?.colorHex,
+        // 两级外观独立：只取本分类颜色，缺失时由 categoryCandyColor 按图标回退。
+        categoryColorHex: cat?.colorHex,
         metadata: metadata,
         tagsList: tagsList,
         localDate: localDate,
@@ -2434,7 +2435,8 @@ class TreazureController extends ChangeNotifier {
           parentCategoryName: parentName,
           leafCategoryName: leafName,
           categoryIcon: cat?.icon,
-          categoryColorHex: cat?.colorHex ?? parentCat?.colorHex,
+          // 两级外观独立：只取本分类颜色，缺失时由 categoryCandyColor 按图标回退。
+          categoryColorHex: cat?.colorHex,
           metadata: metadata,
           tagsList: tagsList,
           localDate: localDate,

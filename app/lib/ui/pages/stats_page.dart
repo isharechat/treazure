@@ -14,6 +14,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/treazure_controller.dart';
+import '../../domain/ledger/category_appearance.dart';
 import '../../domain/ledger/ledger_rules.dart';
 import '../../domain/ledger/money.dart';
 import '../theme/treazure_theme.dart';
