@@ -1829,4 +1829,162 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('统计页与首页同口径回归：跨月退款冲减净支出与结余（SHARE-30 QA 缺陷）', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final env = await tester.runAsync(() => _buildController());
+    if (env == null) fail('init failed');
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+      });
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+
+    final now = DateTime.now();
+    final thisMonth = DateTime(now.year, now.month, 1);
+    final lastMonth = DateTime(now.year, now.month - 1, 1);
+    late String accId;
+
+    await tester.runAsync(() async {
+      final c = env.controller;
+      await c.createBook(
+        name: '口径回归',
+        currency: 'CNY',
+        defaultAccountName: '钱包',
+        initialBalanceMinorUnits: 1000000,
+        autoSync: false,
+      );
+      accId = c.activeAccounts.first.id;
+      final catExp = c
+          .topCategoriesForTxType(CategoryTxType.expense)
+          .first;
+      final catInc = c.topCategoriesForTxType(CategoryTxType.income).first;
+
+      // 上月支出 ¥50.00，本月 5 日到账跨月退款 ¥20.00。
+      final orig = await c.createTransaction(
+        accountId: accId,
+        txType: TxType.expense,
+        amount: 5000,
+        categoryId: catExp.id,
+        occurredAtMs: DateTime(
+          lastMonth.year,
+          lastMonth.month,
+          15,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+      await c.createRefundTransaction(
+        originalTxId: orig,
+        amount: 2000,
+        occurredAtMs: DateTime(
+          thisMonth.year,
+          thisMonth.month,
+          5,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+
+      // 本月支出 ¥100 + 同月退款 ¥10。
+      final e2 = await c.createTransaction(
+        accountId: accId,
+        txType: TxType.expense,
+        amount: 10000,
+        categoryId: catExp.id,
+        occurredAtMs: DateTime(
+          thisMonth.year,
+          thisMonth.month,
+          6,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+      await c.createRefundTransaction(
+        originalTxId: e2,
+        amount: 1000,
+        occurredAtMs: DateTime(
+          thisMonth.year,
+          thisMonth.month,
+          7,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+
+      // 本月支出 ¥40 + 同月全额退款 ¥40。
+      final e3 = await c.createTransaction(
+        accountId: accId,
+        txType: TxType.expense,
+        amount: 4000,
+        categoryId: catExp.id,
+        occurredAtMs: DateTime(
+          thisMonth.year,
+          thisMonth.month,
+          8,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+      await c.createRefundTransaction(
+        originalTxId: e3,
+        amount: 4000,
+        occurredAtMs: DateTime(
+          thisMonth.year,
+          thisMonth.month,
+          9,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+
+      // 本月收入 ¥200.00。
+      await c.createTransaction(
+        accountId: accId,
+        txType: TxType.income,
+        amount: 20000,
+        categoryId: catInc.id,
+        occurredAtMs: DateTime(
+          thisMonth.year,
+          thisMonth.month,
+          10,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+    });
+
+    // 统计页：净支出 ¥70.00、收入 ¥200.00、本期结余 ¥130.00。
+    await tester.pumpWidget(_app(StatsPage(controller: env.controller)));
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(
+      tester
+          .widget<MoneyText>(find.byKey(const Key('stats_expense_amount')))
+          .minorUnits,
+      7000,
+    );
+    expect(
+      tester
+          .widget<MoneyText>(find.byKey(const Key('stats_income_amount')))
+          .minorUnits,
+      20000,
+    );
+    expect(
+      tester
+          .widget<MoneyText>(find.byKey(const Key('stats_balance_amount')))
+          .minorUnits,
+      13000,
+    );
+
+    // 首页 Hero 卡同口径：¥130.00，同页不再自相矛盾。
+    await tester.pumpWidget(_app(MainShellPage(controller: env.controller)));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      tester
+          .widget<MoneyText>(find.byKey(const Key('ledger_balance_amount')))
+          .minorUnits,
+      13000,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

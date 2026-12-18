@@ -767,8 +767,26 @@ class _StatsPageState extends State<StatsPage> {
         ? _selectedCurrency!
         : (currencies.contains(bookCurrency) ? bookCurrency : currencies.first);
 
+    // 退款行 filterType=refundFilterType，默认 _kDefaultTxTypes 会将其丢弃，
+    // 但结余卡需冲减跨月退款、趋势卡同口径（SHARE-30 QA 回归缺陷）。
+    // 退款行按同账户/操作者/日期过滤单独取数（不加类型过滤），
+    // currencyItems 统一排除退款行，避免与 refundItems 双计。
+    final refundItems = c.filterTransactionViews(
+      source,
+      filterTxTypes: const {refundFilterType},
+      filterAccountIds: _selectedAccountIds.isEmpty
+          ? null
+          : _selectedAccountIds,
+      filterActorNames: _selectedActorNames.isEmpty
+          ? null
+          : _selectedActorNames,
+      startDate: start,
+      endDate: endInclusive,
+      categoryParentsByBook: _multiBookSnapshot?.categoryParentsByBook,
+    );
+
     final currencyItems = inWindow
-        .where((item) => item.accountCurrency == activeCurrency)
+        .where((item) => !item.isRefund && item.accountCurrency == activeCurrency)
         .toList(growable: false);
 
     // 退款严禁计入收入；支出采用净支出（扣除同月退款），
@@ -778,12 +796,17 @@ class _StatsPageState extends State<StatsPage> {
     for (final e in currencyItems) {
       if (e.row.txType == TxType.expense) {
         expenseTotal += e.netExpenseAmount;
-      } else if (e.row.txType == TxType.income && !e.isRefund) {
+      } else if (e.row.txType == TxType.income) {
         incomeTotal += e.row.amount;
-      } else if (e.isRefund && e.isCrossMonthRefund) {
-        expenseTotal -= e.row.amount;
       }
     }
+    for (final e in refundItems) {
+      if (e.accountCurrency != activeCurrency) continue;
+      if (e.isCrossMonthRefund) expenseTotal -= e.row.amount;
+    }
+    final refundActiveItems = refundItems
+        .where((item) => item.accountCurrency == activeCurrency)
+        .toList(growable: false);
     final balanceTotal = incomeTotal - expenseTotal;
     final int? expenseRatioPercent = incomeTotal <= 0
         ? null
@@ -806,7 +829,7 @@ class _StatsPageState extends State<StatsPage> {
         : incomeTotal;
 
     final buckets = _buildTrendBuckets(
-      currencyItems,
+      [...currencyItems, ...refundActiveItems],
       start,
       endInclusive,
       effectiveBreakdownType,
@@ -1340,9 +1363,14 @@ class _StatsPageState extends State<StatsPage> {
         ).toLocal();
         final mIdx = dt.month - 1;
         if (mIdx >= 0 && mIdx < 12) {
-          if (item.row.txType == TxType.expense) {
+          if (item.isRefund) {
+            // 跨月退款冲减退款月支出桶，与结余卡同口径（M6）。
+            if (item.isCrossMonthRefund) {
+              expTotals[mIdx] -= item.row.amount;
+            }
+          } else if (item.row.txType == TxType.expense) {
             expTotals[mIdx] += item.netExpenseAmount;
-          } else if (item.row.txType == TxType.income && !item.isRefund) {
+          } else if (item.row.txType == TxType.income) {
             incTotals[mIdx] += item.row.amount;
           }
         }
@@ -1374,9 +1402,13 @@ class _StatsPageState extends State<StatsPage> {
         final dayStart = DateTime(dt.year, dt.month, dt.day);
         final idx = dayStart.difference(start).inDays;
         if (idx >= 0 && idx < totalDays) {
-          if (item.row.txType == TxType.expense) {
+          if (item.isRefund) {
+            if (item.isCrossMonthRefund) {
+              dailyExp[idx] -= item.row.amount;
+            }
+          } else if (item.row.txType == TxType.expense) {
             dailyExp[idx] += item.netExpenseAmount;
-          } else if (item.row.txType == TxType.income && !item.isRefund) {
+          } else if (item.row.txType == TxType.income) {
             dailyInc[idx] += item.row.amount;
           }
         }
@@ -1412,9 +1444,13 @@ class _StatsPageState extends State<StatsPage> {
           DateTime(dt.year, dt.month, dt.day).difference(start).inDays ~/
           slotDays;
       if (idx >= 0 && idx < slotCount) {
-        if (item.row.txType == TxType.expense) {
+        if (item.isRefund) {
+          if (item.isCrossMonthRefund) {
+            slotExp[idx] -= item.row.amount;
+          }
+        } else if (item.row.txType == TxType.expense) {
           slotExp[idx] += item.netExpenseAmount;
-        } else if (item.row.txType == TxType.income && !item.isRefund) {
+        } else if (item.row.txType == TxType.income) {
           slotInc[idx] += item.row.amount;
         }
       }
