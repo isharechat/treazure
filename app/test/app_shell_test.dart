@@ -24,7 +24,8 @@ class _ShellNoopSyncApi implements SyncApi {
   }) => throw UnimplementedError();
 
   @override
-  Future<ServerSyncState> fetchState(String bookId) => throw UnimplementedError();
+  Future<ServerSyncState> fetchState(String bookId) =>
+      throw UnimplementedError();
 
   @override
   Future<List<RemoteBook>> listBooks() async => const [];
@@ -233,7 +234,7 @@ class _InMemDbManager extends LocalDatabaseManager {
 }
 
 void main() {
-  testWidgets('应用外壳可启动并渲染 5 项底部导航', (tester) async {
+  testWidgets('无账本外壳仍可通过 3 项底栏与顶栏访问个人中心和统计', (tester) async {
     final tempDir = Directory.systemTemp.createTempSync('treazure_shell_');
     addTearDown(() {
       if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
@@ -268,13 +269,23 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('明细'), findsOneWidget);
-    expect(find.text('统计'), findsOneWidget);
+    expect(find.text('账单'), findsOneWidget);
+    expect(find.byKey(const Key('ledger_stats_button')), findsOneWidget);
     expect(find.byKey(const Key('nav_record_button')), findsOneWidget);
     expect(find.bySemanticsLabel('记一笔'), findsOneWidget);
     expect(find.text('资产'), findsOneWidget);
-    expect(find.text('同步'), findsOneWidget);
+    expect(find.byKey(const Key('ledger_profile_button')), findsOneWidget);
 
+    await tester.tap(find.byKey(const Key('ledger_profile_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mine_back_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有打开的账本'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ledger_stats_button')));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('还没有打开的账本'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(() async {
       controller.dispose();

@@ -28,7 +28,8 @@ class _PerfNoopSyncApi implements SyncApi {
   }) => throw UnimplementedError();
 
   @override
-  Future<ServerSyncState> fetchState(String bookId) => throw UnimplementedError();
+  Future<ServerSyncState> fetchState(String bookId) =>
+      throw UnimplementedError();
 
   @override
   Future<List<RemoteBook>> listBooks() async => const [];
@@ -236,7 +237,9 @@ class _PerfMemDbManager extends LocalDatabaseManager {
   }
 }
 
-Future<({TreazureController controller, _PerfMemDbManager manager, Directory dir})>
+Future<
+  ({TreazureController controller, _PerfMemDbManager manager, Directory dir})
+>
 _buildEnv() async {
   final dir = Directory.systemTemp.createTempSync('treazure_tab_perf_');
   final storage = InMemorySessionStorage();
@@ -269,9 +272,7 @@ _buildEnv() async {
 }
 
 void main() {
-  testWidgets('底部 Tab GPU 合成切换动画、懒加载保活、TickerMode 冻结与控制器记忆化缓存', (
-    tester,
-  ) async {
+  testWidgets('底部 Tab GPU 合成切换动画、懒加载保活、TickerMode 冻结与控制器记忆化缓存', (tester) async {
     final env = await tester.runAsync(() => _buildEnv());
     if (env == null) fail('init failed');
     addTearDown(() async {
@@ -330,50 +331,75 @@ void main() {
     expect(find.byType(StatsPage, skipOffstage: false), findsNothing);
     expect(find.byType(AnimatedPositioned), findsOneWidget);
 
-    // 切到「统计」并切为「年」视图验证状态保活
-    await tester.tap(find.byKey(const Key('nav_tab_1')));
-    await tester.pump(const Duration(milliseconds: 80));
-    // 动画过渡中存在交叉淡入淡出节点
-    expect(find.byType(FadeTransition), findsWidgets);
-    await tester.pump(const Duration(milliseconds: 180));
-    expect(find.text('分类构成'), findsOneWidget);
-    await tester.tap(find.text('年'));
-    await tester.pump();
-    expect(find.text('每月收支趋势'), findsOneWidget);
+    Future<void> tapKey(String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
 
-    // 切到「资产」再切回「统计」，确认页面实例与状态完整保活
-    await tester.tap(find.byKey(const Key('nav_tab_3')));
-    await tester.pump(const Duration(milliseconds: 220));
-    await tester.tap(find.byKey(const Key('nav_tab_1')));
-    await tester.pump(const Duration(milliseconds: 220));
-    await tester.pump();
-    expect(find.text('每月收支趋势'), findsOneWidget);
-
-    // 非激活页签均冻结 TickerMode，避免离屏动画空转（已挂载 3 个 slot 中仅 1 个激活、2 个冻结）
-    final tickers = tester.widgetList<TickerMode>(
-      find.byWidgetPredicate(
-        (w) =>
-            w is TickerMode &&
-            w.key is ValueKey<String> &&
-            (w.key! as ValueKey<String>).value.startsWith('tab_ticker_'),
-        skipOffstage: false,
-      ),
+    // 三项等宽点击区；统计、个人中心是从真实入口打开的次级路由。
+    final primaryWidth = tester
+        .getSize(find.byKey(const Key('nav_tab_0')))
+        .width;
+    expect(
+      tester.getSize(find.byKey(const Key('nav_tab_3'))).width,
+      closeTo(primaryWidth, .01),
     );
-    expect(tickers.where((t) => t.enabled).length, 1);
-    expect(tickers.where((t) => !t.enabled).length, 2);
-
-    // 高频连续切换 20 次无崩溃、无溢出、无计时器泄漏
-    const cycleKeys = [
-      Key('nav_tab_0'),
-      Key('nav_tab_1'),
-      Key('nav_tab_3'),
-      Key('nav_tab_4'),
-    ];
+    expect(
+      tester.getSize(find.byKey(const Key('nav_record_button'))).width,
+      closeTo(primaryWidth, .01),
+    );
+    expect(find.byKey(const Key('nav_tab_1')), findsNothing);
+    expect(find.byKey(const Key('nav_tab_4')), findsNothing);
+    await tapKey('ledger_stats_button');
+    expect(find.byKey(const Key('primary_navigation')), findsNothing);
+    await tapKey('stats_date_filter_button');
+    await tapKey('stats_date_mode_year');
+    await tapKey('stats_date_confirm_year');
+    expect(find.text('每月收支趋势'), findsOneWidget);
+    await tapKey('stats_back_button');
+    expect(find.byType(StatsPage, skipOffstage: false), findsNothing);
+    await tapKey('ledger_stats_button');
+    expect(find.text('每月收支趋势'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(LedgerHomePage), findsOneWidget);
+    await tapKey('nav_tab_3');
+    expect(
+      tester
+          .widget<Offstage>(
+            find.byKey(
+              const ValueKey<String>('shell_slot_0'),
+              skipOffstage: false,
+            ),
+          )
+          .offstage,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<TickerMode>(
+            find.byKey(
+              const ValueKey<String>('tab_ticker_0'),
+              skipOffstage: false,
+            ),
+          )
+          .enabled,
+      isFalse,
+    );
+    await tapKey('accounts_profile_button');
+    expect(find.byKey(const Key('primary_navigation')), findsNothing);
+    await tapKey('mine_back_button');
+    expect(find.byKey(const Key('accounts_top_bar')), findsOneWidget);
+    await tapKey('nav_tab_0');
+    await tapKey('ledger_profile_button');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ledger_top_bar')), findsOneWidget);
     for (var i = 0; i < 20; i++) {
-      await tester.tap(find.byKey(cycleKeys[i % cycleKeys.length]));
+      await tester.tap(find.byKey(Key(i.isEven ? 'nav_tab_3' : 'nav_tab_0')));
       await tester.pump(const Duration(milliseconds: 40));
     }
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());

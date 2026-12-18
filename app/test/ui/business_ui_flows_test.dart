@@ -634,7 +634,12 @@ void main() {
     _assertZeroForbiddenTerms(tester);
 
     // 1) 点「采用我的」命中 409 CONFLICT_SET_CHANGED → 提示刷新重确认且不自动重试
-    await tester.tap(find.byKey(const Key('conflict_keep_mine_$localTicketId')));
+    final keepMineFinder = find.byKey(
+      const Key('conflict_keep_mine_$localTicketId'),
+    );
+    await tester.ensureVisible(keepMineFinder);
+    await tester.pump();
+    await tester.tap(keepMineFinder);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('确认覆盖'), findsOneWidget);
     await tester.tap(find.text('确认覆盖'));
@@ -645,7 +650,16 @@ void main() {
     expect(find.textContaining('这笔账单刚刚又被其他成员修改了'), findsOneWidget);
 
     // 2) 点「两个都保留（变两笔）」→ 明确提示变成两笔账单并重建另一条
-    await tester.tap(find.byKey(const Key('conflict_keep_both_$localTicketId')));
+    final keepBothFinder = find.byKey(
+      const Key('conflict_keep_both_$localTicketId'),
+    );
+    await tester.scrollUntilVisible(
+      keepBothFinder,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    await tester.tap(keepBothFinder);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('账本里会变成两笔账单'), findsOneWidget);
     await tester.tap(find.text('确认保留两笔账单'));
@@ -701,7 +715,7 @@ void main() {
     _assertZeroForbiddenTerms(tester);
 
     // 切到同步 Tab：只读副本严格隐藏「校准进度与重置本机同步」与云端备份还原入口
-    await tester.tap(find.byKey(const Key('nav_tab_4')));
+    await tester.tap(find.byKey(const Key('ledger_profile_button')));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.byKey(const Key('sync_center_reset_card')), findsNothing);
     expect(find.byKey(const Key('sync_center_snapshots_tile')), findsNothing);

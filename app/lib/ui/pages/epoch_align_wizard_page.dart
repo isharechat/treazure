@@ -1,12 +1,12 @@
-/// 账本被恢复后的重连对齐向导（v1-17）。
+/// 17 重新连接账本向导页（对齐正式原型 390×869，v1-17）。
 ///
 /// 覆盖：
 /// - 区分本机无未同步改动（一键同步最新账本）与有未同步改动（三选一）
-/// - 分类统计：离线新建 / 修改旧账单 / 删除旧账单
+/// - 奶油黄云朵角色头图 + 三列未上传改动统计（离线新建 / 修改旧账单 / 删除旧账单）
 /// - 三选一按安全度排序：
-///   1) 推荐：导出并同步最新账本（零隐性丢账）
-///   2) 仅带入离线新建（支持为关联账户已被删除的新建账单同屏重选新账户）
-///   3) 放弃本机未同步修改并对齐（强二次确认）
+///   1) 浅绿推荐卡：导出并同步最新账本（零隐性丢账）
+///   2) 白色卡片：仅带入离线新建账单（支持缺失账户同屏重选）
+///   3) 底部淡红危险按钮：放弃本机未同步修改（强二次确认，不默认执行）
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -18,10 +18,10 @@ import '../../domain/ledger/money.dart';
 import '../../domain/sync/app_terminology.dart';
 import '../../domain/sync/sync_api.dart';
 import '../theme/treazure_theme.dart';
+import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/money_widgets.dart';
 import '../widgets/tactile_components.dart';
 import '../widgets/treazure_plugins.dart';
-import '../widgets/yaya_illustrations.dart';
 
 class EpochAlignWizardPage extends StatefulWidget {
   const EpochAlignWizardPage({super.key, required this.controller});
@@ -127,239 +127,358 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
     final headline = epochMismatchHeadline(c.lastEpochChange, bookName);
     final bd = _breakdown;
     final activeAccs = c.activeAccounts;
+    final heroButterBg = t.isDark ? t.surface : const Color(0xFFFBF0B2);
+    final softMintBg = t.isDark ? t.surface : const Color(0xFFE3F4DF);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('重新连接账本')),
-      body: bd == null
-          ? const TreazureLoadingView(message: '正在读取本机未上传明细…')
-          : ListView(
-              padding: const EdgeInsets.all(TreazureTheme.spaceMd),
-              children: [
-                TactileCard(
-                  backgroundColor: t.butter,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      backgroundColor: t.canvas,
+      body: SafeArea(
+        child: bd == null
+            ? const TreazureLoadingView(message: '正在读取本机未上传明细…')
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                children: [
+                  // 顶栏：返回方钮 + 重新连接账本
+                  Row(
                     children: [
-                      const YayaGuardIllustration(
-                        scene: YayaScene.epochAlign,
-                        width: 90,
-                        height: 60,
+                      Tooltip(
+                        message: 'Back',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => Navigator.of(context).maybePop(),
+                          child: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: t.surface,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: t.ink,
+                                width: TreazureTheme.strokeRegular,
+                              ),
+                              boxShadow: t.hardSm,
+                            ),
+                            child: Icon(
+                              Icons.arrow_back_rounded,
+                              size: 20,
+                              color: t.ink,
+                            ),
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              headline,
-                              style: t.headlineSm.copyWith(
-                                color: t.onAccentInk,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '为了防止本机旧记录意外覆盖刚恢复好的账本，这本账已暂停自动同步；其余账本和本机未上传记录均完好保留。',
-                              style: t.bodySm.copyWith(color: t.onAccentInk),
-                            ),
-                          ],
-                        ),
-                      ),
+                      Expanded(child: Text('重新连接账本', style: t.headlineMd)),
                     ],
                   ),
-                ),
-                const SizedBox(height: TreazureTheme.spaceMd),
-                if (_error != null)
-                  StickyBanner(
-                    title: _error!,
-                    accentColor: t.coralSoft,
-                    icon: Icons.error_outline,
-                  ),
+                  const SizedBox(height: 14),
 
-                if (!bd.hasChanges) ...[
+                  // 奶油黄云朵角色说明卡
                   TactileCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                    radius: TreazureTheme.radiusXl,
+                    backgroundColor: heroButterBg,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Text('本机无未上传修改，可直接同步最新账本', style: t.headlineSm),
-                        const SizedBox(height: 6),
-                        Text(
-                          '你本机没有尚未上传的改动，一键对齐后即可继续正常记账。',
-                          style: t.bodySm,
+                        const LuoIllustration(
+                          asset: LuoAsset.spatialSyncHero,
+                          width: 92,
+                          height: 76,
                         ),
-                        const SizedBox(height: 14),
-                        TactileButton(
-                          key: const Key('align_one_tap_sync_button'),
-                          label: _running ? '同步中…' : '立即同步',
-                          expanded: true,
-                          onPressed: _running
-                              ? null
-                              : () => _runChoice(
-                                  EpochAlignmentChoice.discardAndAlign,
-                                  skipConfirm: true,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                headline,
+                                style: t.headlineSm.copyWith(
+                                  color: t.isDark ? t.ink : t.onAccentInk,
                                 ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ] else ...[
-                  // 有本地未同步改动：分类展示 + 三选一
-                  TactileCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('本机尚未上传的改动清单', style: t.headlineSm),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            StatusPill(
-                              label: '离线新建 ${bd.offlineCreatedTxs.length} 笔',
-                              accentColor: t.mint,
-                            ),
-                            StatusPill(
-                              label: '修改旧账单 ${bd.modifiedSyncedTxs.length} 笔',
-                              accentColor: t.butter,
-                            ),
-                            StatusPill(
-                              label: '删除旧账单 ${bd.deletedSyncedTxs.length} 笔',
-                              accentColor: t.coralSoft,
-                            ),
-                          ],
-                        ),
-                        if (bd.modifiedSyncedTxs.isNotEmpty ||
-                            bd.deletedSyncedTxs.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            '提示：修改或删除旧账单跨越了备份节点，直接强并可能算错历史余额，因此只能导出留存、不允许跨备份重放。',
-                            style: t.bodySm,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                '本机已暂停自动同步，避免旧记录覆盖刚还原的账本。其他账本仍可正常使用。',
+                                style: t.bodySm.copyWith(color: t.inkSoft),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: TreazureTheme.spaceSm),
+                  const SizedBox(height: 16),
 
-                  // 选项 1：推荐导出并同步
-                  TactileCard(
-                    borderColor: t.mintDeep,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            StatusPill(label: '推荐', accentColor: t.mint),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text('导出并同步最新账本', style: t.headlineSm),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '先将本机全部未上传账单与冲突记录导出留存，再同步云端最新账本，零隐性丢账风险。',
-                          style: t.bodySm,
-                        ),
-                        const SizedBox(height: 10),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: t.butter,
-                            borderRadius: BorderRadius.circular(
-                              TreazureTheme.radiusMd,
-                            ),
-                            border: Border.all(
-                              color: t.ink,
-                              width: TreazureTheme.strokeHairline,
-                            ),
-                          ),
-                          child: Text(
-                            '1. 导出未上传留底  ->  2. 拉取云端最新账本  ->  3. 恢复正常同步',
-                            style: t.labelSm.copyWith(color: t.onAccentInk),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TactileButton(
-                          key: const Key('align_export_and_sync_button'),
-                          label: _running ? '处理中…' : '导出并同步最新账本',
-                          expanded: true,
-                          onPressed: _running
-                              ? null
-                              : () => _runChoice(
-                                  EpochAlignmentChoice.exportAndAlign,
-                                ),
-                        ),
-                      ],
+                  if (_error != null)
+                    StickyBanner(
+                      title: _error!,
+                      accentColor: t.coralSoft,
+                      icon: Icons.error_outline,
                     ),
-                  ),
-                  const SizedBox(height: TreazureTheme.spaceSm),
 
-                  // 选项 2：仅带入离线新建（支持缺失账户重选）
-                  if (bd.offlineCreatedTxs.isNotEmpty) ...[
+                  if (!bd.hasChanges) ...[
                     TactileCard(
+                      radius: TreazureTheme.radiusXl,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text('仅带入离线新建账单', style: t.headlineSm),
-                          const SizedBox(height: 4),
+                          Text('本机无未上传修改，可直接同步最新账本', style: t.headlineSm),
+                          const SizedBox(height: 6),
                           Text(
-                            '把离线新记的账单带入恢复后的账本；若原账户已被删除，请在此先重选账户。',
+                            '你本机没有尚未上传的改动，一键对齐后即可继续正常记账。',
                             style: t.bodySm,
                           ),
-                          const SizedBox(height: 10),
-                          for (final tx in bd.offlineCreatedTxs)
-                            _carryOverTile(context, tx, activeAccs),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 14),
                           TactileButton(
-                            key: const Key('align_keep_new_only_button'),
-                            label: '仅带入选中新建并同步',
-                            variant: TactileButtonVariant.secondary,
+                            key: const Key('align_one_tap_sync_button'),
+                            label: _running ? '同步中…' : '立即同步',
                             expanded: true,
-                            onPressed: _running || _selectedNewIds.isEmpty
+                            onPressed: _running
                                 ? null
                                 : () => _runChoice(
-                                    EpochAlignmentChoice.keepNewOnly,
+                                    EpochAlignmentChoice.discardAndAlign,
+                                    skipConfirm: true,
                                   ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: TreazureTheme.spaceSm),
-                  ],
-
-                  // 选项 3：放弃本机未同步修改
-                  TactileCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                  ] else ...[
+                    // 本机尚未上传的改动三列统计
+                    Row(
                       children: [
-                        Text('放弃本机未同步修改并对齐', style: t.headlineSm),
-                        const SizedBox(height: 4),
+                        Text('本机尚未上传的改动', style: t.labelLg),
+                        const Spacer(),
                         Text(
-                          '直接丢弃本机未上传记录并以云端最新账本为准（执行前会再次确认）。',
-                          style: t.bodySm,
-                        ),
-                        const SizedBox(height: 10),
-                        TactileButton(
-                          key: const Key('align_discard_button'),
-                          label: '放弃本机未同步修改',
-                          variant: TactileButtonVariant.danger,
-                          expanded: true,
-                          onPressed: _running
-                              ? null
-                              : () => _runChoice(
-                                  EpochAlignmentChoice.discardAndAlign,
-                                ),
+                          '共 ${bd.totalDirtyRows} 笔',
+                          style: t.bodySm.copyWith(color: t.inkSoft),
                         ),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    TactileCard(
+                      radius: TreazureTheme.radiusXl,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            decoration: BoxDecoration(
+                              color: t.surfaceSunken,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: t.ink,
+                                width: TreazureTheme.strokeHairline,
+                              ),
+                            ),
+                            child: IntrinsicHeight(
+                              child: Row(
+                                children: [
+                                  _metricCol(
+                                    t,
+                                    '离线新建',
+                                    '${bd.offlineCreatedTxs.length} 笔',
+                                    t.mintInk,
+                                  ),
+                                  VerticalDivider(
+                                    width: 1,
+                                    thickness: 1,
+                                    color: t.divider,
+                                  ),
+                                  _metricCol(
+                                    t,
+                                    '修改旧账单',
+                                    '${bd.modifiedSyncedTxs.length} 笔',
+                                    t.ink,
+                                  ),
+                                  VerticalDivider(
+                                    width: 1,
+                                    thickness: 1,
+                                    color: t.divider,
+                                  ),
+                                  _metricCol(
+                                    t,
+                                    '删除旧账单',
+                                    '${bd.deletedSyncedTxs.length} 笔',
+                                    t.ink,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            '只能带入离线新建的账单。对旧账单的修改和删除可导出留存，不能直接应用到已还原的账本。',
+                            style: t.bodySm,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // 选项 1：浅绿推荐卡（导出并同步）
+                    TactileCard(
+                      radius: TreazureTheme.radiusXl,
+                      backgroundColor: softMintBg,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text('导出并同步最新账本', style: t.headlineSm),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.mint,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: t.ink,
+                                    width: TreazureTheme.strokeHairline,
+                                  ),
+                                ),
+                                child: Text(
+                                  '推荐',
+                                  style: t.labelSm.copyWith(
+                                    color: t.onAccentInk,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '先导出全部未上传改动与冲突记录，再从云端拉取最新账本。导出的记录可供后续核对。',
+                            style: t.bodySm,
+                          ),
+                          const SizedBox(height: 12),
+                          TactileButton(
+                            key: const Key('align_export_and_sync_button'),
+                            label: _running ? '处理中…' : '导出并同步',
+                            icon: Icons.download_outlined,
+                            expanded: true,
+                            onPressed: _running
+                                ? null
+                                : () => _runChoice(
+                                    EpochAlignmentChoice.exportAndAlign,
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // 选项 2：仅带入离线新建账单
+                    if (bd.offlineCreatedTxs.isNotEmpty) ...[
+                      TactileCard(
+                        radius: TreazureTheme.radiusXl,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: t.butter,
+                                    borderRadius: BorderRadius.circular(11),
+                                    border: Border.all(
+                                      color: t.ink,
+                                      width: 1.6,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Icons.checklist_rounded,
+                                    size: 20,
+                                    color: t.onAccentInk,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text('仅带入离线新建账单', style: t.labelLg),
+                                      Text(
+                                        '选择要带入的账单，必要时重新指定账户',
+                                        style: t.bodySm,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                StatusPill(
+                                  label:
+                                      '离线新建 ${bd.offlineCreatedTxs.length} 笔',
+                                  accentColor: t.mint,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            for (final tx in bd.offlineCreatedTxs)
+                              _carryOverTile(context, tx, activeAccs),
+                            const SizedBox(height: 8),
+                            TactileButton(
+                              key: const Key('align_keep_new_only_button'),
+                              label: '仅带入选中新建并同步',
+                              variant: TactileButtonVariant.secondary,
+                              expanded: true,
+                              onPressed: _running || _selectedNewIds.isEmpty
+                                  ? null
+                                  : () => _runChoice(
+                                      EpochAlignmentChoice.keepNewOnly,
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+
+                    // 选项 3：放弃本机未同步修改（需再次确认）
+                    TactileButton(
+                      key: const Key('align_discard_button'),
+                      label: '放弃本机未同步修改',
+                      variant: TactileButtonVariant.danger,
+                      expanded: true,
+                      onPressed: _running
+                          ? null
+                          : () => _runChoice(
+                              EpochAlignmentChoice.discardAndAlign,
+                            ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '此操作会丢弃未上传的内容，执行前需再次确认。',
+                      style: t.labelSm.copyWith(color: t.inkSoft),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                 ],
-              ],
+              ),
+      ),
+    );
+  }
+
+  Widget _metricCol(TreazureTheme t, String label, String value, Color color) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(label, style: t.labelSm.copyWith(color: t.inkSoft)),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: t.headlineSm.copyWith(
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
+          ),
+        ],
+      ),
     );
   }
 

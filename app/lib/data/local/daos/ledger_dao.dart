@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../../../domain/ledger/ledger_exceptions.dart';
@@ -34,15 +36,13 @@ part 'ledger_dao.g.dart';
     SyncStates,
   ],
 )
-class LedgerDao extends DatabaseAccessor<AppDatabase>
-    with _$LedgerDaoMixin {
+class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
   LedgerDao(super.attachedDatabase, {int Function()? clock})
     : _clock = clock ?? _systemClock;
 
   final int Function() _clock;
 
-  static int _systemClock() =>
-      DateTime.now().toUtc().millisecondsSinceEpoch;
+  static int _systemClock() => DateTime.now().toUtc().millisecondsSinceEpoch;
 
   int get _now => _clock();
 
@@ -141,7 +141,11 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
         checkTextLength(name, FieldLength.name, field: 'books.name');
       }
       if (currency != null) {
-        checkTextLength(currency, FieldLength.currency, field: 'books.currency');
+        checkTextLength(
+          currency,
+          FieldLength.currency,
+          field: 'books.currency',
+        );
       }
       if (icon != null) {
         checkTextLength(icon, FieldLength.icon, field: 'books.icon');
@@ -152,7 +156,9 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
           name: name == null ? const Value.absent() : Value(name),
           currency: currency == null ? const Value.absent() : Value(currency),
           icon: icon == null ? const Value.absent() : Value(icon),
-          sortOrder: sortOrder == null ? const Value.absent() : Value(sortOrder),
+          sortOrder: sortOrder == null
+              ? const Value.absent()
+              : Value(sortOrder),
           updatedAtMs: Value(_now),
           localRev: Value(book.localRev + 1),
           syncStatus: const Value(SyncStatus.pending),
@@ -172,15 +178,15 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
 
       await _assertNoConflictRows('books.softDelete');
 
-      final accountRows = await (select(accounts)
-            ..where((t) => t.isDeleted.equals(false)))
-          .get();
-      final categoryRows = await (select(categories)
-            ..where((t) => t.isDeleted.equals(false)))
-          .get();
-      final txRows = await (select(transactions)
-            ..where((t) => t.isDeleted.equals(false)))
-          .get();
+      final accountRows = await (select(
+        accounts,
+      )..where((t) => t.isDeleted.equals(false))).get();
+      final categoryRows = await (select(
+        categories,
+      )..where((t) => t.isDeleted.equals(false))).get();
+      final txRows = await (select(
+        transactions,
+      )..where((t) => t.isDeleted.equals(false))).get();
 
       await (update(books)..where((t) => t.id.equals(book.id))).write(
         BooksCompanion(
@@ -226,10 +232,12 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
         );
       }
 
-      await _recalculateBalances({
-        for (final row in accountRows) row.id,
-        for (final row in txRows) ...[row.accountId, row.toAccountId],
-      }.whereType<String>());
+      await _recalculateBalances(
+        {
+          for (final row in accountRows) row.id,
+          for (final row in txRows) ...[row.accountId, row.toAccountId],
+        }.whereType<String>(),
+      );
     });
   }
 
@@ -258,7 +266,11 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
         field: 'accounts.accountType',
       );
       checkInSet(accountType, kAccountTypes, field: 'accounts.accountType');
-      checkTextLength(currency, FieldLength.currency, field: 'accounts.currency');
+      checkTextLength(
+        currency,
+        FieldLength.currency,
+        field: 'accounts.currency',
+      );
       checkAmount(initialBalance, field: 'accounts.initialBalance');
 
       final now = _now;
@@ -332,7 +344,9 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
           includeInNet: includeInNet == null
               ? const Value.absent()
               : Value(includeInNet),
-          sortOrder: sortOrder == null ? const Value.absent() : Value(sortOrder),
+          sortOrder: sortOrder == null
+              ? const Value.absent()
+              : Value(sortOrder),
           updatedAtMs: Value(_now),
           localRev: Value(row.localRev + 1),
           syncStatus: const Value(SyncStatus.pending),
@@ -480,7 +494,9 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
           parentId: clearParent
               ? const Value(null)
               : (parentId == null ? const Value.absent() : Value(parentId)),
-          sortOrder: sortOrder == null ? const Value.absent() : Value(sortOrder),
+          sortOrder: sortOrder == null
+              ? const Value.absent()
+              : Value(sortOrder),
           updatedAtMs: Value(_now),
           localRev: Value(row.localRev + 1),
           syncStatus: const Value(SyncStatus.pending),
@@ -565,24 +581,26 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
     return transaction(() async {
       await _assertActiveMember('transactions.migrateAccount');
       await _requireAccount(toAccountId);
-      final rows = await (select(transactions)
-            ..where(
-              (t) =>
-                  t.isDeleted.equals(false) &
-                  (t.accountId.equals(fromAccountId) |
-                      t.toAccountId.equals(fromAccountId)),
-            ))
-          .get();
+      final rows =
+          await (select(transactions)..where(
+                (t) =>
+                    t.isDeleted.equals(false) &
+                    (t.accountId.equals(fromAccountId) |
+                        t.toAccountId.equals(fromAccountId)),
+              ))
+              .get();
       if (rows.isEmpty) return 0;
 
       final now = _now;
       var migrated = 0;
       for (final row in rows) {
         _assertNotFrozen('transactions', row.id, row.syncStatus);
-        final newAccountId =
-            row.accountId == fromAccountId ? toAccountId : row.accountId;
-        final newToAccountId =
-            row.toAccountId == fromAccountId ? toAccountId : row.toAccountId;
+        final newAccountId = row.accountId == fromAccountId
+            ? toAccountId
+            : row.accountId;
+        final newToAccountId = row.toAccountId == fromAccountId
+            ? toAccountId
+            : row.toAccountId;
         await (update(transactions)..where((t) => t.id.equals(row.id))).write(
           TransactionsCompanion(
             accountId: Value(newAccountId),
@@ -637,6 +655,12 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
 
       final now = _now;
       final rowId = id ?? newUuidV7();
+      await _checkRefundLink(
+        accountId: accountId,
+        amount: amount,
+        txType: txType,
+        metadata: metadataJson,
+      );
       await into(transactions).insert(
         TransactionsCompanion.insert(
           id: rowId,
@@ -689,13 +713,18 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
       final newToAccountId = clearToAccount
           ? null
           : (toAccountId ?? row.toAccountId);
-      final newCategoryId = clearCategory ? null : (categoryId ?? row.categoryId);
+      final newCategoryId = clearCategory
+          ? null
+          : (categoryId ?? row.categoryId);
       final newAmount = amount ?? row.amount;
       final newToAmount = clearToAmount ? null : (toAmount ?? row.toAmount);
       final newTzOffsetMin = clearTzOffset
           ? null
           : (tzOffsetMin ?? row.tzOffsetMin);
       final newNote = clearNote ? null : (note ?? row.note);
+      if (row.isDeleted) {
+        throw const LedgerValidationException('账单已删除，请先恢复');
+      }
 
       _validateTransaction(
         txType: newTxType,
@@ -706,6 +735,14 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
         toAmount: newToAmount,
         tzOffsetMin: newTzOffsetMin,
         note: newNote,
+      );
+
+      await _checkRefundLink(
+        previous: row,
+        accountId: newAccountId,
+        amount: newAmount,
+        txType: newTxType,
+        metadata: metadataJson ?? row.metadataJson,
       );
 
       await (update(transactions)..where((t) => t.id.equals(id))).write(
@@ -744,6 +781,7 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
     return transaction(() async {
       await _assertActiveMember('transactions.softDelete');
       final row = await _requireTransaction(id);
+      if (row.isDeleted) return;
       final now = _now;
 
       await (update(transactions)..where((t) => t.id.equals(id))).write(
@@ -765,6 +803,14 @@ class LedgerDao extends DatabaseAccessor<AppDatabase>
     return transaction(() async {
       await _assertActiveMember('transactions.restore');
       final row = await _requireTransaction(id);
+      if (!row.isDeleted) return;
+      await _checkRefundLink(
+        previous: row,
+        accountId: row.accountId,
+        amount: row.amount,
+        txType: row.txType,
+        metadata: row.metadataJson,
+      );
       final now = _now;
 
       await (update(transactions)..where((t) => t.id.equals(id))).write(
@@ -889,8 +935,9 @@ SET computed_balance = excluded.computed_balance,
   }
 
   Future<Account> _requireAccount(String id) async {
-    final row = await (select(accounts)..where((t) => t.id.equals(id)))
-        .getSingleOrNull();
+    final row = await (select(
+      accounts,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
     if (row == null) {
       throw LedgerValidationException('账户不存在：$id');
     }
@@ -899,8 +946,9 @@ SET computed_balance = excluded.computed_balance,
   }
 
   Future<Category> _requireCategory(String id) async {
-    final row = await (select(categories)..where((t) => t.id.equals(id)))
-        .getSingleOrNull();
+    final row = await (select(
+      categories,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
     if (row == null) {
       throw LedgerValidationException('分类不存在：$id');
     }
@@ -909,8 +957,9 @@ SET computed_balance = excluded.computed_balance,
   }
 
   Future<LedgerTransaction> _requireTransaction(String id) async {
-    final row = await (select(transactions)..where((t) => t.id.equals(id)))
-        .getSingleOrNull();
+    final row = await (select(
+      transactions,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
     if (row == null) {
       throw LedgerValidationException('账单不存在：$id');
     }
@@ -926,30 +975,33 @@ SET computed_balance = excluded.computed_balance,
   }
 
   Future<void> _assertNoConflictRows(String operation) async {
-    final frozenAccounts = await (select(accounts)
-          ..where((t) => t.syncStatus.equals(SyncStatus.conflict))
-          ..limit(1))
-        .getSingleOrNull();
+    final frozenAccounts =
+        await (select(accounts)
+              ..where((t) => t.syncStatus.equals(SyncStatus.conflict))
+              ..limit(1))
+            .getSingleOrNull();
     if (frozenAccounts != null) {
       throw ConflictRowFrozenException(
         entity: 'accounts',
         rowId: frozenAccounts.id,
       );
     }
-    final frozenCategories = await (select(categories)
-          ..where((t) => t.syncStatus.equals(SyncStatus.conflict))
-          ..limit(1))
-        .getSingleOrNull();
+    final frozenCategories =
+        await (select(categories)
+              ..where((t) => t.syncStatus.equals(SyncStatus.conflict))
+              ..limit(1))
+            .getSingleOrNull();
     if (frozenCategories != null) {
       throw ConflictRowFrozenException(
         entity: 'categories',
         rowId: frozenCategories.id,
       );
     }
-    final frozenTransactions = await (select(transactions)
-          ..where((t) => t.syncStatus.equals(SyncStatus.conflict))
-          ..limit(1))
-        .getSingleOrNull();
+    final frozenTransactions =
+        await (select(transactions)
+              ..where((t) => t.syncStatus.equals(SyncStatus.conflict))
+              ..limit(1))
+            .getSingleOrNull();
     if (frozenTransactions != null) {
       throw ConflictRowFrozenException(
         entity: 'transactions',
@@ -961,15 +1013,106 @@ SET computed_balance = excluded.computed_balance,
   /// 层级深度限制为 2：父分类本身必须是一级分类。
   Future<void> _assertCategoryDepth(String? parentId) async {
     if (parentId == null) return;
-    final parent = await (select(categories)
-          ..where((t) => t.id.equals(parentId)))
-        .getSingleOrNull();
+    final parent = await (select(
+      categories,
+    )..where((t) => t.id.equals(parentId))).getSingleOrNull();
     if (parent == null) {
       throw LedgerValidationException('父分类不存在：$parentId');
     }
     if (parent.parentId != null) {
       throw const LedgerValidationException('分类层级最多两级');
     }
+  }
+
+  // 与余额重算共用写事务。UI 的剩余额度只是预览，两次提交可能读到同一快照。
+  Future<void> _checkRefundLink({
+    LedgerTransaction? previous,
+    required String accountId,
+    required int amount,
+    required int txType,
+    required String metadata,
+  }) async {
+    final parentId = _refundParent(metadata);
+    if (previous != null && _refundParent(previous.metadataJson) != parentId) {
+      throw const LedgerValidationException('不能改变退款与原账单的关联');
+    }
+    if (parentId != null) {
+      if (txType != TxType.income || amount <= 0) {
+        throw const LedgerValidationException('退款必须为正数到账流水');
+      }
+      final parent = await _requireTransaction(parentId);
+      _assertNotFrozen('transactions', parent.id, parent.syncStatus);
+      if (parent.isDeleted ||
+          parent.txType != TxType.expense ||
+          _refundParent(parent.metadataJson) != null) {
+        throw const LedgerValidationException('原支出账单不可用');
+      }
+      final target = await _requireAccount(accountId);
+      final source = await _requireAccount(parent.accountId);
+      if (target.isDeleted || source.currency != target.currency) {
+        throw const LedgerValidationException('请选择与原支出同币种的可用账户');
+      }
+      final other = await _refundedTotal(parentId, exclude: previous?.id);
+      if (amount > parent.amount - other) {
+        throw const LedgerValidationException('退款超过当前剩余可退金额，请重新核对');
+      }
+    } else if (previous != null &&
+        previous.txType == TxType.expense &&
+        (previous.isDeleted ||
+            amount < previous.amount ||
+            previous.accountId != accountId ||
+            previous.txType != txType)) {
+      final refunded = await _refundedTotal(previous.id);
+      if (refunded == 0) return;
+      if (txType != TxType.expense || amount < refunded) {
+        throw const LedgerValidationException('已退款的原账单须保留支出类型，金额不能低于已退总额');
+      }
+      if (accountId != previous.accountId &&
+          (await _requireAccount(previous.accountId)).currency !=
+              (await _requireAccount(accountId)).currency) {
+        throw const LedgerValidationException('已退款的原账单不能更换币种');
+      }
+    }
+  }
+
+  String? _refundParent(String raw) {
+    if (raw == '{}') return null;
+    final Object? metadata;
+    try {
+      metadata = jsonDecode(raw);
+    } on FormatException {
+      // 历史记录可能带有非 JSON 扩展字段。读取时与视图层一样忽略。
+      return null;
+    }
+    if (metadata is! Map ||
+        metadata[kTxMetadataRecordKind] != TxRecordKind.refund) {
+      return null;
+    }
+    final parent = metadata[kTxMetadataRefundOf];
+    if (parent is! String || parent.isEmpty) {
+      throw const LedgerValidationException('退款缺少原账单');
+    }
+    return parent;
+  }
+
+  Future<int> _refundedTotal(String parentId, {String? exclude}) async {
+    final row = await customSelect(
+      '''
+      SELECT coalesce(sum(amount), 0) AS total
+        FROM transactions
+       WHERE is_deleted = 0 AND id <> ? AND metadata_json <> '{}'
+         AND CASE WHEN json_valid(metadata_json) THEN
+           json_extract(metadata_json, '\$.$kTxMetadataRecordKind') = ?
+           AND json_extract(metadata_json, '\$.$kTxMetadataRefundOf') = ?
+         ELSE 0 END
+      ''',
+      variables: [
+        Variable.withString(exclude ?? ''),
+        Variable.withString(TxRecordKind.refund),
+        Variable.withString(parentId),
+      ],
+    ).getSingle();
+    return row.read<int>('total');
   }
 
   void _validateTransaction({

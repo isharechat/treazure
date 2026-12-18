@@ -57,10 +57,11 @@ class MoneyText extends StatelessWidget {
 
     // 长数字（>=11 位整数部分）在卡片中自动降级一号字阶并允许换行，绝不省略号截断。
     final isVeryLong = parts.digits.length >= 13;
-    final effectiveStyle = (isVeryLong && size == MoneySize.xl
-            ? t.amountLg
-            : (isVeryLong && size == MoneySize.lg ? t.amountMd : baseStyle))
-        .copyWith(color: color ?? baseStyle.color);
+    final effectiveStyle =
+        (isVeryLong && size == MoneySize.xl
+                ? t.amountLg
+                : (isVeryLong && size == MoneySize.lg ? t.amountMd : baseStyle))
+            .copyWith(color: color ?? baseStyle.color);
 
     return Text.rich(
       TextSpan(
@@ -79,19 +80,90 @@ class MoneyText extends StatelessWidget {
   }
 }
 
+/// Shared summary tile: both statistics and assets use one component and type scale.
+class SummaryMoneyCell extends StatelessWidget {
+  const SummaryMoneyCell({
+    super.key,
+    this.masked = false,
+    required this.label,
+    required this.fill,
+    required this.amountKey,
+    required this.minorUnits,
+    required this.currency,
+    required this.labelColor,
+    required this.valueColor,
+  });
+
+  final bool masked;
+  final String label;
+  final Color fill;
+  final Key amountKey;
+  final int minorUnits;
+  final String currency;
+  final Color labelColor;
+  final Color valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.labelSm.copyWith(color: labelColor),
+            ),
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: masked
+                  ? Text(
+                      '****',
+                      key: amountKey,
+                      style: t.amountMd.copyWith(color: valueColor),
+                    )
+                  : MoneyText(
+                      key: amountKey,
+                      minorUnits: minorUnits,
+                      currency: currency,
+                      size: MoneySize.md,
+                      color: valueColor,
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// 记一笔自定义单手贴纸数字键盘（支持 `+`/`-` 纯整数计算 + 跨两行探头嘿咻保存键）。
 class AmountKeypad extends StatelessWidget {
   const AmountKeypad({
     super.key,
-    required this.rawInput,
+    required String rawInput,
+    this.readInput,
     required this.currency,
     required this.onChanged,
     required this.onConfirm,
     this.confirmLabel = '保存',
     this.confirmEnabled = true,
-  });
+  }) : _initialInput = rawInput;
 
-  final String rawInput;
+  // A second tap can arrive before the parent paints the first one.
+  final String _initialInput;
+  final String Function()? readInput;
+  String get rawInput => readInput?.call() ?? _initialInput;
   final String currency;
   final ValueChanged<String> onChanged;
   final VoidCallback onConfirm;
@@ -188,135 +260,149 @@ class AmountKeypad extends StatelessWidget {
     return RepaintBoundary(
       child: Container(
         padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
-      decoration: BoxDecoration(
-        color: t.surfaceSunken,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border(
-          top: BorderSide(color: t.ink, width: TreazureTheme.strokeRegular),
+        decoration: BoxDecoration(
+          color: t.surfaceSunken,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          border: Border(
+            top: BorderSide(color: t.ink, width: TreazureTheme.strokeRegular),
+          ),
         ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(child: keyTile('1', onTap: () => _appendDigit('1'))),
-                Expanded(child: keyTile('2', onTap: () => _appendDigit('2'))),
-                Expanded(child: keyTile('3', onTap: () => _appendDigit('3'))),
-                Expanded(
-                  child: keyTile(
-                    '退格',
-                    semantics: '退格（长按清空）',
-                    icon: Icons.backspace_outlined,
-                    onTap: _backspace,
-                    onLongPress: _clear,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: keyTile('1', onTap: () => _appendDigit('1'))),
+                  Expanded(child: keyTile('2', onTap: () => _appendDigit('2'))),
+                  Expanded(child: keyTile('3', onTap: () => _appendDigit('3'))),
+                  Expanded(
+                    child: keyTile(
+                      '退格',
+                      semantics: '退格（长按清空）',
+                      icon: Icons.backspace_outlined,
+                      bg: t.butterLight,
+                      fg: t.onAccentInk,
+                      onTap: _backspace,
+                      onLongPress: _clear,
+                    ),
                   ),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(child: keyTile('4', onTap: () => _appendDigit('4'))),
-                Expanded(child: keyTile('5', onTap: () => _appendDigit('5'))),
-                Expanded(child: keyTile('6', onTap: () => _appendDigit('6'))),
-                Expanded(
-                  child: keyTile(
-                    '+',
-                    bg: t.butterLight,
-                    fg: t.onAccentInk,
-                    onTap: () => _appendOperator('+'),
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(child: keyTile('4', onTap: () => _appendDigit('4'))),
+                  Expanded(child: keyTile('5', onTap: () => _appendDigit('5'))),
+                  Expanded(child: keyTile('6', onTap: () => _appendDigit('6'))),
+                  Expanded(
+                    child: keyTile(
+                      '+',
+                      bg: t.butterLight,
+                      fg: t.onAccentInk,
+                      onTap: () => _appendOperator('+'),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: keyTile('7', onTap: () => _appendDigit('7')),
-                          ),
-                          Expanded(
-                            child: keyTile('8', onTap: () => _appendDigit('8')),
-                          ),
-                          Expanded(
-                            child: keyTile('9', onTap: () => _appendDigit('9')),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: keyTile(
-                              '-',
-                              bg: t.butterLight,
-                              fg: t.onAccentInk,
-                              onTap: () => _appendOperator('-'),
+                ],
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: keyTile(
+                                '7',
+                                onTap: () => _appendDigit('7'),
+                              ),
                             ),
-                          ),
-                          Expanded(
-                            child: keyTile('0', onTap: () => _appendDigit('0')),
-                          ),
-                          Expanded(
-                            child: keyTile(
-                              spec.decimals > 0 ? '.' : '·',
-                              onTap: spec.decimals > 0 ? _appendDot : null,
+                            Expanded(
+                              child: keyTile(
+                                '8',
+                                onTap: () => _appendDigit('8'),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
+                            Expanded(
+                              child: keyTile(
+                                '9',
+                                onTap: () => _appendDigit('9'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: keyTile(
+                                '-',
+                                bg: t.butterLight,
+                                fg: t.onAccentInk,
+                                onTap: () => _appendOperator('-'),
+                              ),
+                            ),
+                            Expanded(
+                              child: keyTile(
+                                '0',
+                                onTap: () => _appendDigit('0'),
+                              ),
+                            ),
+                            Expanded(
+                              child: keyTile(
+                                spec.decimals > 0 ? '.' : '·',
+                                onTap: spec.decimals > 0 ? _appendDot : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Expanded(
-                  flex: 1,
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: _KeypadPressTile(
-                      key: const Key('tx_save_button'),
-                      label: confirmLabel,
-                      onTap: confirmEnabled ? onConfirm : null,
-                      height: 104,
-                      bg: confirmEnabled ? t.mint : t.readOnlySurface,
-                      borderColor: confirmEnabled ? t.ink : t.readOnlyInk,
-                      shadows: confirmEnabled ? t.hardMd : const [],
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (confirmEnabled)
-                            const LuoIllustration(
-                              asset: LuoAsset.heixiuPeek,
-                              width: 34,
-                              height: 28,
+                  Expanded(
+                    flex: 1,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: _KeypadPressTile(
+                        key: const Key('tx_save_button'),
+                        label: confirmLabel,
+                        onTap: confirmEnabled ? onConfirm : null,
+                        height: 104,
+                        bg: confirmEnabled ? t.mint : t.readOnlySurface,
+                        borderColor: confirmEnabled ? t.ink : t.readOnlyInk,
+                        shadows: confirmEnabled ? t.hardMd : const [],
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (confirmEnabled)
+                              const LuoIllustration(
+                                asset: LuoAsset.heixiuPeek,
+                                width: 34,
+                                height: 28,
+                              ),
+                            const SizedBox(height: 2),
+                            Text(
+                              confirmLabel,
+                              textAlign: TextAlign.center,
+                              style: t.labelLg.copyWith(
+                                color: confirmEnabled
+                                    ? t.onAccentInk
+                                    : t.readOnlyInk,
+                              ),
                             ),
-                          const SizedBox(height: 2),
-                          Text(
-                            confirmLabel,
-                            textAlign: TextAlign.center,
-                            style: t.labelLg.copyWith(
-                              color: confirmEnabled
-                                  ? t.onAccentInk
-                                  : t.readOnlyInk,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -364,14 +450,10 @@ class _KeypadPressTileState extends State<_KeypadPressTile> {
         onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 90),
-          curve: TreazureMotion.pressCurve,
-          transform: Matrix4.translationValues(
-            _pressed ? 2.0 : 0.0,
-            _pressed ? 3.0 : 0.0,
-            0.0,
-          ),
+        child: Container(
+          transform: _pressed && !MediaQuery.disableAnimationsOf(context)
+              ? Matrix4.translationValues(2, 3, 0)
+              : null,
           height: widget.height,
           alignment: Alignment.center,
           decoration: BoxDecoration(

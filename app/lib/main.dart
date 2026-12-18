@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'app/treazure_controller.dart';
+import 'core/background_trim.dart';
 import 'ui/pages/main_shell_page.dart';
 import 'ui/theme/treazure_theme.dart';
 import 'ui/widgets/treazure_plugins.dart';
@@ -33,6 +34,7 @@ class _TreazureAppState extends State<TreazureApp> with WidgetsBindingObserver {
   TreazureController? _controller;
   bool _ownsController = false;
   Object? _bootError;
+  Timer? _backgroundTrim;
 
   @override
   void initState() {
@@ -66,7 +68,11 @@ class _TreazureAppState extends State<TreazureApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    _backgroundTrim?.cancel();
+    if (state == AppLifecycleState.paused) {
+      _trimTransientCaches();
+      _backgroundTrim = Timer(const Duration(seconds: 8), releaseUnusedNativePages);
+    } else if (state == AppLifecycleState.resumed) {
       final ctrl = _controller;
       if (ctrl != null && ctrl.initialized) {
         unawaited(ctrl.onAppForeground());
@@ -75,7 +81,18 @@ class _TreazureAppState extends State<TreazureApp> with WidgetsBindingObserver {
   }
 
   @override
+  void didHaveMemoryPressure() => _trimTransientCaches();
+
+  void _trimTransientCaches() {
+    _controller?.trimTransientCaches();
+    // Keep live image listeners and the widget tree (including pending input).
+    // Only discard evictable image data; visible assets reconstruct on demand.
+    PaintingBinding.instance.imageCache.clear();
+  }
+
+  @override
   void dispose() {
+    _backgroundTrim?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     if (_ownsController) {
       _controller?.dispose();

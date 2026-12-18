@@ -1,15 +1,9 @@
-/// Treazure 全应用统一 GPU 合成转场与连贯动效体系。
-///
-/// 设计原则：
-/// - 所有转场全程仅驱动 GPU 合成层（Slide / Fade / Scale / Align / Size / Rotation），
-///   零 CPU 帧同步重绘，单次动画耗时严格控制在 160ms–220ms 之间；
-/// - 零 `Timer` / `Future.delayed`，彻底避免测试环境挂起或内存泄漏；
-/// - 尊重 `MediaQuery.disableAnimationsOf(context)`。
+/// 路由、底部抽屉和页内控件共用的过渡策略。
 library;
 
 import 'package:material_ui/material_ui.dart';
 
-/// 全局统一页面切换转场：新页面横向轻量滑入 + 微缩放 + 淡入；底层旧页面轻微视差左移与退远。
+/// 只移动进入或返回的页面，避免为两个整屏同时生成透明缩放层。
 class TreazurePageTransitionsBuilder extends PageTransitionsBuilder {
   const TreazurePageTransitionsBuilder();
 
@@ -18,25 +12,11 @@ class TreazurePageTransitionsBuilder extends PageTransitionsBuilder {
     end: Offset.zero,
   ).chain(CurveTween(curve: Curves.easeOutCubic));
 
-  static final Animatable<double> _inScaleTween = Tween<double>(
-    begin: 0.985,
-    end: 1.0,
-  ).chain(CurveTween(curve: Curves.easeOutCubic));
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 160);
 
-  static final Animatable<double> _inFadeTween = Tween<double>(
-    begin: 0.0,
-    end: 1.0,
-  ).chain(CurveTween(curve: const Interval(0.0, 0.85, curve: Curves.easeOut)));
-
-  static final Animatable<Offset> _outSlideTween = Tween<Offset>(
-    begin: Offset.zero,
-    end: const Offset(-0.035, 0.0),
-  ).chain(CurveTween(curve: Curves.easeOutCubic));
-
-  static final Animatable<double> _outScaleTween = Tween<double>(
-    begin: 1.0,
-    end: 0.975,
-  ).chain(CurveTween(curve: Curves.easeOutCubic));
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 130);
 
   @override
   Widget buildTransitions<T>(
@@ -50,23 +30,9 @@ class TreazurePageTransitionsBuilder extends PageTransitionsBuilder {
       return child;
     }
 
-    return RepaintBoundary(
-      child: SlideTransition(
-        position: _outSlideTween.animate(secondaryAnimation),
-        child: ScaleTransition(
-          scale: _outScaleTween.animate(secondaryAnimation),
-          child: SlideTransition(
-            position: _inSlideTween.animate(animation),
-            child: ScaleTransition(
-              scale: _inScaleTween.animate(animation),
-              child: FadeTransition(
-                opacity: _inFadeTween.animate(animation),
-                child: child,
-              ),
-            ),
-          ),
-        ),
-      ),
+    return SlideTransition(
+      position: _inSlideTween.animate(animation),
+      child: RepaintBoundary(child: child),
     );
   }
 }
@@ -93,34 +59,32 @@ class TreazureModalPageRoute<T> extends PageRouteBuilder<T> {
     end: 0.975,
   ).chain(CurveTween(curve: Curves.easeOutCubic));
 
-  TreazureModalPageRoute({
-    required WidgetBuilder builder,
-    super.settings,
-  }) : super(
-         transitionDuration: const Duration(milliseconds: 220),
-         reverseTransitionDuration: const Duration(milliseconds: 180),
-         pageBuilder: (context, _, _) => builder(context),
-         transitionsBuilder: (context, animation, secondaryAnimation, child) {
-           if (MediaQuery.disableAnimationsOf(context)) {
-             return child;
-           }
-           return RepaintBoundary(
-             child: ScaleTransition(
-               scale: _outScaleTween.animate(secondaryAnimation),
-               child: SlideTransition(
-                 position: _inSlideTween.animate(animation),
-                 child: ScaleTransition(
-                   scale: _inScaleTween.animate(animation),
-                   child: FadeTransition(
-                     opacity: _inFadeTween.animate(animation),
-                     child: child,
-                   ),
-                 ),
-               ),
-             ),
-           );
-         },
-       );
+  TreazureModalPageRoute({required WidgetBuilder builder, super.settings})
+    : super(
+        transitionDuration: const Duration(milliseconds: 220),
+        reverseTransitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (context, _, _) => builder(context),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          if (MediaQuery.disableAnimationsOf(context)) {
+            return child;
+          }
+          return RepaintBoundary(
+            child: ScaleTransition(
+              scale: _outScaleTween.animate(secondaryAnimation),
+              child: SlideTransition(
+                position: _inSlideTween.animate(animation),
+                child: ScaleTransition(
+                  scale: _inScaleTween.animate(animation),
+                  child: FadeTransition(
+                    opacity: _inFadeTween.animate(animation),
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
 }
 
 final Animatable<double> _dialogFadeTween = Tween<double>(
@@ -179,13 +143,13 @@ Future<T?> showTreazureDialog<T>({
 }
 
 const AnimationStyle kTreazureSheetAnimationStyle = AnimationStyle(
-  duration: Duration(milliseconds: 220),
-  reverseDuration: Duration(milliseconds: 180),
+  duration: Duration(milliseconds: 175),
+  reverseDuration: Duration(milliseconds: 145),
   curve: Curves.easeOutCubic,
   reverseCurve: Curves.easeInCubic,
 );
 
-/// 统一底部浮层抽屉（带透明底与一致的 `220ms` 顺滑弹出曲线）。
+/// 底部抽屉响应系统的减少动态效果设置。
 Future<T?> showTreazureModalSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -197,7 +161,9 @@ Future<T?> showTreazureModalSheet<T>({
     isScrollControlled: isScrollControlled,
     useSafeArea: useSafeArea,
     backgroundColor: Colors.transparent,
-    sheetAnimationStyle: kTreazureSheetAnimationStyle,
+    sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+        ? AnimationStyle.noAnimation
+        : kTreazureSheetAnimationStyle,
     builder: builder,
   );
 }
@@ -221,6 +187,7 @@ class TreazureDirectionalSwitcher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
     final dir = direction >= 0 ? 1.0 : -1.0;
     return ClipRect(
       child: AnimatedSwitcher(
@@ -229,18 +196,9 @@ class TreazureDirectionalSwitcher extends StatelessWidget {
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
         layoutBuilder: (currentChild, previousChildren) {
-          return Stack(
-            alignment: alignment,
-            children: [
-              ...previousChildren,
-              ?currentChild,
-            ],
-          );
+          return Stack(alignment: alignment, children: [?currentChild]);
         },
         transitionBuilder: (widget, anim) {
-          if (MediaQuery.disableAnimationsOf(context)) {
-            return widget;
-          }
           final isIncoming = widget.key == child.key;
           final beginDx = isIncoming ? slideOffset * dir : -slideOffset * dir;
           return FadeTransition(
@@ -277,6 +235,9 @@ class TreazureAnimatedCollapse extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return expanded ? child : const SizedBox.shrink();
+    }
     return AnimatedSize(
       duration: duration,
       reverseDuration: const Duration(milliseconds: 150),
@@ -375,6 +336,9 @@ class TreazureSlidingSegment<T> extends StatelessWidget {
         break;
       }
     }
+    final motion = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : duration;
     final activeOpt = options[selectedIdx];
     final count = options.length;
     final alignX = count <= 1 ? 0.0 : -1.0 + 2.0 * (selectedIdx / (count - 1));
@@ -393,8 +357,8 @@ class TreazureSlidingSegment<T> extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final hasBoundedWidth = constraints.hasBoundedWidth &&
-              constraints.maxWidth.isFinite;
+          final hasBoundedWidth =
+              constraints.hasBoundedWidth && constraints.maxWidth.isFinite;
           final slotWidth = hasBoundedWidth
               ? constraints.maxWidth / count
               : null;
@@ -405,13 +369,13 @@ class TreazureSlidingSegment<T> extends StatelessWidget {
               Positioned.fill(
                 child: AnimatedAlign(
                   alignment: Alignment(alignX, 0),
-                  duration: duration,
+                  duration: motion,
                   curve: Curves.easeOutCubic,
                   child: FractionallySizedBox(
                     widthFactor: 1.0 / count,
                     heightFactor: 1.0,
                     child: AnimatedContainer(
-                      duration: duration,
+                      duration: motion,
                       curve: Curves.easeOutCubic,
                       decoration: BoxDecoration(
                         color: activeOpt.activeColor,
@@ -424,7 +388,7 @@ class TreazureSlidingSegment<T> extends StatelessWidget {
               ),
               if (topFloatingBadge != null && slotWidth != null)
                 AnimatedPositioned(
-                  duration: duration,
+                  duration: motion,
                   curve: Curves.easeOutCubic,
                   top: topBadgeOffset,
                   left: selectedIdx * slotWidth,
@@ -432,14 +396,17 @@ class TreazureSlidingSegment<T> extends StatelessWidget {
                   child: Center(child: IgnorePointer(child: topFloatingBadge!)),
                 ),
               Row(
-                mainAxisSize:
-                    hasBoundedWidth ? MainAxisSize.max : MainAxisSize.min,
+                mainAxisSize: hasBoundedWidth
+                    ? MainAxisSize.max
+                    : MainAxisSize.min,
                 children: [
                   for (var i = 0; i < options.length; i++)
                     Expanded(
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: enabled ? () => onChanged(options[i].value) : null,
+                        onTap: enabled
+                            ? () => onChanged(options[i].value)
+                            : null,
                         child: Container(
                           padding: itemPadding,
                           alignment: Alignment.center,
@@ -468,11 +435,7 @@ class TreazureSlidingSegment<T> extends StatelessWidget {
 
 /// 安全的 `Hero` 共享图标容器（飞渡过程包裹透明 `Material`，避免装饰/字体样式突变）。
 class TreazureHeroIcon extends StatelessWidget {
-  const TreazureHeroIcon({
-    super.key,
-    required this.tag,
-    required this.child,
-  });
+  const TreazureHeroIcon({super.key, required this.tag, required this.child});
 
   final Object tag;
   final Widget child;
@@ -481,21 +444,22 @@ class TreazureHeroIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return Hero(
       tag: tag,
-      flightShuttleBuilder: (
-        flightContext,
-        animation,
-        flightDirection,
-        fromHeroContext,
-        toHeroContext,
-      ) {
-        final target = flightDirection == HeroFlightDirection.push
-            ? toHeroContext.widget
-            : fromHeroContext.widget;
-        return Material(
-          type: MaterialType.transparency,
-          child: (target is Hero) ? target.child : child,
-        );
-      },
+      flightShuttleBuilder:
+          (
+            flightContext,
+            animation,
+            flightDirection,
+            fromHeroContext,
+            toHeroContext,
+          ) {
+            final target = flightDirection == HeroFlightDirection.push
+                ? toHeroContext.widget
+                : fromHeroContext.widget;
+            return Material(
+              type: MaterialType.transparency,
+              child: (target is Hero) ? target.child : child,
+            );
+          },
       child: child,
     );
   }

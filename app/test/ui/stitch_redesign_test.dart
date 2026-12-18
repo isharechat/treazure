@@ -21,7 +21,9 @@ import 'package:treazure/ui/pages/accounts_page.dart';
 import 'package:treazure/ui/pages/auth_page.dart';
 import 'package:treazure/ui/pages/categories_page.dart';
 import 'package:treazure/ui/pages/main_shell_page.dart';
+import 'package:treazure/ui/pages/profile_mine_page.dart';
 import 'package:treazure/ui/pages/search_filter_page.dart';
+import 'package:treazure/ui/pages/settings_page.dart';
 import 'package:treazure/ui/pages/stats_page.dart';
 import 'package:treazure/ui/pages/sync_center_page.dart';
 import 'package:treazure/ui/pages/transaction_detail_page.dart';
@@ -38,7 +40,8 @@ class _NoopSyncApi implements SyncApi {
   }) => throw UnimplementedError();
 
   @override
-  Future<ServerSyncState> fetchState(String bookId) => throw UnimplementedError();
+  Future<ServerSyncState> fetchState(String bookId) =>
+      throw UnimplementedError();
 
   @override
   Future<List<RemoteBook>> listBooks() async => const [];
@@ -331,9 +334,7 @@ void main() {
     expect(find.byType(LuoIllustration), findsNWidgets(15));
   });
 
-  testWidgets('核心-1 首页月份切换、点击流水进入 P0-1 详情与 P0-3 搜索筛选', (
-    tester,
-  ) async {
+  testWidgets('核心-1 首页月份切换、点击流水进入 P0-1 详情与 P0-3 搜索筛选', (tester) async {
     final env = await tester.runAsync(() => _buildController());
     if (env == null) fail('init failed');
     addTearDown(() async {
@@ -378,22 +379,34 @@ void main() {
     );
     expect(find.textContaining('生椰拿铁'), findsOneWidget);
 
-    // 切换月份
+    // 通过顶栏月份胶囊弹窗切换月份
     final now = DateTime.now();
+    final prevMonth = DateTime(now.year, now.month - 1, 1);
     await tester.scrollUntilVisible(
-      find.byKey(const Key('hero_prev_month')),
+      find.byKey(const Key('hero_month_picker')),
       -200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.byKey(const Key('hero_prev_month')));
+    await tester.tap(find.byKey(const Key('hero_month_picker')));
     await tester.pump();
-    final prevMonth = DateTime(now.year, now.month - 1, 1);
+    await tester.pump(const Duration(milliseconds: 250));
+    if (prevMonth.year < now.year) {
+      await tester.tap(find.byKey(const Key('month_picker_prev_year')));
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(Key('month_picker_m_${prevMonth.month}')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
     expect(
-      find.text('${prevMonth.year}年${prevMonth.month}月'),
+      find.text('${prevMonth.year}年${prevMonth.month}月 ▾'),
       findsOneWidget,
     );
-    await tester.tap(find.byKey(const Key('hero_next_month')));
+    await tester.tap(find.byKey(const Key('hero_month_picker')));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.text('回到本月'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
 
     // 点击流水进入 P0-1 账单详情
     await tester.scrollUntilVisible(
@@ -492,9 +505,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('核心-3 资产页隐私遮罩切换、分币种展示不折算与 P1-2 账户编辑', (
-    tester,
-  ) async {
+  testWidgets('核心-3 资产页隐私遮罩切换、分币种展示不折算与 P1-2 账户编辑', (tester) async {
     final env = await tester.runAsync(() => _buildController());
     if (env == null) fail('init failed');
     addTearDown(() async {
@@ -552,9 +563,90 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('核心-4 统计页周期切换/纯整数汇总/环形图 + P1-3 分类搜索折叠 + 核心-5 零术语同步中心 + P0-4 登录配置', (
-    tester,
-  ) async {
+  testWidgets(
+    '核心-4 统计页周期切换/纯整数汇总/环形图 + P1-3 分类搜索折叠 + 核心-5 零术语同步中心 + P0-4 登录配置',
+    (tester) async {
+      final env = await tester.runAsync(
+        () => _buildController(loggedIn: false),
+      );
+      if (env == null) fail('init failed');
+      addTearDown(() async {
+        await tester.runAsync(() async {
+          env.controller.dispose();
+          await env.manager.closeAll();
+        });
+        if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+      });
+
+      await tester.runAsync(() async {
+        await env.controller.createBook(
+          name: '全功能测试',
+          currency: 'CNY',
+          defaultAccountName: '零钱',
+          initialBalanceMinorUnits: 90000,
+          autoSync: false,
+        );
+        final acc = env.controller.activeAccounts.first;
+        final cat = env.controller.activeCategories.first;
+        await env.controller.createTransaction(
+          accountId: acc.id,
+          txType: TxType.expense,
+          amount: 6200,
+          categoryId: cat.id,
+          occurredAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
+          note: '猫咪罐头',
+        );
+      });
+
+      // StatsPage（单行顶栏：通过日期胶囊抽屉切换按年）
+      await tester.pumpWidget(_app(StatsPage(controller: env.controller)));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('分类构成'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('stats_date_filter_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.byKey(const Key('stats_date_mode_year')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('stats_date_confirm_year')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('每月收支趋势'), findsOneWidget);
+      _assertZeroForbiddenTerms(tester);
+
+      // CategoriesPage
+      await tester.pumpWidget(_app(CategoriesPage(controller: env.controller)));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('二级分类管理'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '餐饮');
+      await tester.pump();
+      expect(find.textContaining('餐饮'), findsWidgets);
+      _assertZeroForbiddenTerms(tester);
+
+      // SyncCenterPage（游客模式下零技术术语 + 隐藏重置卡）
+      await tester.pumpWidget(_app(SyncCenterPage(controller: env.controller)));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('待上传'), findsOneWidget);
+      expect(find.text('待确认冲突'), findsOneWidget);
+      expect(find.text('无法同步'), findsOneWidget);
+      expect(find.byKey(const Key('sync_center_reset_card')), findsNothing);
+      _assertZeroForbiddenTerms(tester);
+
+      // AuthPage（P0-4 + 可折叠服务器地址配置）
+      await tester.pumpWidget(_app(AuthPage(controller: env.controller)));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Treazure · 空间账本'), findsOneWidget);
+      expect(find.text('服务器地址与连通性'), findsOneWidget);
+      _assertZeroForbiddenTerms(tester);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('390×869 主画板适配：明细日历弹窗、我的空间云朵卡片与设置页闭环', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     final env = await tester.runAsync(() => _buildController(loggedIn: false));
     if (env == null) fail('init failed');
     addTearDown(() async {
@@ -567,10 +659,10 @@ void main() {
 
     await tester.runAsync(() async {
       await env.controller.createBook(
-        name: '全功能测试',
+        name: '小黑主账本',
         currency: 'CNY',
-        defaultAccountName: '零钱',
-        initialBalanceMinorUnits: 90000,
+        defaultAccountName: '零钱通',
+        initialBalanceMinorUnits: 80000,
         autoSync: false,
       );
       final acc = env.controller.activeAccounts.first;
@@ -578,46 +670,232 @@ void main() {
       await env.controller.createTransaction(
         accountId: acc.id,
         txType: TxType.expense,
-        amount: 6200,
+        amount: 2800,
         categoryId: cat.id,
         occurredAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
-        note: '猫咪罐头',
+        note: '日历筛选测试咖啡',
       );
     });
 
-    // StatsPage
-    await tester.pumpWidget(_app(StatsPage(controller: env.controller)));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('分类构成'), findsOneWidget);
-    await tester.tap(find.text('年'));
+    await tester.pumpWidget(_app(MainShellPage(controller: env.controller)));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+
+    // 打开明细月份弹层内的日历弹窗并按当日筛选
+    await tester.tap(find.byKey(const Key('hero_month_picker')));
     await tester.pump();
-    expect(find.text('每月收支趋势'), findsOneWidget);
-    _assertZeroForbiddenTerms(tester);
-
-    // CategoriesPage
-    await tester.pumpWidget(_app(CategoriesPage(controller: env.controller)));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('二级分类管理'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), '餐饮');
+    await tester.pump(const Duration(milliseconds: 260));
+    await tester.tap(find.byKey(const Key('ledger_calendar_button')));
     await tester.pump();
-    expect(find.textContaining('餐饮'), findsWidgets);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('ledger_calendar_sheet')), findsOneWidget);
+    await tester.tap(find.byKey(Key('calendar_day_${DateTime.now().day}')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const Key('ledger_day_filter_banner')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ledger_clear_day_filter')));
+    await tester.pump();
+
+    // 切到第 4 个主导航「我的」，检查「空间同步中心」云朵卡片与设置页入口
+    await tester.tap(find.byKey(const Key('ledger_profile_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(ProfileMinePage), findsOneWidget);
+    expect(find.byKey(const Key('mine_space_card')), findsOneWidget);
+    expect(find.text('空间同步中心'), findsOneWidget);
     _assertZeroForbiddenTerms(tester);
 
-    // SyncCenterPage（游客模式下零技术术语 + 隐藏重置卡）
-    await tester.pumpWidget(_app(SyncCenterPage(controller: env.controller)));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('待上传'), findsOneWidget);
-    expect(find.text('待确认冲突'), findsOneWidget);
-    expect(find.text('无法同步'), findsOneWidget);
-    expect(find.byKey(const Key('sync_center_reset_card')), findsNothing);
+    // 打开独立设置页并切换隐私遮罩
+    await tester.tap(find.byKey(const Key('mine_settings_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(SettingsPage), findsOneWidget);
+    await tester.tap(find.byKey(const Key('settings_privacy_switch')));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    );
+    await tester.pump();
+    expect(env.controller.privacyMasked, isTrue);
     _assertZeroForbiddenTerms(tester);
 
-    // AuthPage（P0-4 + 可折叠服务器地址配置）
-    await tester.pumpWidget(_app(AuthPage(controller: env.controller)));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Treazure · 空间账本'), findsOneWidget);
-    expect(find.text('服务器地址与连通性'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('明细首页（node 3:2）：320px 极窄屏零溢出、无同步噪音、滚动时固定顶栏仍可操作', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final env = await tester.runAsync(() => _buildController(loggedIn: false));
+    if (env == null) fail('init failed');
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+      });
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+
+    final now = DateTime.now();
+    late String bookId;
+    await tester.runAsync(() async {
+      bookId = await env.controller.createBook(
+        name: '小黑日常手账本',
+        currency: 'CNY',
+        defaultAccountName: '招商银行',
+        initialBalanceMinorUnits: 200000,
+        autoSync: false,
+      );
+      await env.controller.setMonthlyBudget(bookId, 500000);
+      final acc = env.controller.activeAccounts.first;
+      final expCat = env.controller
+          .topCategoriesForTxType(CategoryTxType.expense)
+          .first;
+      final incCat = env.controller
+          .topCategoriesForTxType(CategoryTxType.income)
+          .first;
+
+      await env.controller.createTransaction(
+        accountId: acc.id,
+        txType: TxType.income,
+        amount: 850000,
+        categoryId: incCat.id,
+        occurredAtMs: DateTime(
+          now.year,
+          now.month,
+          2,
+          10,
+          0,
+        ).millisecondsSinceEpoch,
+        note: '月度薪资',
+      );
+      final origId = await env.controller.createTransaction(
+        accountId: acc.id,
+        txType: TxType.expense,
+        amount: 12000,
+        categoryId: expCat.id,
+        occurredAtMs: DateTime(
+          now.year,
+          now.month,
+          5,
+          12,
+          0,
+        ).millisecondsSinceEpoch,
+        note: '降噪耳机',
+      );
+      await env.controller.createRefundTransaction(
+        originalTxId: origId,
+        accountId: acc.id,
+        amount: 4000,
+        occurredAtMs: DateTime(
+          now.year,
+          now.month,
+          6,
+          14,
+          0,
+        ).millisecondsSinceEpoch,
+        note: '价保退款',
+      );
+      for (var i = 0; i < 14; i++) {
+        final day = (i % 10) + 1;
+        await env.controller.createTransaction(
+          accountId: acc.id,
+          txType: TxType.expense,
+          amount: 1500 + i * 100,
+          categoryId: expCat.id,
+          occurredAtMs: DateTime(
+            now.year,
+            now.month,
+            day,
+            11,
+            i,
+          ).millisecondsSinceEpoch,
+          note: '日常消费记录 #$i',
+        );
+      }
+    });
+
+    await tester.pumpWidget(_app(MainShellPage(controller: env.controller)));
+    await tester.pump(const Duration(milliseconds: 300));
     _assertZeroForbiddenTerms(tester);
+
+    // 1. 顶栏日期胶囊与右侧搜索/统计/个人按钮等高且全部位于 320px 视口内
+    final monthRectBefore = tester.getRect(
+      find.byKey(const Key('hero_month_picker')),
+    );
+    final searchRectBefore = tester.getRect(
+      find.byKey(const Key('ledger_search_button')),
+    );
+    final statsRectBefore = tester.getRect(
+      find.byKey(const Key('ledger_stats_button')),
+    );
+    final profileRectBefore = tester.getRect(
+      find.byKey(const Key('ledger_profile_button')),
+    );
+    expect(searchRectBefore.height, monthRectBefore.height);
+    expect(statsRectBefore.height, monthRectBefore.height);
+    expect(profileRectBefore.height, monthRectBefore.height);
+    expect(profileRectBefore.right, lessThanOrEqualTo(320.0));
+
+    // 2. 黄卡核心结构完整，无「待同步」噪音
+    expect(find.byKey(const Key('ledger_hero_card')), findsOneWidget);
+    expect(find.byKey(const Key('ledger_book_switcher')), findsOneWidget);
+    expect(find.byKey(const Key('ledger_balance_amount')), findsOneWidget);
+    expect(find.byKey(const Key('ledger_income_card')), findsOneWidget);
+    expect(find.byKey(const Key('ledger_expense_card')), findsOneWidget);
+    expect(find.byKey(const Key('ledger_budget_bar')), findsOneWidget);
+    expect(find.text('待同步'), findsNothing);
+    // 净支出 381 元（其中一笔已冲减退款）；覆盖预算未设、刚用完、超出。
+    for (final (budget, label) in <(int?, String)>[
+      (null, '月度预算 未设置'),
+      (38100, '剩余 0%'),
+      (38099, '已超预算'),
+    ]) {
+      await tester.runAsync(
+        () => env.controller.setMonthlyBudget(bookId, budget),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text(label), findsOneWidget);
+    }
+
+    // 3. 向下大幅滚动流水列表后，顶栏保持固定位置不动且仍可直接点击
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -520));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+
+    final monthRectAfter = tester.getRect(
+      find.byKey(const Key('hero_month_picker')),
+    );
+    final statsRectAfter = tester.getRect(
+      find.byKey(const Key('ledger_stats_button')),
+    );
+    expect(monthRectAfter.top, closeTo(monthRectBefore.top, 0.5));
+    expect(statsRectAfter.top, closeTo(statsRectBefore.top, 0.5));
+
+    // 滚动状态下直接点击顶栏「统计」切到统计页，再点统计返回回到明细
+    await tester.tap(find.byKey(const Key('ledger_stats_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(StatsPage), findsOneWidget);
+    await tester.tap(find.byKey(const Key('stats_back_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('ledger_top_bar')), findsOneWidget);
+
+    // 滚动状态下直接点击顶栏「个人」切到我的页，再回明细点月份胶囊打开选月弹层
+    await tester.tap(find.byKey(const Key('ledger_profile_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(ProfileMinePage), findsOneWidget);
+    await tester.tap(find.byKey(const Key('mine_back_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('hero_month_picker')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(find.byKey(const Key('ledger_month_picker_sheet')), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

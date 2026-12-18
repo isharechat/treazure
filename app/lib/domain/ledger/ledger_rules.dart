@@ -26,6 +26,29 @@ abstract final class TxType {
   static const Set<int> values = {expense, income, transfer};
 }
 
+/// 仅在读取时将退款视作独立类型，数据库与同步协议仍写入收入和退款元数据。
+const int refundFilterType = -1;
+
+/// 账单扩展记录类型（存放在 `metadata_json['record_kind']` 中，与服务端 `chk_tx_type` 兼容）。
+abstract final class TxRecordKind {
+  static const String refund = 'refund';
+}
+
+/// `metadata_json` 退款关联键名。
+const String kTxMetadataRecordKind = 'record_kind';
+const String kTxMetadataRefundOf = 'refund_of';
+
+/// 计算原支出的净支出金额（最小货币单位整数，下限为 0，禁止 `double`）。
+int computeNetExpenseAmount({
+  required int originalAmount,
+  required int refundedAmount,
+}) {
+  if (originalAmount <= 0) return 0;
+  if (refundedAmount <= 0) return originalAmount;
+  final net = originalAmount - refundedAmount;
+  return net < 0 ? 0 : net;
+}
+
 /// 分类类型：1 支出、2 收入。
 abstract final class CategoryTxType {
   static const int expense = 1;

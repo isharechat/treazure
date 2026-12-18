@@ -1,7 +1,14 @@
-/// 核心-3 资产与账户总览页（罗小黑黑猫耳净资产 Hero 卡 + 5 类账户分组 + 隐私遮罩 + 分币种展示）。
+/// 核心-3 资产与账户总览页（对齐 Figma `03 资产 node 3:293`：固定顶栏我的账户切换 +
+/// 资产共享入口 / + 仅新增到自己 / 个人入口 + 奶油黄异形净资产 Hero 卡 + 5 类账户分组 +
+/// 隐私遮罩 + 分币种展示）。
 ///
 /// 硬规则：
-/// - 多币种严禁伪造汇率折算或跨币种直接相加；外币账户在 Hero 卡内独立分币种列出；
+/// - 默认展示「我的账户」；切换成员后仅展示该成员经显式授权（`isExplicitlyShared == true`）
+///   的已共享账户与该成员单组汇总，严禁展示对方私有账户，也严禁从共享账本或流水推断公开账户；
+/// - 顶栏「+」按钮始终只新增到「我的账户」，不向其他成员写入；
+/// - 切换成员/本人时同步重建当前范围视图，杜绝旧余额闪回或残影；
+/// - 统计页多账本筛选为独立只读聚合，不得影响资产页数据；
+/// - 多币种严禁伪造汇率折算或跨币种直接相加；
 /// - 非 OWNER 或只读副本不可修改账户骨架，需保留明确权限提示；
 /// - 列表底部预留 112px 内边距以避让悬浮胶囊底栏。
 library;
@@ -11,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/treazure_controller.dart';
 import '../../data/local/app_database.dart';
 import '../../domain/ledger/ledger_rules.dart';
+import '../../domain/ledger/shared_assets.dart';
 import '../../domain/sync/app_terminology.dart';
 import '../theme/treazure_theme.dart';
 import '../theme/treazure_transitions.dart';
@@ -20,20 +28,57 @@ import '../widgets/tactile_components.dart';
 import '../widgets/treazure_plugins.dart';
 import 'account_editor_page.dart';
 import 'categories_page.dart';
+import 'profile_mine_page.dart';
 import 'transaction_editor_page.dart';
 
-class AccountsPage extends StatelessWidget {
-  const AccountsPage({super.key, required this.controller});
+class AccountsPage extends StatefulWidget {
+  const AccountsPage({
+    super.key,
+    required this.controller,
+    this.onOpenProfileTab,
+    this.sharedAssetsFeed = const SharedAssetsFeed.empty(),
+  });
 
   final TreazureController controller;
+  final VoidCallback? onOpenProfileTab;
 
+  /// 显式账户级共享资产数据源（生产默认为空：零假数据、不推断共享账本或流水）。
+  final SharedAssetsFeed sharedAssetsFeed;
+
+  @override
+  State<AccountsPage> createState() => _AccountsPageState();
+}
+
+class _AccountsPageState extends State<AccountsPage> {
   static const List<String> _displayOrder = [
+    'CREDIT',
     'EWALLET',
     'DEBIT',
-    'CREDIT',
     'CASH',
     'INVEST',
   ];
+
+  /// `null` 表示默认「我的账户」；非空表示正在只读查看对应成员的已共享账户。
+  String? _selectedMemberId;
+  late int _lastWorkspaceSessionId;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastWorkspaceSessionId = widget.controller.workspaceSessionId;
+  }
+
+  @override
+  void didUpdateWidget(covariant AccountsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _lastWorkspaceSessionId = widget.controller.workspaceSessionId;
+      _selectedMemberId = null;
+    } else if (_selectedMemberId != null &&
+        widget.sharedAssetsFeed.memberById(_selectedMemberId) == null) {
+      _selectedMemberId = null;
+    }
+  }
 
   IconData _iconForType(String accountType) => switch (accountType) {
     'EWALLET' => Icons.account_balance_wallet_rounded,
@@ -47,21 +92,175 @@ class AccountsPage extends StatelessWidget {
   Color _badgeBgForType(TreazureTheme t, String accountType) =>
       switch (accountType) {
         'EWALLET' => t.mint,
-        'DEBIT' => t.butter,
+        'DEBIT' => t.sky,
         'CREDIT' => t.coralSoft,
         'CASH' => t.butterLight,
         'INVEST' => t.lavenderSoft,
         _ => t.surfaceSunken,
       };
 
-  void _openEditor(
-    BuildContext context, {
-    Account? existing,
-  }) {
+  void _selectScope(String? memberId) {
+    if (_selectedMemberId == memberId) return;
+    setState(() => _selectedMemberId = memberId);
+  }
+
+  void _openProfile(BuildContext context) {
+    final cb = widget.onOpenProfileTab;
+    if (cb != null) {
+      cb();
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            AccountEditorPage(controller: controller, existing: existing),
+        builder: (_) => ProfileMinePage(controller: widget.controller),
+      ),
+    );
+  }
+
+  Future<void> _openEditor(BuildContext context, {Account? existing}) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => AccountEditorPage(
+          controller: widget.controller,
+          existing: existing,
+        ),
+      ),
+    );
+    // 顶栏「+」始终只新增到「我的账户」；若当前停留在他人共享视角，创建后自动切回我的账户。
+    if (saved == true &&
+        existing == null &&
+        _selectedMemberId != null &&
+        mounted) {
+      setState(() => _selectedMemberId = null);
+    }
+  }
+
+  Future<void> _openMemberAndSharingSheet(BuildContext context) async {
+    final t = TreazureTheme.of(context);
+    final members = widget.sharedAssetsFeed.members;
+    final ownCount = widget.controller.activeAccounts.length;
+
+    await showTreazureModalSheet<void>(
+      context: context,
+      builder: (sheetCtx) => Container(
+        key: const Key('accounts_sharing_sheet'),
+        margin: const EdgeInsets.all(TreazureTheme.spaceMd),
+        padding: const EdgeInsets.fromLTRB(
+          TreazureTheme.spaceLg,
+          TreazureTheme.spaceSm,
+          TreazureTheme.spaceLg,
+          TreazureTheme.spaceLg,
+        ),
+        decoration: BoxDecoration(
+          color: t.surface,
+          borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
+          border: Border.all(color: t.ink, width: TreazureTheme.strokeRegular),
+          boxShadow: t.hardLg,
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: t.ink.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                Text('资产共享与成员视角', style: t.headlineSm),
+                const SizedBox(height: 6),
+                Text(
+                  '选择成员后仅展示对方显式共享的账户与该人汇总；私有账户绝不暴露，点「+」始终只新增到我的账户。',
+                  style: t.bodySm.copyWith(color: t.inkSoft),
+                ),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 320),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _ScopeOptionTile(
+                          key: const Key('accounts_scope_self'),
+                          title: '我的账户',
+                          subtitle: '当前账本自有账户（$ownCount 个）',
+                          selected: _selectedMemberId == null,
+                          icon: Icons.account_balance_wallet_rounded,
+                          badgeBg: t.mint,
+                          onTap: () {
+                            Navigator.of(sheetCtx).pop();
+                            _selectScope(null);
+                          },
+                        ),
+                        for (final member in members) ...[
+                          const SizedBox(height: 8),
+                          _ScopeOptionTile(
+                            key: Key('accounts_scope_member_${member.userId}'),
+                            title: member.displayName,
+                            subtitle:
+                                '已共享 ${member.sharedAccounts.length} 个账户 · 私有账户已隐藏',
+                            selected: _selectedMemberId == member.userId,
+                            icon: Icons.person_rounded,
+                            badgeBg: t.butter,
+                            onTap: () {
+                              Navigator.of(sheetCtx).pop();
+                              _selectScope(member.userId);
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                if (members.isEmpty ||
+                    !widget.sharedAssetsFeed.isBackendAuthorized) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    key: const Key('accounts_sharing_boundary_notice'),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: t.surfaceSunken,
+                      borderRadius: BorderRadius.circular(
+                        TreazureTheme.radiusMd,
+                      ),
+                      border: Border.all(
+                        color: t.ink.withValues(alpha: 0.25),
+                        width: 1.2,
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.verified_user_outlined,
+                          size: 18,
+                          color: t.inkSoft,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            members.isEmpty
+                                ? '当前暂无成员向你显式共享账户。为保护隐私，共享账本与账单记录不会自动推断为公开账户。'
+                                : '当前为只读显式共享视图：仅读取对方已授权共享的账户，私有账户已严格隔离。',
+                            style: t.bodySm.copyWith(color: t.inkSoft),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -71,6 +270,7 @@ class AccountsPage extends StatelessWidget {
     List<Account> accounts,
     Map<String, int> balances,
   ) async {
+    final controller = widget.controller;
     if (!controller.isOwner || controller.isReadOnlyBook) {
       showTreazureToast(
         context,
@@ -79,11 +279,11 @@ class AccountsPage extends StatelessWidget {
       return;
     }
     if (accounts.isEmpty) {
-      _openEditor(context);
+      await _openEditor(context);
       return;
     }
     if (accounts.length == 1) {
-      _openEditor(context, existing: accounts.first);
+      await _openEditor(context, existing: accounts.first);
       return;
     }
 
@@ -96,10 +296,7 @@ class AccountsPage extends StatelessWidget {
         decoration: BoxDecoration(
           color: t.surface,
           borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
-          border: Border.all(
-            color: t.ink,
-            width: TreazureTheme.strokeRegular,
-          ),
+          border: Border.all(color: t.ink, width: TreazureTheme.strokeRegular),
           boxShadow: t.hardLg,
         ),
         child: SafeArea(
@@ -116,9 +313,7 @@ class AccountsPage extends StatelessWidget {
                     height: 36,
                   ),
                   const SizedBox(width: 10),
-                  Expanded(
-                    child: Text('选择要校准余额的账户', style: t.headlineSm),
-                  ),
+                  Expanded(child: Text('选择要校准余额的账户', style: t.headlineSm)),
                 ],
               ),
               const SizedBox(height: 12),
@@ -169,493 +364,694 @@ class AccountsPage extends StatelessWidget {
       ),
     );
     if (picked != null && context.mounted) {
-      _openEditor(context, existing: picked);
+      await _openEditor(context, existing: picked);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
+    final controller = widget.controller;
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
+        // 会话切换（登录/登出）时自动回落到「我的账户」，避免跨会话残留成员选择。
+        if (_lastWorkspaceSessionId != controller.workspaceSessionId) {
+          _lastWorkspaceSessionId = controller.workspaceSessionId;
+          _selectedMemberId = null;
+        }
+
+        final selectedMember = widget.sharedAssetsFeed.memberById(
+          _selectedMemberId,
+        );
+        final isMemberView = selectedMember != null;
+
         final isOwner = controller.isOwner;
-        final readOnly = controller.isReadOnlyBook;
-        final canManage = isOwner && !readOnly;
+        final ownReadOnly = controller.isReadOnlyBook;
+        final canManageOwn = isOwner && !ownReadOnly;
         final masked = controller.privacyMasked;
-        final accounts = controller.activeAccounts;
-        final balances = controller.accountBalances;
-        final nets = controller.netAssetsByCurrency();
-        final deletedNeedMigrate = controller.deletedAccountsWithTransactions();
         final bookCurrency = controller.currentBook?.currency ?? 'CNY';
 
-        // 主币种净资产、总资产与总负债（绝不跨币种相加）
-        var primaryNet = nets[bookCurrency] ?? 0;
-        var primaryAssets = 0;
-        var primaryLiabilities = 0;
-        for (final acc in accounts) {
-          if (!acc.includeInNet || acc.currency != bookCurrency) continue;
-          final bal = balances[acc.id] ?? acc.initialBalance;
-          if (bal >= 0) {
-            primaryAssets += bal;
-          } else {
-            primaryLiabilities += -bal;
-          }
-        }
-        if (!nets.containsKey(bookCurrency)) {
-          primaryNet = primaryAssets - primaryLiabilities;
-        }
-        final otherCurrencies = nets.entries
-            .where((e) => e.key != bookCurrency)
-            .toList(growable: false);
+        final ownAccounts = controller.activeAccounts;
+        final ownBalances = controller.accountBalances;
+        final deletedNeedMigrate = isMemberView
+            ? const <({Account account, int txCount})>[]
+            : controller.deletedAccountsWithTransactions();
 
-        // 按 Stitch 5 大账户类型分组
-        final byType = <String, List<Account>>{};
-        for (final acc in accounts) {
-          byType.putIfAbsent(acc.accountType, () => []).add(acc);
+        // 根据当前视角同步构建唯一一组展示账户与汇总（绝不跨视角混算，绝无旧余额闪回）
+        late final String primaryCurrency;
+        late final int primaryNet;
+        late final int primaryAssets;
+        late final int primaryLiabilities;
+        late final List<MapEntry<String, int>> otherCurrencies;
+        late final List<_AccountDisplayItem> displayItems;
+
+        if (isMemberView) {
+          final sharedList = widget.sharedAssetsFeed.sharedAccountsOf(
+            selectedMember.userId,
+          );
+          final summary = SharedAssetsFeed.summarize(sharedList);
+          if (summary.netByCurrency.containsKey(bookCurrency) ||
+              summary.netByCurrency.isEmpty) {
+            primaryCurrency = bookCurrency;
+          } else {
+            primaryCurrency = summary.netByCurrency.keys.first;
+          }
+          primaryNet = summary.netByCurrency[primaryCurrency] ?? 0;
+          primaryAssets = summary.assetsByCurrency[primaryCurrency] ?? 0;
+          primaryLiabilities =
+              summary.liabilitiesByCurrency[primaryCurrency] ?? 0;
+          otherCurrencies = summary.netByCurrency.entries
+              .where((e) => e.key != primaryCurrency)
+              .toList(growable: false);
+          displayItems = [
+            for (final acc in sharedList)
+              _AccountDisplayItem(
+                id: acc.id,
+                name: acc.name,
+                accountType: acc.accountType,
+                currency: acc.currency,
+                balance: acc.balance,
+                initialBalance: acc.initialBalance,
+                includeInNet: acc.includeInNet,
+                ownAccount: null,
+              ),
+          ];
+        } else {
+          final nets = controller.netAssetsByCurrency();
+          primaryCurrency = bookCurrency;
+          var assetsSum = 0;
+          var liabilitiesSum = 0;
+          for (final acc in ownAccounts) {
+            if (!acc.includeInNet || acc.currency != primaryCurrency) continue;
+            final bal = ownBalances[acc.id] ?? acc.initialBalance;
+            if (bal >= 0) {
+              assetsSum += bal;
+            } else {
+              liabilitiesSum += -bal;
+            }
+          }
+          primaryAssets = assetsSum;
+          primaryLiabilities = liabilitiesSum;
+          primaryNet = nets.containsKey(primaryCurrency)
+              ? nets[primaryCurrency]!
+              : (primaryAssets - primaryLiabilities);
+          otherCurrencies = nets.entries
+              .where((e) => e.key != primaryCurrency)
+              .toList(growable: false);
+          displayItems = [
+            for (final acc in ownAccounts)
+              _AccountDisplayItem(
+                id: acc.id,
+                name: acc.name,
+                accountType: acc.accountType,
+                currency: acc.currency,
+                balance: ownBalances[acc.id] ?? acc.initialBalance,
+                initialBalance: acc.initialBalance,
+                includeInNet: acc.includeInNet,
+                ownAccount: acc,
+              ),
+          ];
         }
+
+        final effectiveReadOnly = isMemberView || ownReadOnly;
+        final canManageVisibleAccounts = !isMemberView && canManageOwn;
+
+        // 按 5 大账户类型分组
+        final byType = <String, List<_AccountDisplayItem>>{};
+        for (final item in displayItems) {
+          byType.putIfAbsent(item.accountType, () => []).add(item);
+        }
+
+        final scopeKey = selectedMember?.userId ?? 'self';
+        final topBarTitle = isMemberView
+            ? '${selectedMember.displayName}的共享账户'
+            : '我的账户';
 
         return Scaffold(
           backgroundColor: t.canvas,
           body: SafeArea(
             bottom: false,
-            child: TreazureRefreshBox(
-              enabled: !readOnly && !controller.isGuest,
-              onRefresh: () async => controller.syncNow(),
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: ClampingScrollPhysics(),
-                ),
-                padding: const EdgeInsets.fromLTRB(
-                  TreazureTheme.spaceMd,
-                  TreazureTheme.spaceSm,
-                  TreazureTheme.spaceMd,
-                  112,
-                ),
+            child: Column(
               children: [
-                // 1. 顶部手账栏：小黑坐姿头像 + 资产标题 + 分类入口 / 隐私眼 / 添加账户胶囊
-                Row(
-                  children: [
-                    const LuoIllustration(
-                      asset: LuoAsset.luoXiaoheiSit,
-                      width: 38,
-                      height: 38,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '资产',
-                        style: t.headlineLg.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    _CircleIconAction(
-                      key: const Key('open_categories_button'),
-                      tooltip: '分类管理',
-                      icon: Icons.category_outlined,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              CategoriesPage(controller: controller),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _CircleIconAction(
-                      key: const Key('accounts_privacy_toggle'),
-                      tooltip: masked ? '显示金额' : '隐藏金额',
-                      icon: masked
-                          ? Icons.visibility_off_rounded
-                          : Icons.visibility_rounded,
-                      onTap: () async {
-                        await controller.togglePrivacyMasked();
-                        if (context.mounted) {
-                          showTreazureToast(
-                            context,
-                            controller.privacyMasked
-                                ? '已隐藏资产金额'
-                                : '已显示资产金额',
-                          );
-                        }
-                      },
-                    ),
-                    const SizedBox(width: 8),
-                    _MintAddPill(
-                      key: const Key('accounts_add_button'),
-                      enabled: canManage,
-                      onTap: () {
-                        if (!canManage) {
-                          showTreazureToast(
-                            context,
-                            readOnly
-                                ? '只读副本不能新增或修改账户'
-                                : kOwnerOnlyReasonText,
-                          );
-                          return;
-                        }
-                        _openEditor(context);
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: TreazureTheme.spaceMd),
-
-                // 2. 罗小黑黑猫耳净资产 Hero 卡
-                CatEarHeroCard(
-                  readOnly: readOnly,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                // 1. 固定顶栏（对照 Figma node 3:293）：左「我的账户」切换胶囊 + 右 资产共享 / + / 个人
+                Padding(
+                  key: const Key('accounts_top_bar'),
+                  padding: const EdgeInsets.fromLTRB(
+                    TreazureTheme.spaceMd,
+                    TreazureTheme.spaceSm,
+                    TreazureTheme.spaceMd,
+                    TreazureTheme.spaceXs,
+                  ),
+                  child: Row(
                     children: [
-                      Row(
-                        children: [
-                          Text(
-                            '净资产 ($bookCurrency)',
-                            style: t.labelLg.copyWith(color: t.butter),
-                          ),
-                          const SizedBox(width: 8),
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: masked ? t.butter : t.mint,
-                              borderRadius: BorderRadius.circular(
-                                TreazureTheme.radiusPill,
-                              ),
-                              border: Border.all(
-                                color: t.ink,
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Text(
-                              masked ? '已隐藏' : '实时计算',
-                              style: t.labelSm.copyWith(
-                                color: const Color(0xFF3A2416),
-                              ),
-                            ),
-                          ),
-                          const Spacer(),
-                          const LuoIllustration(
-                            asset: LuoAsset.luoXiaoheiSit,
-                            width: 40,
-                            height: 40,
-                          ),
-                          const LuoIllustration(
-                            asset: LuoAsset.heixiuFront,
-                            width: 28,
-                            height: 24,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 160),
-                        layoutBuilder: (cur, prev) => Stack(
+                      Expanded(
+                        child: Align(
                           alignment: Alignment.centerLeft,
-                          children: [...prev, ?cur],
-                        ),
-                        child: masked
-                            ? Text(
-                                '****',
-                                key: const ValueKey('net_masked'),
-                                style: t.amountXl.copyWith(
-                                  color: const Color(0xFFFAF9F3),
-                                ),
-                              )
-                            : MoneyText(
-                                key: ValueKey('net_${bookCurrency}_$primaryNet'),
-                                minorUnits: primaryNet,
-                                currency: bookCurrency,
-                                size: MoneySize.xl,
-                                color: const Color(0xFFFAF9F3),
-                              ),
-                      ),
-                      const SizedBox(height: 14),
-                      Container(
-                        padding: const EdgeInsets.only(bottom: 14),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(
-                              color: const Color(0xFFFAF9F3).withValues(
-                                alpha: 0.16,
-                              ),
-                            ),
+                          child: _ScopeSwitcherPill(
+                            key: const Key('accounts_member_switcher'),
+                            label: topBarTitle,
+                            isMemberView: isMemberView,
+                            onTap: () => _openMemberAndSharingSheet(context),
                           ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '总资产 ($bookCurrency)',
-                                    style: t.bodySm.copyWith(
-                                      color: const Color(0xFFC4B49F),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  if (masked)
-                                    Text(
-                                      '****',
-                                      style: t.amountMd.copyWith(color: t.mint),
-                                    )
-                                  else
-                                    MoneyText(
-                                      minorUnits: primaryAssets,
-                                      currency: bookCurrency,
-                                      size: MoneySize.md,
-                                      color: t.mint,
-                                    ),
-                                ],
-                              ),
-                            ),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '总负债 ($bookCurrency)',
-                                    style: t.bodySm.copyWith(
-                                      color: const Color(0xFFC4B49F),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  if (masked)
-                                    Text(
-                                      '****',
-                                      style: t.amountMd.copyWith(
-                                        color: t.coral,
-                                      ),
-                                    )
-                                  else
-                                    MoneyText(
-                                      minorUnits: primaryLiabilities,
-                                      currency: bookCurrency,
-                                      size: MoneySize.md,
-                                      color: t.coral,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
                         ),
                       ),
-                      if (otherCurrencies.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          '其他币种净资产（独立统计，不做汇率折算）',
-                          style: t.bodySm.copyWith(
-                            color: const Color(0xFFC4B49F),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        key: const Key('accounts_sharing_button'),
+                        height: 38,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: t.ink,
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            minimumSize: const Size(0, 38),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => _openMemberAndSharingSheet(context),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('资产共享', style: t.labelSm),
+                              const Icon(Icons.chevron_right_rounded, size: 14),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            for (final entry in otherCurrencies)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF261E18),
-                                  borderRadius: BorderRadius.circular(
-                                    TreazureTheme.radiusPill,
-                                  ),
-                                  border: Border.all(
-                                    color: const Color(0xFF4A382B),
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      '${entry.key} ',
-                                      style: t.labelSm.copyWith(
-                                        color: t.butter,
-                                      ),
-                                    ),
-                                    if (masked)
-                                      Text(
-                                        '****',
-                                        style: t.labelMd.copyWith(
-                                          color: const Color(0xFFFAF9F3),
-                                        ),
-                                      )
-                                    else
-                                      MoneyText(
-                                        minorUnits: entry.value,
-                                        currency: entry.key,
-                                        size: MoneySize.sm,
-                                        color: const Color(0xFFFAF9F3),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _HeroFooterPill(
-                              icon: Icons.currency_exchange_rounded,
-                              iconColor: t.butter,
-                              label: '跨币种转账',
-                              onTap: () {
-                                if (readOnly) {
-                                  showTreazureToast(context, '只读副本暂不支持记账');
-                                  return;
-                                }
-                                Navigator.of(context).push(
-                                  TreazureModalPageRoute(
-                                    builder: (_) => TransactionEditorPage(
-                                      controller: controller,
-                                      initialTxType: TxType.transfer,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _HeroFooterPill(
-                              icon: Icons.tune_rounded,
-                              iconColor: t.mint,
-                              label: '余额校准',
-                              onTap: () => _openCalibrationPicker(
-                                context,
-                                accounts,
-                                balances,
-                              ),
-                            ),
-                          ),
-                        ],
+                      ),
+                      const SizedBox(width: 8),
+                      _CircleIconAction(
+                        key: const Key('accounts_add_button'),
+                        tooltip: '添加账户',
+                        icon: Icons.add_rounded,
+                        backgroundColor: canManageOwn
+                            ? t.surface
+                            : t.readOnlySurface,
+                        foregroundColor: canManageOwn
+                            ? const Color(0xFF3A2416)
+                            : t.readOnlyInk,
+                        borderColor: canManageOwn ? t.ink : t.readOnlyInk,
+                        showShadow: canManageOwn,
+                        onTap: () {
+                          if (!canManageOwn) {
+                            showTreazureToast(
+                              context,
+                              ownReadOnly
+                                  ? '只读副本不能新增或修改账户'
+                                  : kOwnerOnlyReasonText,
+                            );
+                            return;
+                          }
+                          _openEditor(context);
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      _CircleIconAction(
+                        key: const Key('accounts_profile_button'),
+                        tooltip: '个人',
+                        icon: Icons.person_outline_rounded,
+                        onTap: () => _openProfile(context),
                       ),
                     ],
                   ),
                 ),
 
-                // 非所有者 / 只读明确提示（保留业务语义断言）
-                if (!canManage) ...[
-                  const SizedBox(height: TreazureTheme.spaceMd),
-                  TactileCard(
-                    backgroundColor: t.readOnlySurface,
-                    readOnly: true,
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.lock_outline_rounded,
-                          size: 18,
-                          color: t.readOnlyInk,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            readOnly
-                                ? '只读副本不能新增或修改账户'
-                                : kOwnerOnlyReasonText,
-                            style: t.bodySm.copyWith(color: t.readOnlyInk),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-
-                // 已删除账户离线账单迁移提示（v1-03 / P1-2）
-                if (deletedNeedMigrate.isNotEmpty) ...[
-                  const SizedBox(height: TreazureTheme.spaceMd),
-                  TactileCard(
-                    backgroundColor: t.coralSoft,
-                    onTap: () => _openEditor(
-                      context,
-                      existing: deletedNeedMigrate.first.account,
-                    ),
-                    child: Row(
-                      children: [
-                        const LuoIllustration(
-                          asset: LuoAsset.heixiuMiniBadge,
-                          width: 32,
-                          height: 32,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            '发现 ${deletedNeedMigrate.length} 个已删除账户名下仍有本地账单，点击前往迁移账户',
-                            style: t.bodySm.copyWith(color: t.coralInk),
-                          ),
-                        ),
-                        Icon(Icons.chevron_right_rounded, color: t.coralInk),
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: TreazureTheme.spaceMd),
-
-                // 3. 按 5 大 Stitch 账户类型分组卡片
-                if (accounts.isEmpty)
-                  TactileCard(
-                    child: Row(
-                      children: [
-                        const LuoIllustration(
-                          asset: LuoAsset.accountWalletHeixiu,
-                          width: 68,
-                          height: 60,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            '还没有任何账户，点右上角「+ 添加账户」即可开始记账',
-                            style: t.bodyMd,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  for (final type in _displayOrder)
-                    if (byType[type]?.isNotEmpty ?? false)
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          bottom: TreazureTheme.spaceMd,
-                        ),
-                        child: RepaintBoundary(
-                          child: _AccountTypeGroupCard(
-                          type: type,
-                          title: accountTypeLabel(type),
-                          accounts: byType[type]!,
-                          balances: balances,
-                          masked: masked,
-                          readOnly: readOnly,
-                          canManage: canManage,
-                          badgeBg: _badgeBgForType(t, type),
-                          icon: _iconForType(type),
-                          onTapAccount: (acc) {
-                            if (!canManage) {
-                              showTreazureToast(
-                                context,
-                                readOnly
-                                    ? '只读副本不能修改账户'
-                                    : kOwnerOnlyReasonText,
-                              );
-                              return;
-                            }
-                            _openEditor(context, existing: acc);
-                          },
-                          ),
-                        ),
+                Expanded(
+                  child: TreazureRefreshBox(
+                    enabled: !ownReadOnly && !controller.isGuest,
+                    onRefresh: () async => controller.syncNow(),
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: ClampingScrollPhysics(),
                       ),
+                      padding: const EdgeInsets.fromLTRB(
+                        TreazureTheme.spaceMd,
+                        TreazureTheme.spaceXs,
+                        TreazureTheme.spaceMd,
+                        112,
+                      ),
+                      children: [
+                        // 2. 奶油黄右上缺口异形净资产 Hero 卡（按当前视角同步切换，零旧余额闪回）
+                        KeyedSubtree(
+                          key: ValueKey('accounts_hero_scope_$scopeKey'),
+                          child: NotchedMascotHeroCard(
+                            key: const Key('accounts_hero_card'),
+                            readOnly: effectiveReadOnly,
+                            backgroundColor: t.butter,
+                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _CompactPrivacyButton(
+                                        key: const Key(
+                                          'accounts_privacy_toggle',
+                                        ),
+                                        masked: masked,
+                                        onTap: () async {
+                                          await controller
+                                              .togglePrivacyMasked();
+                                          if (context.mounted) {
+                                            showTreazureToast(
+                                              context,
+                                              controller.privacyMasked
+                                                  ? '已隐藏资产金额'
+                                                  : '已显示资产金额',
+                                            );
+                                          }
+                                        },
+                                      ),
+                                      if (masked) ...[
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          '已隐藏',
+                                          style: t.labelSm.copyWith(
+                                            color: effectiveReadOnly
+                                                ? t.readOnlyInk
+                                                : t.onAccentInk,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  isMemberView
+                                      ? '${selectedMember.displayName} · 已共享净资产 ($primaryCurrency)'
+                                      : '净资产 ($primaryCurrency)',
+                                  textAlign: TextAlign.center,
+                                  style: t.labelSm.copyWith(
+                                    color: effectiveReadOnly
+                                        ? t.readOnlyInk
+                                        : t.onAccentInk,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Align(
+                                  key: const Key('accounts_net_amount'),
+                                  alignment: Alignment.center,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: masked
+                                        ? Text(
+                                            '****',
+                                            style: t.amountXl.copyWith(
+                                              color: effectiveReadOnly
+                                                  ? t.readOnlyInk
+                                                  : t.onAccentInk,
+                                            ),
+                                          )
+                                        : MoneyText(
+                                            minorUnits: primaryNet,
+                                            currency: primaryCurrency,
+                                            size: MoneySize.xl,
+                                            color: effectiveReadOnly
+                                                ? t.readOnlyInk
+                                                : t.onAccentInk,
+                                          ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: SummaryMoneyCell(
+                                        key: const Key('accounts_total_assets'),
+                                        label: '总资产',
+                                        amountKey: const Key(
+                                          'accounts_assets_amount',
+                                        ),
+                                        masked: masked,
+                                        currency: primaryCurrency,
+                                        minorUnits: primaryAssets,
+                                        fill: effectiveReadOnly
+                                            ? t.surface
+                                            : Color.alphaBlend(
+                                                t.mint.withValues(alpha: .32),
+                                                t.butter,
+                                              ),
+                                        labelColor: effectiveReadOnly
+                                            ? t.readOnlyInk
+                                            : t.onAccentInk,
+                                        valueColor: effectiveReadOnly
+                                            ? t.readOnlyInk
+                                            : t.onAccentInk,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: SummaryMoneyCell(
+                                        key: const Key(
+                                          'accounts_total_liabilities',
+                                        ),
+                                        label: '总负债',
+                                        amountKey: const Key(
+                                          'accounts_liabilities_amount',
+                                        ),
+                                        masked: masked,
+                                        currency: primaryCurrency,
+                                        minorUnits: -primaryLiabilities,
+                                        fill: effectiveReadOnly
+                                            ? t.surface
+                                            : Color.alphaBlend(
+                                                t.coralSoft.withValues(
+                                                  alpha: .57,
+                                                ),
+                                                t.butter,
+                                              ),
+                                        labelColor: effectiveReadOnly
+                                            ? t.readOnlyInk
+                                            : t.onAccentInk,
+                                        valueColor: effectiveReadOnly
+                                            ? t.readOnlyInk
+                                            : t.onAccentInk,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                if (isMemberView)
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '仅展示对方已共享账户，私有账户已隐藏',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: t.bodySm.copyWith(
+                                            color: t.readOnlyInk,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      TactileCard(
+                                        key: const Key(
+                                          'accounts_back_to_self_button',
+                                        ),
+                                        radius: TreazureTheme.radiusPill,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
+                                        ),
+                                        onTap: () => _selectScope(null),
+                                        child: Text('切回我的账户', style: t.labelSm),
+                                      ),
+                                    ],
+                                  )
+                                else ...[
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: _HeroFooterPill(
+                                          icon: Icons.currency_exchange_rounded,
+                                          backgroundColor: t.mint,
+                                          foregroundColor: t.onAccentInk,
+                                          label: '跨币种转账',
+                                          onTap: () {
+                                            if (ownReadOnly) {
+                                              showTreazureToast(
+                                                context,
+                                                '只读副本暂不支持记账',
+                                              );
+                                              return;
+                                            }
+                                            showTransactionEditorSheet(
+                                              context,
+                                              controller: controller,
+                                              initialTxType: TxType.transfer,
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: _HeroFooterPill(
+                                          icon: Icons.tune_rounded,
+                                          backgroundColor: t.surface,
+                                          foregroundColor: t.ink,
+                                          label: '余额校准',
+                                          onTap: () => _openCalibrationPicker(
+                                            context,
+                                            ownAccounts,
+                                            ownBalances,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _HeroFooterPill(
+                                        key: const Key(
+                                          'open_categories_button',
+                                        ),
+                                        icon: Icons.category_outlined,
+                                        backgroundColor: t.surface,
+                                        foregroundColor: t.ink,
+                                        label: '分类管理',
+                                        compact: true,
+                                        onTap: () => Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => CategoriesPage(
+                                              controller: controller,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+
+                        // 多币种净资产独立卡片（奶油黄底，绝不做汇率折算）
+                        if (otherCurrencies.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          TactileCard(
+                            key: const Key('accounts_other_currencies_card'),
+                            backgroundColor: t.butter,
+                            radius: TreazureTheme.radiusXl,
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '其他币种净资产（独立统计，不做汇率折算）',
+                                  style: t.labelMd.copyWith(
+                                    color: t.onAccentInk,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final entry in otherCurrencies)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: t.surface,
+                                          borderRadius: BorderRadius.circular(
+                                            TreazureTheme.radiusPill,
+                                          ),
+                                          border: Border.all(
+                                            color: t.ink,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              '${entry.key} ',
+                                              style: t.labelSm.copyWith(
+                                                color: t.inkSoft,
+                                              ),
+                                            ),
+                                            if (masked)
+                                              Text('****', style: t.labelMd)
+                                            else
+                                              MoneyText(
+                                                minorUnits: entry.value,
+                                                currency: entry.key,
+                                                size: MoneySize.sm,
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        // 成员共享只读边界提示 或 非所有者/只读明确提示
+                        if (isMemberView) ...[
+                          const SizedBox(height: TreazureTheme.spaceMd),
+                          TactileCard(
+                            key: const Key('accounts_member_readonly_banner'),
+                            backgroundColor: t.readOnlySurface,
+                            readOnly: true,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.visibility_outlined,
+                                  size: 18,
+                                  color: t.readOnlyInk,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '正在只读查看「${selectedMember.displayName}」的已共享账户；点右上角「+」仍只新增到我的账户。',
+                                    style: t.bodySm.copyWith(
+                                      color: t.readOnlyInk,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ] else if (!canManageOwn) ...[
+                          const SizedBox(height: TreazureTheme.spaceMd),
+                          TactileCard(
+                            backgroundColor: t.readOnlySurface,
+                            readOnly: true,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 18,
+                                  color: t.readOnlyInk,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    ownReadOnly
+                                        ? '只读副本不能新增或修改账户'
+                                        : kOwnerOnlyReasonText,
+                                    style: t.bodySm.copyWith(
+                                      color: t.readOnlyInk,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        // 已删除账户离线账单迁移提示（仅本人视角）
+                        if (deletedNeedMigrate.isNotEmpty) ...[
+                          const SizedBox(height: TreazureTheme.spaceMd),
+                          TactileCard(
+                            backgroundColor: t.coralSoft,
+                            onTap: () => _openEditor(
+                              context,
+                              existing: deletedNeedMigrate.first.account,
+                            ),
+                            child: Row(
+                              children: [
+                                const LuoIllustration(
+                                  asset: LuoAsset.heixiuMiniBadge,
+                                  width: 32,
+                                  height: 32,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    '发现 ${deletedNeedMigrate.length} 个已删除账户名下仍有本地账单，点击前往迁移账户',
+                                    style: t.bodySm.copyWith(color: t.coralInk),
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: t.coralInk,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: TreazureTheme.spaceMd),
+
+                        // 3. 按 5 大账户类型分组卡片
+                        if (displayItems.isEmpty)
+                          TactileCard(
+                            child: Row(
+                              children: [
+                                const LuoIllustration(
+                                  asset: LuoAsset.accountWalletHeixiu,
+                                  width: 68,
+                                  height: 60,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    isMemberView
+                                        ? '「${selectedMember.displayName}」暂未共享任何账户'
+                                        : '还没有任何账户，点右上角「+」即可新增到我的账户',
+                                    style: t.bodyMd,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          for (final type in _displayOrder)
+                            if (byType[type]?.isNotEmpty ?? false)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: TreazureTheme.spaceMd,
+                                ),
+                                child: RepaintBoundary(
+                                  child: _AccountTypeGroupCard(
+                                    key: ValueKey(
+                                      'accounts_group_${scopeKey}_$type',
+                                    ),
+                                    type: type,
+                                    title: accountTypeLabel(type),
+                                    items: byType[type]!,
+                                    masked: masked,
+                                    readOnly: effectiveReadOnly,
+                                    canManage: canManageVisibleAccounts,
+                                    isMemberView: isMemberView,
+                                    badgeBg: _badgeBgForType(t, type),
+                                    icon: _iconForType(type),
+                                    onTapItem: (item) {
+                                      if (isMemberView) {
+                                        showTreazureToast(
+                                          context,
+                                          '对方已共享账户仅支持只读查看',
+                                        );
+                                        return;
+                                      }
+                                      if (!canManageOwn) {
+                                        showTreazureToast(
+                                          context,
+                                          ownReadOnly
+                                              ? '只读副本不能修改账户'
+                                              : kOwnerOnlyReasonText,
+                                        );
+                                        return;
+                                      }
+                                      if (item.ownAccount != null) {
+                                        _openEditor(
+                                          context,
+                                          existing: item.ownAccount,
+                                        );
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
-            ),
             ),
           ),
         );
@@ -664,30 +1060,225 @@ class AccountsPage extends StatelessWidget {
   }
 }
 
+class _AccountDisplayItem {
+  const _AccountDisplayItem({
+    required this.id,
+    required this.name,
+    required this.accountType,
+    required this.currency,
+    required this.balance,
+    required this.initialBalance,
+    required this.includeInNet,
+    required this.ownAccount,
+  });
+
+  final String id;
+  final String name;
+  final String accountType;
+  final String currency;
+  final int balance;
+  final int initialBalance;
+  final bool includeInNet;
+  final Account? ownAccount;
+}
+
+class _ScopeSwitcherPill extends StatelessWidget {
+  const _ScopeSwitcherPill({
+    super.key,
+    required this.label,
+    required this.isMemberView,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isMemberView;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return Semantics(
+      label: '切换账户视角：$label',
+      button: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
+          onTap: onTap,
+          child: Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: isMemberView ? t.butter : t.surface,
+              borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
+              border: Border.all(
+                color: t.ink,
+                width: TreazureTheme.strokeRegular,
+              ),
+              boxShadow: t.hardSm,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.labelLg.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: isMemberView ? const Color(0xFF3A2416) : t.ink,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: isMemberView ? const Color(0xFF3A2416) : t.ink,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScopeOptionTile extends StatelessWidget {
+  const _ScopeOptionTile({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.icon,
+    required this.badgeBg,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final IconData icon;
+  final Color badgeBg;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return TactileCard(
+      backgroundColor: selected ? t.mint.withValues(alpha: 0.25) : t.surface,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      showShadow: false,
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: badgeBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: t.ink, width: 1.5),
+            ),
+            child: Icon(icon, size: 18, color: const Color(0xFF3A2416)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: t.labelLg),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.bodySm.copyWith(color: t.inkSoft),
+                ),
+              ],
+            ),
+          ),
+          if (selected)
+            Icon(Icons.check_circle_rounded, size: 20, color: t.mintInk),
+        ],
+      ),
+    );
+  }
+}
+
+class _CompactPrivacyButton extends StatelessWidget {
+  const _CompactPrivacyButton({
+    super.key,
+    required this.masked,
+    required this.onTap,
+  });
+
+  final bool masked;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    final label = masked ? '显示金额' : '隐藏金额';
+    return Semantics(
+      label: label,
+      button: true,
+      child: Tooltip(
+        message: label,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
+            onTap: onTap,
+            child: Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: t.surface,
+                shape: BoxShape.circle,
+                border: Border.all(color: t.ink, width: 1.5),
+              ),
+              child: Icon(
+                masked
+                    ? Icons.visibility_off_rounded
+                    : Icons.visibility_rounded,
+                size: 16,
+                color: t.ink,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AccountTypeGroupCard extends StatelessWidget {
   const _AccountTypeGroupCard({
+    super.key,
     required this.type,
     required this.title,
-    required this.accounts,
-    required this.balances,
+    required this.items,
     required this.masked,
     required this.readOnly,
     required this.canManage,
+    required this.isMemberView,
     required this.badgeBg,
     required this.icon,
-    required this.onTapAccount,
+    required this.onTapItem,
   });
 
   final String type;
   final String title;
-  final List<Account> accounts;
-  final Map<String, int> balances;
+  final List<_AccountDisplayItem> items;
   final bool masked;
   final bool readOnly;
   final bool canManage;
+  final bool isMemberView;
   final Color badgeBg;
   final IconData icon;
-  final ValueChanged<Account> onTapAccount;
+  final ValueChanged<_AccountDisplayItem> onTapItem;
 
   @override
   Widget build(BuildContext context) {
@@ -695,83 +1286,91 @@ class _AccountTypeGroupCard extends StatelessWidget {
 
     // 组小计按币种独立汇总，绝不跨币种相加
     final subtotalsByCurrency = <String, int>{};
-    for (final acc in accounts) {
-      final bal = balances[acc.id] ?? acc.initialBalance;
-      subtotalsByCurrency[acc.currency] =
-          (subtotalsByCurrency[acc.currency] ?? 0) + bal;
+    for (final item in items) {
+      subtotalsByCurrency[item.currency] =
+          (subtotalsByCurrency[item.currency] ?? 0) + item.balance;
     }
 
-    return TactileCard(
-      readOnly: readOnly,
-      padding: const EdgeInsets.all(TreazureTheme.spaceMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(title, style: t.labelLg),
-              const Spacer(),
-              if (masked)
-                Text('****', style: t.labelMd.copyWith(color: t.inkSoft))
-              else
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final entry in subtotalsByCurrency.entries)
-                      MoneyText(
-                        minorUnits: entry.value,
-                        currency: entry.key,
-                        size: MoneySize.sm,
-                        color: entry.value < 0 ? t.coralInk : t.inkSoft,
-                      ),
-                  ],
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          for (var i = 0; i < accounts.length; i++) ...[
-            if (i > 0)
-              Divider(
-                height: 16,
-                thickness: 1,
-                color: t.divider,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.labelLg,
               ),
-            _AccountRow(
-              account: accounts[i],
-              balance: balances[accounts[i].id] ?? accounts[i].initialBalance,
+            ),
+            const SizedBox(width: 8),
+            if (masked)
+              Text('****', style: t.labelMd.copyWith(color: t.inkSoft))
+            else
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      for (final entry in subtotalsByCurrency.entries)
+                        MoneyText(
+                          minorUnits: entry.value,
+                          currency: entry.key,
+                          size: MoneySize.sm,
+                          color: entry.value < 0 ? t.coralInk : t.inkSoft,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(height: 8),
+          TactileCard(
+            readOnly: readOnly,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: _AccountRow(
+              item: items[i],
               masked: masked,
               readOnly: readOnly,
               canManage: canManage,
+              isMemberView: isMemberView,
               badgeBg: badgeBg,
               icon: icon,
               isCreditGroup: type == 'CREDIT',
-              onTap: () => onTapAccount(accounts[i]),
+              onTap: () => onTapItem(items[i]),
             ),
-          ],
+          ),
         ],
-      ),
+      ],
     );
   }
 }
 
 class _AccountRow extends StatelessWidget {
   const _AccountRow({
-    required this.account,
-    required this.balance,
+    required this.item,
     required this.masked,
     required this.readOnly,
     required this.canManage,
+    required this.isMemberView,
     required this.badgeBg,
     required this.icon,
     required this.isCreditGroup,
     required this.onTap,
   });
 
-  final Account account;
-  final int balance;
+  final _AccountDisplayItem item;
   final bool masked;
   final bool readOnly;
   final bool canManage;
+  final bool isMemberView;
   final Color badgeBg;
   final IconData icon;
   final bool isCreditGroup;
@@ -780,10 +1379,10 @@ class _AccountRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
-    final isNegative = balance < 0;
+    final isNegative = item.balance < 0;
     final balanceColor = isNegative || isCreditGroup
         ? (isNegative ? t.coralInk : t.ink)
-        : (account.accountType == 'INVEST' ? t.mintInk : t.ink);
+        : (item.accountType == 'INVEST' ? t.mintInk : t.ink);
 
     return InkWell(
       borderRadius: BorderRadius.circular(TreazureTheme.radiusMd),
@@ -793,11 +1392,11 @@ class _AccountRow extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 40,
-              height: 40,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
                 color: readOnly ? t.readOnlySurface : badgeBg,
-                shape: BoxShape.circle,
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: readOnly ? t.readOnlyInk : t.ink,
                   width: 1.8,
@@ -805,7 +1404,7 @@ class _AccountRow extends StatelessWidget {
               ),
               child: Icon(
                 icon,
-                size: 20,
+                size: 19,
                 color: readOnly ? t.readOnlyInk : const Color(0xFF3A2416),
               ),
             ),
@@ -820,10 +1419,10 @@ class _AccountRow extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        account.name,
+                        item.name,
                         style: t.bodyMd.copyWith(fontWeight: FontWeight.w700),
                       ),
-                      if (!account.includeInNet)
+                      if (!item.includeInNet)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 7,
@@ -834,10 +1433,7 @@ class _AccountRow extends StatelessWidget {
                             borderRadius: BorderRadius.circular(
                               TreazureTheme.radiusPill,
                             ),
-                            border: Border.all(
-                              color: t.ink,
-                              width: 1.2,
-                            ),
+                            border: Border.all(color: t.ink, width: 1.2),
                           ),
                           child: Text(
                             '不计入净资产',
@@ -852,16 +1448,13 @@ class _AccountRow extends StatelessWidget {
                   Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        '${account.currency} · 期初 ',
-                        style: t.bodySm,
-                      ),
+                      Text('${item.currency} · 期初 ', style: t.bodySm),
                       if (masked)
                         Text('****', style: t.bodySm)
                       else
                         MoneyText(
-                          minorUnits: account.initialBalance,
-                          currency: account.currency,
+                          minorUnits: item.initialBalance,
+                          currency: item.currency,
                           size: MoneySize.sm,
                           color: t.inkSoft,
                         ),
@@ -871,27 +1464,38 @@ class _AccountRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (masked)
-                  Text(
-                    '****',
-                    style: t.headlineSm.copyWith(color: balanceColor),
-                  )
-                else
-                  MoneyText(
-                    minorUnits: balance,
-                    currency: account.currency,
-                    size: MoneySize.md,
-                    color: balanceColor,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 120),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: masked
+                        ? Text(
+                            '****',
+                            style: t.headlineSm.copyWith(color: balanceColor),
+                          )
+                        : MoneyText(
+                            minorUnits: item.balance,
+                            currency: item.currency,
+                            size: MoneySize.md,
+                            color: balanceColor,
+                          ),
                   ),
-                if (!canManage && !readOnly)
-                  Text(
-                    '仅所有者可校准',
-                    style: t.bodySm.copyWith(color: t.readOnlyInk),
-                  ),
-              ],
+                  if (isMemberView)
+                    Text(
+                      '已共享 · 只读',
+                      style: t.bodySm.copyWith(color: t.readOnlyInk),
+                    )
+                  else if (!canManage && !readOnly)
+                    Text(
+                      '仅所有者可校准',
+                      style: t.bodySm.copyWith(color: t.readOnlyInk),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
@@ -906,75 +1510,46 @@ class _CircleIconAction extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     required this.onTap,
+    this.backgroundColor,
+    this.foregroundColor,
+    this.borderColor,
+    this.showShadow = true,
   });
 
   final String tooltip;
   final IconData icon;
   final VoidCallback onTap;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+  final Color? borderColor;
+  final bool showShadow;
 
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-          onTap: onTap,
-          child: Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: t.surface,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: t.ink,
-                width: TreazureTheme.strokeRegular,
-              ),
-              boxShadow: t.hardSm,
-            ),
-            child: Icon(icon, size: 19, color: t.ink),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MintAddPill extends StatelessWidget {
-  const _MintAddPill({
-    super.key,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = TreazureTheme.of(context);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: enabled ? t.mint : t.readOnlySurface,
+    return Semantics(
+      label: tooltip,
+      button: true,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
             borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-            border: Border.all(
-              color: enabled ? t.ink : t.readOnlyInk,
-              width: TreazureTheme.strokeRegular,
-            ),
-            boxShadow: enabled ? t.hardSm : const [],
-          ),
-          child: Text(
-            '+ 添加账户',
-            style: t.labelLg.copyWith(
-              color: enabled ? const Color(0xFF3A2416) : t.readOnlyInk,
+            onTap: onTap,
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: backgroundColor ?? t.surface,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: borderColor ?? t.ink,
+                  width: TreazureTheme.strokeRegular,
+                ),
+                boxShadow: showShadow ? t.hardSm : const [],
+              ),
+              child: Icon(icon, size: 19, color: foregroundColor ?? t.ink),
             ),
           ),
         ),
@@ -985,16 +1560,21 @@ class _MintAddPill extends StatelessWidget {
 
 class _HeroFooterPill extends StatelessWidget {
   const _HeroFooterPill({
+    super.key,
     required this.icon,
-    required this.iconColor,
+    required this.backgroundColor,
+    required this.foregroundColor,
     required this.label,
     required this.onTap,
+    this.compact = false,
   });
 
   final IconData icon;
-  final Color iconColor;
+  final Color backgroundColor;
+  final Color foregroundColor;
   final String label;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -1005,28 +1585,34 @@ class _HeroFooterPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: BoxDecoration(
-            color: const Color(0xFF28211B),
-            borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-            border: Border.all(
-              color: const Color(0xFF4D3E32),
-              width: 1.5,
-            ),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 10 : 10,
+            vertical: 9,
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 16, color: iconColor),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
+          decoration: BoxDecoration(
+            color: backgroundColor,
+            borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
+            border: Border.all(color: t.ink, width: 1.6),
+            boxShadow: t.hardSm,
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 15, color: foregroundColor),
+                const SizedBox(width: 4),
+                Text(
                   label,
-                  style: t.labelMd.copyWith(color: const Color(0xFFFAF9F3)),
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                  style: t.labelMd.copyWith(
+                    color: foregroundColor,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

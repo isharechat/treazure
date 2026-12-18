@@ -1,10 +1,10 @@
-/// 云端备份列表、只读预览横幅与还原强确认（v1-14 / v1-18）。
+/// 15 云端快照与只读预览页（对齐正式原型 390×869，v1-14 / v1-18）。
 ///
 /// 覆盖：
 /// - 展示全部备份（含「还原前自动备份」对所有成员可见）
 /// - 手动创建 / 上传备份仅所有者可用
-/// - 进入独立只读预览库并展示顶部常驻奶油黄横幅（取消即无损删除预览库解除锁定）
-/// - 还原确认前调用 `restore/impact` 展示按成员分组丢弃影响 + 持久化 `restoreRequestId`
+/// - 独立只读预览页：奶油黄异形头图（罗小黑+嘿咻）+ 本机与快照对比表 + 还原影响三列卡 +
+///   红色安全提醒条 + 底部「取消预览 / 继续还原」双按钮（还原前强二次确认，不默认执行）
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -71,16 +71,29 @@ class _SnapshotsPageState extends State<SnapshotsPage> {
         builder: (ctx, setState) {
           final t = TreazureTheme.of(ctx);
           return AlertDialog(
-            title: const Text('上传本地快照 JSON'),
+            backgroundColor: t.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
+              side: BorderSide(
+                color: t.ink,
+                width: TreazureTheme.strokeRegular,
+              ),
+            ),
+            title: Text('上传本地快照 JSON', style: t.headlineMd),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('粘贴之前从云端导出的备份 JSON 内容，校验通过后即可加入云端备份列表。'),
+                Text(
+                  '粘贴之前从云端导出的备份 JSON 内容，校验通过后即可加入云端备份列表。',
+                  style: t.bodySm,
+                ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: jsonCtrl,
                   maxLines: 6,
-                  decoration: const InputDecoration(hintText: '{ "book_id": ... }'),
+                  decoration: const InputDecoration(
+                    hintText: '{ "book_id": ... }',
+                  ),
                 ),
                 if (err != null) ...[
                   const SizedBox(height: 8),
@@ -106,9 +119,11 @@ class _SnapshotsPageState extends State<SnapshotsPage> {
                     await widget.controller.uploadSnapshotJson(raw);
                     if (ctx.mounted) Navigator.of(ctx).pop();
                   } on SyncApiException catch (e) {
-                    setState(() => err = humanizeApiError(e.code, e.message));
+                    if (ctx.mounted) {
+                      setState(() => err = humanizeApiError(e.code, e.message));
+                    }
                   } on Object catch (e) {
-                    setState(() => err = e.toString());
+                    if (ctx.mounted) setState(() => err = e.toString());
                   }
                 },
               ),
@@ -130,152 +145,168 @@ class _SnapshotsPageState extends State<SnapshotsPage> {
         final list = c.snapshots;
 
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('云端备份与恢复'),
-            actions: [
-              IconButton(
-                tooltip: '刷新备份列表',
-                onPressed: c.loadSnapshots,
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-            ],
-          ),
-          body: ListView(
-            padding: const EdgeInsets.all(TreazureTheme.spaceMd),
-            children: [
-              if (_error != null)
-                StickyBanner(
-                  title: _error!,
-                  accentColor: t.coralSoft,
-                  icon: Icons.error_outline,
-                  actionLabel: '知道了',
-                  onAction: () => setState(() => _error = null),
-                ),
-              if (c.isPreviewing)
-                StickyBanner(
-                  key: const Key('snapshots_active_preview_banner'),
-                  title: '你正在只读预览备份中',
-                  subtitle: '本机未上传账单均安全保留，可返回预览页或取消恢复。',
-                  accentColor: t.butter,
-                  leadingIllustration: const YayaGuardIllustration(
-                    scene: YayaScene.restoreBanner,
-                    width: 64,
-                    height: 48,
-                  ),
-                  actionLabel: '继续查看预览',
-                  onAction: () {
-                    final previewId = c.previewData?.snapshotId;
-                    RemoteSnapshot? target;
-                    if (previewId != null) {
-                      for (final snap in list) {
-                        if (snap.id == previewId) {
-                          target = snap;
-                          break;
-                        }
-                      }
-                    }
-                    target ??= list.isNotEmpty ? list.first : null;
-                    if (target != null) {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => SnapshotPreviewPage(
-                            controller: c,
-                            snapshot: target!,
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  secondaryLabel: '取消还原',
-                  onSecondary: c.cancelRestorePreview,
-                ),
-
-              OwnerOnlyGate(
-                isOwner: isOwner,
-                reason: '只有账本所有者可以手动创建或上传备份',
-                child: Row(
+          backgroundColor: t.canvas,
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+              children: [
+                // 顶栏：返回方钮 + 云端快照 + 刷新方钮
+                Row(
                   children: [
-                    Expanded(
-                      child: TactileButton(
-                        key: const Key('snapshots_create_button'),
-                        label: '立即创建云端备份',
-                        icon: Icons.backup_outlined,
-                        expanded: true,
-                        onPressed: isOwner ? c.createManualSnapshot : null,
-                      ),
+                    _SquareHeaderButton(
+                      icon: Icons.arrow_back_rounded,
+                      tooltip: 'Back',
+                      onTap: () => Navigator.of(context).maybePop(),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TactileButton(
-                        label: '上传备份文件',
-                        icon: Icons.upload_file_outlined,
-                        variant: TactileButtonVariant.secondary,
-                        expanded: true,
-                        onPressed: isOwner ? _uploadJsonDialog : null,
-                      ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text('云端快照', style: t.headlineMd)),
+                    _SquareHeaderButton(
+                      icon: Icons.refresh_rounded,
+                      tooltip: '刷新备份列表',
+                      onTap: c.loadSnapshots,
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: TreazureTheme.spaceMd),
+                const SizedBox(height: 14),
+                if (_error != null)
+                  StickyBanner(
+                    title: _error!,
+                    accentColor: t.coralSoft,
+                    icon: Icons.error_outline,
+                    actionLabel: '知道了',
+                    onAction: () => setState(() => _error = null),
+                  ),
+                if (c.isPreviewing)
+                  StickyBanner(
+                    key: const Key('snapshots_active_preview_banner'),
+                    title: '你正在只读预览备份中',
+                    subtitle: '本机未上传账单均安全保留，可返回预览页或取消恢复。',
+                    accentColor: t.butter,
+                    leadingIllustration: const YayaGuardIllustration(
+                      scene: YayaScene.restoreBanner,
+                      width: 64,
+                      height: 48,
+                    ),
+                    actionLabel: '继续查看预览',
+                    onAction: () {
+                      final previewId = c.previewData?.snapshotId;
+                      RemoteSnapshot? target;
+                      if (previewId != null) {
+                        for (final snap in list) {
+                          if (snap.id == previewId) {
+                            target = snap;
+                            break;
+                          }
+                        }
+                      }
+                      target ??= list.isNotEmpty ? list.first : null;
+                      if (target != null) {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => SnapshotPreviewPage(
+                              controller: c,
+                              snapshot: target!,
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    secondaryLabel: '取消还原',
+                    onSecondary: c.cancelRestorePreview,
+                  ),
 
-              if (list.isEmpty)
-                TactileCard(
+                OwnerOnlyGate(
+                  isOwner: isOwner,
+                  reason: '只有账本所有者可以手动创建或上传备份',
                   child: Row(
                     children: [
-                      const Expanded(
-                        child: Text('云端暂无备份记录，每天有新记账时会自动生成一份备份'),
+                      Expanded(
+                        child: TactileButton(
+                          key: const Key('snapshots_create_button'),
+                          label: '立即创建云端备份',
+                          icon: Icons.backup_outlined,
+                          expanded: true,
+                          onPressed: isOwner ? c.createManualSnapshot : null,
+                        ),
                       ),
-                      const YayaGuardIllustration(
-                        scene: YayaScene.restoreBanner,
-                        width: 68,
-                        height: 52,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TactileButton(
+                          label: '上传备份文件',
+                          icon: Icons.upload_file_outlined,
+                          variant: TactileButtonVariant.secondary,
+                          expanded: true,
+                          onPressed: isOwner ? _uploadJsonDialog : null,
+                        ),
                       ),
                     ],
                   ),
-                )
-              else
-                for (final snap in list)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: TactileCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              StatusPill(
-                                label: snapshotTriggerLabel(snap.triggerType),
-                                accentColor:
-                                    snap.triggerType == 'PRE_RESTORE_GUARD'
-                                    ? t.butter
-                                    : t.lavenderSoft,
-                              ),
-                              const Spacer(),
-                              Text(
-                                formatDateTimeShort(snap.createdAtMs),
-                                style: t.bodySm,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '含账户 ${snap.rowCounts['accounts'] ?? 0} 个 · 账单 ${snap.rowCounts['transactions'] ?? 0} 笔',
+                ),
+                const SizedBox(height: 16),
+
+                if (list.isEmpty)
+                  TactileCard(
+                    radius: TreazureTheme.radiusXl,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '云端暂无备份记录，每天有新记账时会自动生成一份备份',
                             style: t.bodyMd,
                           ),
-                          const SizedBox(height: 10),
-                          TactileButton(
-                            key: Key('snapshot_preview_btn_${snap.id}'),
-                            label: '只读预览这份备份',
-                            compact: true,
-                            variant: TactileButtonVariant.secondary,
-                            onPressed: () => _enterPreview(snap),
-                          ),
-                        ],
+                        ),
+                        const YayaGuardIllustration(
+                          scene: YayaScene.restoreBanner,
+                          width: 68,
+                          height: 52,
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  for (final snap in list)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: TactileCard(
+                        radius: TreazureTheme.radiusXl,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                StatusPill(
+                                  label: snapshotTriggerLabel(snap.triggerType),
+                                  accentColor:
+                                      snap.triggerType == 'PRE_RESTORE_GUARD'
+                                      ? t.butter
+                                      : t.lavenderSoft,
+                                ),
+                                const Spacer(),
+                                Text(
+                                  formatDateTimeShort(snap.createdAtMs),
+                                  style: t.bodySm,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '含账户 ${snap.rowCounts['accounts'] ?? 0} 个 · 账单 ${snap.rowCounts['transactions'] ?? 0} 笔',
+                              style: t.bodyMd,
+                            ),
+                            const SizedBox(height: 10),
+                            TactileButton(
+                              key: Key('snapshot_preview_btn_${snap.id}'),
+                              label: '只读预览这份备份',
+                              compact: true,
+                              variant: TactileButtonVariant.secondary,
+                              onPressed: () => _enterPreview(snap),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -283,7 +314,7 @@ class _SnapshotsPageState extends State<SnapshotsPage> {
   }
 }
 
-/// 快照只读预览页（v1-18）。
+/// 快照只读预览页（对齐 15-figma.png，v1-18）。
 class SnapshotPreviewPage extends StatefulWidget {
   const SnapshotPreviewPage({
     super.key,
@@ -299,22 +330,49 @@ class SnapshotPreviewPage extends StatefulWidget {
 }
 
 class _SnapshotPreviewPageState extends State<SnapshotPreviewPage> {
+  RestoreImpact? _impact;
   bool _loadingImpact = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _prefetchImpact();
+  }
+
+  Future<void> _prefetchImpact() async {
+    final c = widget.controller;
+    if (!c.isOwner || c.isReadOnlyBook || c.isGuest) return;
+    try {
+      final impact = await c.fetchRestoreImpact(widget.snapshot.id);
+      if (mounted) setState(() => _impact = impact);
+    } on Object {
+      // 离线或无权限时不阻塞只读预览。
+    }
+  }
 
   Future<void> _confirmRestoreFlow() async {
     setState(() {
       _loadingImpact = true;
       _error = null;
     });
-    RestoreImpact? impact;
+    RestoreImpact? impact = _impact;
     try {
       impact = await widget.controller.fetchRestoreImpact(widget.snapshot.id);
+      if (mounted) setState(() => _impact = impact);
     } on SyncApiException catch (e) {
       if (mounted) {
         setState(() {
           _loadingImpact = false;
           _error = humanizeApiError(e.code, e.message);
+        });
+      }
+      return;
+    } on Object catch (e) {
+      if (mounted) {
+        setState(() {
+          _loadingImpact = false;
+          _error = e.toString();
         });
       }
       return;
@@ -335,7 +393,9 @@ class _SnapshotPreviewPageState extends State<SnapshotPreviewPage> {
             '还原到 ${formatDateTimeShort(widget.snapshot.createdAtMs)} 的备份后：',
           ),
           const SizedBox(height: 8),
-          Text('• 将丢弃 ${impact.willDisappearCount} 笔新增记录、回退 ${impact.willRevertCount} 笔修改、恢复 ${impact.willResurrectCount} 笔已删记录；'),
+          Text(
+            '• 将丢弃 ${impact.willDisappearCount} 笔新增记录、回退 ${impact.willRevertCount} 笔修改、恢复 ${impact.willResurrectCount} 笔已删记录；',
+          ),
           if (impact.willDisappearByMember.isNotEmpty) ...[
             const SizedBox(height: 8),
             Container(
@@ -407,7 +467,7 @@ class _SnapshotPreviewPageState extends State<SnapshotPreviewPage> {
     try {
       await widget.controller.confirmRestore(widget.snapshot.id);
       if (mounted) {
-        Navigator.of(context).pop();
+        Navigator.of(context).maybePop();
       }
     } on SyncApiException catch (e) {
       if (mounted) {
@@ -416,19 +476,31 @@ class _SnapshotPreviewPageState extends State<SnapshotPreviewPage> {
     }
   }
 
+  Future<void> _cancelPreview() async {
+    await widget.controller.cancelRestorePreview();
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
+    final heroButterBg = t.isDark ? t.surface : const Color(0xFFFBF0B2);
+
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
         final c = widget.controller;
         final preview = c.previewData;
         final isOwner = c.isOwner && !c.isReadOnlyBook;
+        final bookName = c.currentBook?.name ?? '当前账本';
+        final memberCount = c.activeBookEntry?.memberCount ?? 1;
         final snapTime = formatDateTimeShort(widget.snapshot.createdAtMs);
+        final snapMonthTime = formatMonthDayTime(widget.snapshot.createdAtMs);
         final activeSnapAccounts = preview == null
             ? const []
-            : preview.accounts.where((a) => !a.isDeleted).toList(growable: false);
+            : preview.accounts
+                  .where((a) => !a.isDeleted)
+                  .toList(growable: false);
         final activeSnapCategoriesCount = preview == null
             ? 0
             : preview.categories.where((cat) => !cat.isDeleted).length;
@@ -441,168 +513,411 @@ class _SnapshotPreviewPageState extends State<SnapshotPreviewPage> {
         return PopScope(
           canPop: true,
           child: Scaffold(
-            appBar: AppBar(title: const Text('备份只读预览')),
-            body: CustomScrollView(
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(
-                    TreazureTheme.spaceMd,
-                    TreazureTheme.spaceMd,
-                    TreazureTheme.spaceMd,
-                    0,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        StickyBanner(
-                          key: const Key('preview_readonly_banner'),
-                          title: '正在预览 $snapTime 快照（只读）· 不改动本机账本',
-                          subtitle: '预览期间本机未上传账单完好保留，取消即无损返回。',
-                          accentColor: t.butter,
-                          leadingIllustration: const YayaGuardIllustration(
-                            scene: YayaScene.restoreBanner,
-                            width: 68,
-                            height: 52,
+            backgroundColor: t.canvas,
+            body: SafeArea(
+              child: CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // 顶栏：返回方钮 + 云端快照 + 备份列表白胶囊
+                          Row(
+                            children: [
+                              _SquareHeaderButton(
+                                icon: Icons.arrow_back_rounded,
+                                tooltip: 'Back',
+                                onTap: () => Navigator.of(context).maybePop(),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(child: Text('云端快照', style: t.headlineMd)),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () => Navigator.of(context).maybePop(),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: t.surface,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: t.ink,
+                                      width: TreazureTheme.strokeRegular,
+                                    ),
+                                    boxShadow: t.hardSm,
+                                  ),
+                                  child: Text('备份列表', style: t.labelMd),
+                                ),
+                              ),
+                            ],
                           ),
-                          actionLabel: '取消还原',
-                          onAction: () async {
-                            await c.cancelRestorePreview();
-                            if (context.mounted) Navigator.of(context).pop();
-                          },
-                          secondaryLabel: isOwner
-                              ? (_loadingImpact ? '计算影响中…' : '确认还原并覆盖云端')
-                              : null,
-                          onSecondary: (isOwner && !_loadingImpact)
-                              ? _confirmRestoreFlow
-                              : null,
-                        ),
-                        if (_error != null)
-                          StickyBanner(
-                            title: _error!,
-                            accentColor: t.coralSoft,
-                            icon: Icons.error_outline,
-                          ),
-                        if (!isOwner)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: Text(
-                              '可编辑成员仅可只读浏览备份内容；只有账本所有者可以确认还原覆盖云端。',
-                              style: t.bodySm.copyWith(color: t.readOnlyInk),
+                          const SizedBox(height: 8),
+
+                          // 奶油黄异形只读预览头图（含罗小黑+嘿咻，保留既有测试键与语义）
+                          NotchedMascotHeroCard(
+                            key: const Key('preview_readonly_banner'),
+                            backgroundColor: heroButterBg,
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: t.surface,
+                                        borderRadius: BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color: t.ink,
+                                          width: TreazureTheme.strokeHairline,
+                                        ),
+                                      ),
+                                      child: Text('只读预览', style: t.labelSm),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(999),
+                                      onTap: _cancelPreview,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: t.surface.withValues(
+                                            alpha: 0.85,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          border: Border.all(
+                                            color: t.ink,
+                                            width: TreazureTheme.strokeHairline,
+                                          ),
+                                        ),
+                                        child: Text('取消还原', style: t.labelSm),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 92),
+                                  child: Text(
+                                    snapMonthTime,
+                                    style: t.headlineLg.copyWith(
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '$bookName  ·  ${snapshotTriggerLabel(widget.snapshot.triggerType)}',
+                                  style: t.bodySm.copyWith(color: t.inkSoft),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '正在预览 $snapTime 快照（只读）· 不改动本机账本',
+                                  style: t.bodySm.copyWith(color: t.inkSoft),
+                                ),
+                              ],
                             ),
                           ),
-                        if (preview == null)
-                          const Padding(
-                            padding: EdgeInsets.all(24),
-                            child: TreazureLoadingView(message: '正在读取历史快照…'),
-                          )
-                        else ...[
-                          _SnapshotCompareTable(
-                            currentAccounts: c.activeAccounts.length,
-                            snapshotAccounts: activeSnapAccounts.length,
-                            currentCategories: c.activeCategories.length,
-                            snapshotCategories: activeSnapCategoriesCount,
-                            currentTransactions: c.activeTransactions.length,
-                            snapshotTransactions: activeSnapTxs.length,
-                          ),
-                          const SizedBox(height: TreazureTheme.spaceMd),
-                          Text('备份中的账户余额', style: t.headlineSm),
-                          const SizedBox(height: 8),
-                          for (final acc in activeSnapAccounts)
-                            Padding(
+                          const SizedBox(height: 16),
+
+                          if (_error != null)
+                            StickyBanner(
+                              title: _error!,
+                              accentColor: t.coralSoft,
+                              icon: Icons.error_outline,
+                            ),
+
+                          if (preview == null)
+                            const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: TreazureLoadingView(message: '正在读取历史快照…'),
+                            )
+                          else ...[
+                            Text('本机与快照对比', style: t.labelLg),
+                            const SizedBox(height: 8),
+                            _SnapshotCompareTable(
+                              currentAccounts: c.activeAccounts.length,
+                              snapshotAccounts: activeSnapAccounts.length,
+                              currentCategories: c.activeCategories.length,
+                              snapshotCategories: activeSnapCategoriesCount,
+                              currentTransactions: c.activeTransactions.length,
+                              snapshotTransactions: activeSnapTxs.length,
+                            ),
+                            const SizedBox(height: 18),
+
+                            // 还原影响卡片
+                            Row(
+                              children: [
+                                Text('还原影响', style: t.labelLg),
+                                const Spacer(),
+                                Text(
+                                  '$bookName  ·  $memberCount 位成员',
+                                  style: t.bodySm,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            _RestoreImpactCard(impact: _impact),
+                            const SizedBox(height: 14),
+
+                            // 淡红安全提醒条
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.coralSoft,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: t.coralInk.withValues(alpha: 0.25),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.shield_outlined,
+                                    size: 18,
+                                    color: t.coralInk,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '还原会覆盖云端账本，未上传的本机记录会保留。',
+                                      style: t.labelSm.copyWith(
+                                        color: t.coralInk,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+
+                            // 底部双按钮：取消预览 / 继续还原
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TactileButton(
+                                    key: const Key('preview_cancel_button'),
+                                    label: '取消预览',
+                                    variant: TactileButtonVariant.secondary,
+                                    expanded: true,
+                                    onPressed: _cancelPreview,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: TactileButton(
+                                    key: const Key(
+                                      'preview_continue_restore_button',
+                                    ),
+                                    label: _loadingImpact ? '计算中…' : '继续还原',
+                                    icon: Icons.history_rounded,
+                                    variant: TactileButtonVariant.butter,
+                                    expanded: true,
+                                    onPressed: (isOwner && !_loadingImpact)
+                                        ? _confirmRestoreFlow
+                                        : null,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              isOwner
+                                  ? '仅账本所有者可还原，下一步需要再次确认。'
+                                  : '可编辑成员仅可只读浏览备份内容；只有账本所有者可以确认还原覆盖云端。',
+                              style: t.labelSm.copyWith(color: t.inkSoft),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 18),
+
+                            Text('备份中的账户余额', style: t.labelLg),
+                            const SizedBox(height: 8),
+                            for (final acc in activeSnapAccounts)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: TactileCard(
+                                  radius: TreazureTheme.radiusXl,
+                                  readOnly: true,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(acc.name, style: t.labelLg),
+                                      ),
+                                      MoneyText(
+                                        minorUnits:
+                                            preview.balances[acc.id] ??
+                                            acc.initialBalance,
+                                        currency: acc.currency,
+                                        size: MoneySize.md,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 12),
+                            Text(
+                              '备份中的流水（共 ${activeSnapTxs.length} 笔）',
+                              style: t.labelLg,
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (preview != null)
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+                      sliver: SliverList.builder(
+                        itemCount: activeSnapTxs.length > 50
+                            ? 50
+                            : activeSnapTxs.length,
+                        itemBuilder: (context, index) {
+                          final tx = activeSnapTxs[index];
+                          return RepaintBoundary(
+                            child: Padding(
                               padding: const EdgeInsets.only(bottom: 8),
                               child: TactileCard(
+                                radius: TreazureTheme.radiusXl,
                                 readOnly: true,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
                                 child: Row(
                                   children: [
                                     Expanded(
-                                      child: Text(acc.name, style: t.labelLg),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            tx.note?.isNotEmpty == true
+                                                ? tx.note!
+                                                : txTypeLabel(tx.txType),
+                                            style: t.labelMd,
+                                          ),
+                                          Text(
+                                            formatDateTimeShort(
+                                              tx.occurredAtMs,
+                                            ),
+                                            style: t.bodySm,
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                     MoneyText(
-                                      minorUnits:
-                                          preview.balances[acc.id] ??
-                                          acc.initialBalance,
-                                      currency: acc.currency,
+                                      minorUnits: tx.txType == TxType.expense
+                                          ? -tx.amount
+                                          : tx.amount,
+                                      currency: preview.book?.currency ?? 'CNY',
                                       size: MoneySize.md,
                                     ),
                                   ],
                                 ),
                               ),
                             ),
-                          const SizedBox(height: 12),
-                          Text(
-                            '备份中的流水（共 ${activeSnapTxs.length} 笔）',
-                            style: t.headlineSm,
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                      ],
+                          );
+                        },
+                      ),
                     ),
-                  ),
-                ),
-                if (preview != null)
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(
-                      TreazureTheme.spaceMd,
-                      0,
-                      TreazureTheme.spaceMd,
-                      TreazureTheme.spaceMd,
-                    ),
-                    sliver: SliverList.builder(
-                      itemCount: activeSnapTxs.length > 50
-                          ? 50
-                          : activeSnapTxs.length,
-                      itemBuilder: (context, index) {
-                        final tx = activeSnapTxs[index];
-                        return RepaintBoundary(
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: TactileCard(
-                              readOnly: true,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          tx.note?.isNotEmpty == true
-                                              ? tx.note!
-                                              : txTypeLabel(tx.txType),
-                                          style: t.labelMd,
-                                        ),
-                                        Text(
-                                          formatDateTimeShort(tx.occurredAtMs),
-                                          style: t.bodySm,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  MoneyText(
-                                    minorUnits: tx.txType == TxType.expense
-                                        ? -tx.amount
-                                        : tx.amount,
-                                    currency: preview.book?.currency ?? 'CNY',
-                                    size: MoneySize.md,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         );
       },
+    );
+  }
+}
+
+class _RestoreImpactCard extends StatelessWidget {
+  const _RestoreImpactCard({required this.impact});
+
+  final RestoreImpact? impact;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    final disappear = impact == null ? '--' : '${impact!.willDisappearCount} 笔';
+    final revert = impact == null ? '--' : '${impact!.willRevertCount} 笔';
+    final resurrect = impact == null ? '--' : '${impact!.willResurrectCount} 笔';
+    final members = impact?.willDisappearByMember ?? const [];
+
+    return TactileCard(
+      radius: TreazureTheme.radiusXl,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
+              color: t.surfaceSunken,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: t.ink,
+                width: TreazureTheme.strokeHairline,
+              ),
+            ),
+            child: IntrinsicHeight(
+              child: Row(
+                children: [
+                  _metricCol(t, '移除新增', disappear, t.coralInk),
+                  VerticalDivider(width: 1, thickness: 1, color: t.divider),
+                  _metricCol(t, '回退修改', revert, t.ink),
+                  VerticalDivider(width: 1, thickness: 1, color: t.divider),
+                  _metricCol(t, '恢复已删', resurrect, t.mintInk),
+                ],
+              ),
+            ),
+          ),
+          if (members.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              members.map((m) => '${m.displayName} ${m.count} 笔').join('  ·  '),
+              style: t.labelLg,
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text('还原前会自动备份，成员权限不变。', style: t.bodySm),
+        ],
+      ),
+    );
+  }
+
+  Widget _metricCol(TreazureTheme t, String label, String value, Color color) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(label, style: t.labelSm.copyWith(color: t.inkSoft)),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: t.headlineSm.copyWith(
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -628,58 +943,34 @@ class _SnapshotCompareTable extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
     return TactileCard(
-      padding: const EdgeInsets.all(TreazureTheme.spaceMd),
+      radius: TreazureTheme.radiusXl,
+      padding: EdgeInsets.zero,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const LuoIllustration(
-                asset: LuoAsset.heixiuMiniBadge,
-                width: 24,
-                height: 20,
-              ),
-              const SizedBox(width: 6),
-              Text('本机与备份数据对比', style: t.headlineSm),
-            ],
+          _compareRow(t, '项目', '当前本机', '历史快照', isHeader: true),
+          Divider(height: 1, color: t.divider),
+          _compareRow(
+            t,
+            '有效账户',
+            '$currentAccounts 个',
+            '$snapshotAccounts 个',
+            highlightRight: currentAccounts != snapshotAccounts,
           ),
-          const SizedBox(height: 10),
-          Container(
-            decoration: BoxDecoration(
-              color: t.surfaceSunken,
-              borderRadius: BorderRadius.circular(TreazureTheme.radiusMd),
-              border: Border.all(
-                color: t.ink,
-                width: TreazureTheme.strokeHairline,
-              ),
-            ),
-            child: Column(
-              children: [
-                _compareRow(
-                  t,
-                  '项目',
-                  '当前本机',
-                  '历史备份',
-                  isHeader: true,
-                ),
-                Divider(height: 1, color: t.divider),
-                _compareRow(t, '有效账户', '$currentAccounts 个', '$snapshotAccounts 个'),
-                Divider(height: 1, color: t.divider),
-                _compareRow(
-                  t,
-                  '收支分类',
-                  '$currentCategories 个',
-                  '$snapshotCategories 个',
-                ),
-                Divider(height: 1, color: t.divider),
-                _compareRow(
-                  t,
-                  '账单流水',
-                  '$currentTransactions 笔',
-                  '$snapshotTransactions 笔',
-                ),
-              ],
-            ),
+          Divider(height: 1, color: t.divider),
+          _compareRow(
+            t,
+            '收支分类',
+            '$currentCategories 个',
+            '$snapshotCategories 个',
+            highlightRight: currentCategories != snapshotCategories,
+          ),
+          Divider(height: 1, color: t.divider),
+          _compareRow(
+            t,
+            '账单流水',
+            '$currentTransactions 笔',
+            '$snapshotTransactions 笔',
+            highlightRight: currentTransactions != snapshotTransactions,
           ),
         ],
       ),
@@ -692,24 +983,69 @@ class _SnapshotCompareTable extends StatelessWidget {
     String left,
     String right, {
     bool isHeader = false,
+    bool highlightRight = false,
   }) {
-    final style = isHeader
+    final baseStyle = isHeader
         ? t.labelSm.copyWith(color: t.inkSoft)
-        : t.labelMd.copyWith(
+        : t.labelLg.copyWith(
             fontFeatures: const [FontFeature.tabularFigures()],
           );
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: style)),
+          Expanded(child: Text(label, style: baseStyle)),
           Expanded(
-            child: Text(left, textAlign: TextAlign.center, style: style),
+            child: Text(left, textAlign: TextAlign.center, style: baseStyle),
           ),
           Expanded(
-            child: Text(right, textAlign: TextAlign.right, style: style),
+            child: Text(
+              right,
+              textAlign: TextAlign.right,
+              style: highlightRight
+                  ? baseStyle.copyWith(color: t.coralInk)
+                  : baseStyle,
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SquareHeaderButton extends StatelessWidget {
+  const _SquareHeaderButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: t.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: t.ink,
+              width: TreazureTheme.strokeRegular,
+            ),
+            boxShadow: t.hardSm,
+          ),
+          child: Icon(icon, size: 20, color: t.ink),
+        ),
       ),
     );
   }
