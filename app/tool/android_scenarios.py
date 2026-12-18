@@ -49,6 +49,7 @@ def measure(label, action):
     end = int(shell('date', '+%s%3N')) * 1000
     windows.append((label, begin, end))
     if opt.mode == 'check':
+        (opt.out / (label + '.txt')).write_text(shell('dumpsys','meminfo','-d',PKG))
         shot(label)
 
 
@@ -130,6 +131,8 @@ for i in range(opt.rounds):
     back()
     if i == 0:
         shot('return')
+        if opt.mode == 'check':
+            (opt.out / 'return.txt').write_text(shell('dumpsys','meminfo','-d',PKG))
     if opt.mode == 'memory':
         with (opt.out/f'memory-{i+1}.jsonl').open('w') as dest:
             r = subprocess.run([sys.executable, str(Path(__file__).with_name(

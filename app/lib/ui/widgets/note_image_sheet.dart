@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,9 +21,11 @@ class NoteImageSheet extends StatefulWidget {
     super.key,
     required this.initialNote,
     required this.initialImages,
+    this.picker,
   });
   final String initialNote;
   final List<File> initialImages;
+  final ImagePicker? picker;
   @override
   State<NoteImageSheet> createState() => _NoteImageSheetState();
 }
@@ -131,10 +134,10 @@ class _NoteImageSheetState extends State<NoteImageSheet> {
       _problem = null;
     });
     try {
-      final picker = ImagePicker();
+      final picker = widget.picker ?? ImagePicker();
       final available = LocalNoteImages.maxImages - _files.length;
       final List<XFile> picked;
-      if (source == ImageSource.gallery) {
+      if (source == ImageSource.gallery && available > 1) {
         picked = await picker.pickMultiImage(
           limit: available,
           maxWidth: 1920,
@@ -144,7 +147,7 @@ class _NoteImageSheetState extends State<NoteImageSheet> {
         );
       } else {
         final x = await picker.pickImage(
-          source: ImageSource.camera,
+          source: source,
           maxWidth: 1920,
           maxHeight: 1920,
           imageQuality: 84,
@@ -167,6 +170,17 @@ class _NoteImageSheetState extends State<NoteImageSheet> {
         if (!_files.any((old) => old.path == f.path)) accepted.add(f);
       }
       if (mounted) setState(() => _files.addAll(accepted));
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _problem = switch (e.code) {
+          'camera_access_denied' ||
+          'camera_access_restricted' => '无法使用相机。可以从相册选择，或在系统设置中允许相机访问。',
+          'photo_access_denied' ||
+          'photo_access_restricted' => '无法访问相册。请检查系统权限，或继续保存文字备注。',
+          _ => '无法读取所选图片，请重试或选择其它图片',
+        };
+      });
     } on FormatException catch (e) {
       if (mounted) setState(() => _problem = e.message);
     } on Object {
@@ -351,38 +365,33 @@ class _SavedNoteImagesState extends State<SavedNoteImages> {
           snap.data!.isEmpty) {
         return widget.withoutImages;
       }
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('备注', style: TreazureTheme.of(context).bodySm),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final f in snap.data!)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.file(
-                      f,
-                      width: 68,
-                      height: 68,
-                      cacheWidth: 192,
-                      fit: BoxFit.cover,
-                      semanticLabel: '本机备注图片',
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                    ),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final f in snap.data!)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.file(
+                    f,
+                    width: 68,
+                    height: 68,
+                    cacheWidth: 192,
+                    fit: BoxFit.cover,
+                    semanticLabel: '本机备注图片',
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   ),
-              ],
-            ),
-            if (widget.text.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(widget.text, style: TreazureTheme.of(context).labelLg),
+                ),
             ],
+          ),
+          if (widget.text.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(widget.text, style: TreazureTheme.of(context).labelLg),
           ],
-        ),
+        ],
       );
     },
   );
