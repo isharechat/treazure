@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>仅在你点「拍照」时拍摄此笔账单的本机备注图片。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>仅接收你在系统选择器中主动选出的备注图片。</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

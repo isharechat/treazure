@@ -1,10 +1,11 @@
-/// 账单流水主页（核心-1 / v1-01 / v1-15 / v1-21 / v1-22）。
+/// 账单流水主页（01 明细 · 对齐最新正式稿 `node 3:2`）。
 ///
 /// 覆盖：
-/// - 顶栏：罗小黑切账本胶囊 + 嘿咻同步状态胶囊 + 搜索圆钮
-/// - 签名罗小黑黑猫耳朵月度 Hero 卡（< 月份 >、结余胶囊、喝咖啡罗小黑、月度预算进度条）
+/// - 固定顶栏：左侧日期胶囊 + 右侧同高 38×38 搜索 / 统计 / 个人入口（滚动列表时常驻可点）
+/// - 右上角缺口异形月度 Hero 卡（奶油黄底 + 罗小黑与嘿咻坐姿、左上角账本切换、居中月结余、等宽浅绿月收入/浅杏月支出、月度预算条，无同步或笔数噪音）
+/// - 互动月历收支弹窗（收纳于月份选择弹层内，保留单日筛选能力）
 /// - 弱网退避倒计时 / 冲突常驻横幅 / 无法同步横幅 / 只读副本定格态
-/// - 按本地日期分组的流水卡片（当日收支小计、糖果色圆图标、小票徽标、归属成员与同步角标）
+/// - 按本地日期分组的流水卡片（含按到账时间独立灰色退款流水、原支出净支出与退款标签）
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -18,12 +19,14 @@ import '../theme/treazure_transitions.dart';
 import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/money_widgets.dart';
 import '../widgets/tactile_components.dart';
+import '../widgets/transaction_row.dart';
 import '../widgets/treazure_plugins.dart';
-import 'book_members_page.dart';
 import 'books_management_page.dart';
 import 'conflicts_page.dart';
+import 'profile_mine_page.dart';
 import 'rejected_rows_page.dart';
 import 'search_filter_page.dart';
+import 'stats_page.dart';
 import 'transaction_detail_page.dart';
 import 'transaction_editor_page.dart';
 
@@ -32,10 +35,14 @@ class LedgerHomePage extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onOpenSyncTab,
+    this.onOpenStatsTab,
+    this.onOpenProfileTab,
   });
 
   final TreazureController controller;
   final VoidCallback onOpenSyncTab;
+  final VoidCallback? onOpenStatsTab;
+  final VoidCallback? onOpenProfileTab;
 
   @override
   State<LedgerHomePage> createState() => _LedgerHomePageState();
@@ -48,6 +55,7 @@ class _LedgerDayGroup {
     required this.items,
     required this.dayExpense,
     required this.dayIncome,
+    required this.dayRefund,
   });
 
   final String dateKey;
@@ -55,6 +63,7 @@ class _LedgerDayGroup {
   final List<TransactionViewItem> items;
   final Map<String, int> dayExpense;
   final Map<String, int> dayIncome;
+  final Map<String, int> dayRefund;
 }
 
 sealed class _LedgerListEntry {
@@ -112,6 +121,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 
   late DateTime _selectedMonth;
   int _monthDirection = 1;
+  String? _selectedDateKey;
   _LedgerMonthCache? _monthCache;
 
   @override
@@ -121,14 +131,353 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     _selectedMonth = DateTime(now.year, now.month);
   }
 
-  void _stepMonth(int delta) {
+  void _jumpToMonth(int year, int month) {
+    final next = DateTime(year, month);
+    final current = DateTime(_selectedMonth.year, _selectedMonth.month);
+    if (next == current) return;
     setState(() {
-      _monthDirection = delta >= 0 ? 1 : -1;
-      _selectedMonth = DateTime(
-        _selectedMonth.year,
-        _selectedMonth.month + delta,
-      );
+      _monthDirection = next.isAfter(current) ? 1 : -1;
+      _selectedMonth = next;
+      _selectedDateKey = null;
     });
+  }
+
+  Future<void> _openMonthPicker(
+    BuildContext context, {
+    required _LedgerMonthCache cache,
+    required String bookCurrency,
+  }) async {
+    var pickingYear = _selectedMonth.year;
+    final openCalendarAfter = await showTreazureModalSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final t = TreazureTheme.of(ctx);
+          final now = DateTime.now();
+          final maxHeight = MediaQuery.sizeOf(ctx).height * 0.85;
+          final viewInsetsBottom = MediaQuery.viewInsetsOf(ctx).bottom;
+          return SafeArea(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + viewInsetsBottom),
+              child: Center(
+                heightFactor: 1.0,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 420,
+                    maxHeight: maxHeight,
+                  ),
+                  child: TactileCard(
+                    key: const Key('ledger_month_picker_sheet'),
+                    radius: TreazureTheme.radiusXl,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Text('选择月份', style: t.headlineMd),
+                              const Spacer(),
+                              TextButton(
+                                key: const Key('ledger_calendar_button'),
+                                onPressed: () => Navigator.of(ctx).pop(true),
+                                child: const Text('按日筛选'),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  _jumpToMonth(now.year, now.month);
+                                  Navigator.of(ctx).pop(false);
+                                },
+                                child: const Text('回到本月'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              IconButton(
+                                key: const Key('month_picker_prev_year'),
+                                onPressed: () =>
+                                    setSheetState(() => pickingYear--),
+                                icon: Icon(
+                                  Icons.chevron_left_rounded,
+                                  color: t.ink,
+                                ),
+                              ),
+                              Text(
+                                '$pickingYear 年',
+                                style: t.headlineSm.copyWith(
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                key: const Key('month_picker_next_year'),
+                                onPressed: () =>
+                                    setSheetState(() => pickingYear++),
+                                icon: Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: t.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: 12,
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 4,
+                                  mainAxisSpacing: 8,
+                                  crossAxisSpacing: 8,
+                                  mainAxisExtent: 42,
+                                ),
+                            itemBuilder: (ctx, index) {
+                              final m = index + 1;
+                              final isSelected =
+                                  pickingYear == _selectedMonth.year &&
+                                  m == _selectedMonth.month;
+                              return GestureDetector(
+                                key: Key('month_picker_m_$m'),
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  _jumpToMonth(pickingYear, m);
+                                  Navigator.of(ctx).pop(false);
+                                },
+                                child: Container(
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? t.mint
+                                        : t.surfaceSunken,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: t.ink,
+                                      width: TreazureTheme.strokeHairline,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '$m月',
+                                    style: t.labelMd.copyWith(
+                                      color: isSelected ? t.onAccentInk : t.ink,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (openCalendarAfter == true && context.mounted) {
+      await _openCalendarSheet(context, cache, bookCurrency);
+    }
+  }
+
+  Future<void> _openCalendarSheet(
+    BuildContext context,
+    _LedgerMonthCache cache,
+    String bookCurrency,
+  ) async {
+    final c = widget.controller;
+    final year = _selectedMonth.year;
+    final month = _selectedMonth.month;
+    final daysInMonth = DateTime(year, month + 1, 0).day;
+    final firstWeekday = DateTime(year, month, 1).weekday;
+    final leadingBlanks = firstWeekday - 1;
+
+    final dayGroups = <String, _LedgerDayGroup>{};
+    for (final entry in cache.entries) {
+      if (entry is _DayCardEntry) {
+        dayGroups[entry.group.dateKey] = entry.group;
+      } else if (entry is _DayHeaderEntry) {
+        dayGroups[entry.group.dateKey] = entry.group;
+      }
+    }
+
+    await showTreazureModalSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) {
+        final t = TreazureTheme.of(ctx);
+        final maxHeight = MediaQuery.sizeOf(ctx).height * 0.85;
+        const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Center(
+              heightFactor: 1.0,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 420,
+                  maxHeight: maxHeight,
+                ),
+                child: TactileCard(
+                  key: const Key('ledger_calendar_sheet'),
+                  radius: TreazureTheme.radiusXl,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Text('$year年$month月 · 每日收支日历', style: t.headlineSm),
+                            const Spacer(),
+                            if (_selectedDateKey != null)
+                              TextButton(
+                                onPressed: () {
+                                  setState(() => _selectedDateKey = null);
+                                  Navigator.of(ctx).pop();
+                                },
+                                child: const Text('看全月'),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            for (final w in weekdays)
+                              Expanded(
+                                child: Center(child: Text(w, style: t.labelSm)),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: leadingBlanks + daysInMonth,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 7,
+                                mainAxisSpacing: 6,
+                                crossAxisSpacing: 4,
+                                mainAxisExtent: 48,
+                              ),
+                          itemBuilder: (ctx, index) {
+                            if (index < leadingBlanks) {
+                              return const SizedBox.shrink();
+                            }
+                            final day = index - leadingBlanks + 1;
+                            final keyStr =
+                                '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+                            final group = dayGroups[keyStr];
+                            final hasData = group != null;
+                            final isSelected = _selectedDateKey == keyStr;
+                            final exp = group?.dayExpense[bookCurrency] ?? 0;
+                            final inc = group?.dayIncome[bookCurrency] ?? 0;
+
+                            return GestureDetector(
+                              key: Key('calendar_day_$day'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                setState(() {
+                                  _selectedDateKey = isSelected ? null : keyStr;
+                                });
+                                Navigator.of(ctx).pop();
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? t.mint
+                                      : (hasData ? t.butter : t.surfaceSunken),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isSelected || hasData
+                                        ? t.ink
+                                        : t.divider,
+                                    width: isSelected
+                                        ? TreazureTheme.strokeRegular
+                                        : 1.0,
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      '$day',
+                                      style: t.labelMd.copyWith(
+                                        color: isSelected || hasData
+                                            ? t.onAccentInk
+                                            : t.inkSoft,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                    if (hasData)
+                                      Text(
+                                        c.privacyMasked
+                                            ? '•'
+                                            : (exp > 0
+                                                  ? formatMoney(
+                                                      -exp,
+                                                      currency: bookCurrency,
+                                                    )
+                                                  : (inc > 0
+                                                        ? formatMoney(
+                                                            inc,
+                                                            currency:
+                                                                bookCurrency,
+                                                            signed: true,
+                                                          )
+                                                        : '${group.items.length}笔')),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: t.labelSm.copyWith(
+                                          fontSize: 8.5,
+                                          color: exp > 0
+                                              ? t.onAccentInk
+                                              : t.mintInk,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '点击任意日期可筛选当日账单，再次点击或点「看全月」恢复整月视图。',
+                          style: t.bodySm,
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   _LedgerMonthCache _resolveMonthCache(
@@ -157,8 +506,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     for (final v in views) {
       if (v.row.txType == TxType.expense) {
         expenseByCur[v.accountCurrency] =
-            (expenseByCur[v.accountCurrency] ?? 0) + v.row.amount;
-      } else if (v.row.txType == TxType.income) {
+            (expenseByCur[v.accountCurrency] ?? 0) + v.netExpenseAmount;
+      } else if (v.row.txType == TxType.income && !v.isRefund) {
         incomeByCur[v.accountCurrency] =
             (incomeByCur[v.accountCurrency] ?? 0) + v.row.amount;
       }
@@ -168,19 +517,21 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       grouped.putIfAbsent(key, () => []).add(v);
     }
 
-    final otherCurrencies = <String>{
-      ...expenseByCur.keys,
-      ...incomeByCur.keys,
-    }..remove(bookCurrency);
+    final otherCurrencies = <String>{...expenseByCur.keys, ...incomeByCur.keys}
+      ..remove(bookCurrency);
 
     final entries = <_LedgerListEntry>[];
     for (final entry in grouped.entries) {
       final dayExpense = <String, int>{};
       final dayIncome = <String, int>{};
+      final dayRefund = <String, int>{};
       for (final item in entry.value) {
         if (item.row.txType == TxType.expense) {
           dayExpense[item.accountCurrency] =
-              (dayExpense[item.accountCurrency] ?? 0) + item.row.amount;
+              (dayExpense[item.accountCurrency] ?? 0) + item.netExpenseAmount;
+        } else if (item.isRefund) {
+          dayRefund[item.accountCurrency] =
+              (dayRefund[item.accountCurrency] ?? 0) + item.row.amount;
         } else if (item.row.txType == TxType.income) {
           dayIncome[item.accountCurrency] =
               (dayIncome[item.accountCurrency] ?? 0) + item.row.amount;
@@ -192,6 +543,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         items: List<TransactionViewItem>.unmodifiable(entry.value),
         dayExpense: Map<String, int>.unmodifiable(dayExpense),
         dayIncome: Map<String, int>.unmodifiable(dayIncome),
+        dayRefund: Map<String, int>.unmodifiable(dayRefund),
       );
       if (group.items.length <= _virtualizeDayThreshold) {
         entries.add(_DayCardEntry(group));
@@ -242,7 +594,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
             backgroundColor: t.surface,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
-              side: BorderSide(color: t.ink, width: TreazureTheme.strokeRegular),
+              side: BorderSide(
+                color: t.ink,
+                width: TreazureTheme.strokeRegular,
+              ),
             ),
             title: Text('设置月度预算', style: t.headlineMd),
             content: Column(
@@ -301,6 +656,112 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     );
   }
 
+  List<Widget> _ledgerActions(
+    BuildContext context,
+    TreazureController c,
+    TreazureTheme t,
+  ) => [
+    Semantics(
+      button: true,
+      label: '搜索账单',
+      child: Tooltip(
+        message: '搜索账单',
+        child: SizedBox(
+          width: 38,
+          height: 38,
+          child: TactileCard(
+            key: const Key('ledger_search_button'),
+            radius: TreazureTheme.radiusPill,
+            padding: EdgeInsets.zero,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => SearchFilterPage(controller: c),
+              ),
+            ),
+            child: Center(
+              child: Icon(Icons.search_rounded, size: 19, color: t.ink),
+            ),
+          ),
+        ),
+      ),
+    ),
+    const SizedBox(width: 8),
+    Semantics(
+      button: true,
+      label: '统计分析',
+      child: Tooltip(
+        message: '统计分析',
+        child: SizedBox(
+          width: 38,
+          height: 38,
+          child: TactileCard(
+            key: const Key('ledger_stats_button'),
+            radius: TreazureTheme.radiusPill,
+            padding: EdgeInsets.zero,
+            onTap: () {
+              final onStats = widget.onOpenStatsTab;
+              if (onStats != null) {
+                onStats();
+              } else {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => StatsPage(controller: c)),
+                );
+              }
+            },
+            child: Center(
+              child: Icon(
+                Icons.pie_chart_outline_rounded,
+                size: 19,
+                color: t.ink,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+    const SizedBox(width: 8),
+    Semantics(
+      button: true,
+      label: '个人中心',
+      child: Tooltip(
+        message: '个人中心',
+        child: SizedBox(
+          width: 38,
+          height: 38,
+          child: TactileCard(
+            key: const Key('ledger_profile_button'),
+            radius: TreazureTheme.radiusPill,
+            padding: EdgeInsets.zero,
+            onTap: () {
+              final onProfile = widget.onOpenProfileTab;
+              if (onProfile != null) {
+                onProfile();
+              } else {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => ProfileMinePage(controller: c),
+                  ),
+                );
+              }
+            },
+            child: Center(
+              child: Badge.count(
+                isLabelVisible:
+                    c.openConflicts.isNotEmpty || c.totalRejectedCount > 0,
+                count: c.openConflicts.length + c.totalRejectedCount,
+                child: Icon(
+                  Icons.person_outline_rounded,
+                  size: 19,
+                  color: t.ink,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
@@ -313,479 +774,512 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         final syncState = c.currentSyncState;
         final readOnly = c.isReadOnlyBook;
 
-    if (book == null && entry == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(TreazureTheme.spaceLg),
-          child: TactileCard(
-            radius: TreazureTheme.radiusXl,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const LuoIllustration(
-                  asset: LuoAsset.ledgerStackLuoXiaohei,
-                  width: 140,
-                  height: 96,
+        if (book == null && entry == null) {
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Row(
+                  key: const Key('ledger_top_bar'),
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: _ledgerActions(context, c, t),
                 ),
-                const SizedBox(height: 12),
-                Text('还没有打开的账本', style: t.headlineMd),
-                const SizedBox(height: 6),
-                Text(
-                  '新建一本个人或家庭账本，离线也能立刻记账',
-                  style: t.bodySm,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 16),
-                TactileButton(
-                  key: const Key('empty_create_book_button'),
-                  label: '创建或加入账本',
-                  expanded: true,
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => BooksManagementPage(controller: c),
+              ),
+              Expanded(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(TreazureTheme.spaceLg),
+                    child: TactileCard(
+                      radius: TreazureTheme.radiusXl,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const LuoIllustration(
+                            asset: LuoAsset.ledgerStackLuoXiaohei,
+                            width: 140,
+                            height: 96,
+                          ),
+                          const SizedBox(height: 12),
+                          Text('还没有打开的账本', style: t.headlineMd),
+                          const SizedBox(height: 6),
+                          Text(
+                            '新建一本个人或家庭账本，离线也能立刻记账',
+                            style: t.bodySm,
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          TactileButton(
+                            key: const Key('empty_create_book_button'),
+                            label: '创建或加入账本',
+                            expanded: true,
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    BooksManagementPage(controller: c),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
+              ),
+            ],
+          );
+        }
 
-    final bookId = book?.id ?? entry!.bookId;
-    final bookName = book?.name ?? entry?.displayName ?? '当前账本';
-    final bookCurrency = book?.currency ?? 'CNY';
-    final isShared = (entry?.memberCount ?? 1) > 1;
-    final cache = _resolveMonthCache(c, bookId, bookCurrency);
+        final bookId = book?.id ?? entry!.bookId;
+        final bookName = book?.name ?? entry?.displayName ?? '当前账本';
+        final bookCurrency = book?.currency ?? 'CNY';
+        final cache = _resolveMonthCache(c, bookId, bookCurrency);
 
-    final monthExpense = cache.expenseByCur[bookCurrency] ?? 0;
-    final monthIncome = cache.incomeByCur[bookCurrency] ?? 0;
-    final monthNet = monthIncome - monthExpense;
-    final otherCurrencies = cache.otherCurrencies;
+        final monthExpense = cache.expenseByCur[bookCurrency] ?? 0;
+        final monthIncome = cache.incomeByCur[bookCurrency] ?? 0;
+        final monthNet = monthIncome - monthExpense;
+        final otherCurrencies = cache.otherCurrencies;
 
-    final budget = c.monthlyBudgetFor(bookId);
-    final remainingPct = (budget != null && budget > 0)
-        ? integerPercent((budget - monthExpense).clamp(0, budget), budget)
-        : null;
+        final budget = c.monthlyBudgetFor(bookId);
+        final remainingPct = (budget != null && budget > 0)
+            ? integerPercent((budget - monthExpense).clamp(0, budget), budget)
+            : null;
 
-    final pendingCount = c.pendingTransactionCount;
-    final monthKey =
-        '${_selectedMonth.year}_${_selectedMonth.month}_${c.privacyMasked}';
+        final pendingCount = c.pendingTransactionCount;
+        final monthKey =
+            '${_selectedMonth.year}_${_selectedMonth.month}_${c.privacyMasked}';
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final incomeBoxBg = readOnly
+            ? t.readOnlySurface
+            : (isDark ? const Color(0xFF243A24) : const Color(0xFFE0F5DA));
+        final expenseBoxBg = readOnly
+            ? t.readOnlySurface
+            : (isDark ? const Color(0xFF3E2D20) : const Color(0xFFFDE6CF));
 
-    return TreazureRefreshBox(
-      enabled: !readOnly && !c.isGuest,
-      onRefresh: () async {
-        await c.syncNow();
-      },
-      child: CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: ClampingScrollPhysics(),
-        ),
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        return Column(
+          children: [
+            // 1. 正式稿固定顶栏（node 3:2）：左侧日期胶囊 + 右侧同高 38×38 搜索 / 统计 / 个人入口（列表滚动时常驻可点）
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              child: Row(
+                key: const Key('ledger_top_bar'),
                 children: [
-                  // 1. 顶部账本切换 + 嘿咻同步状态胶囊 + 搜索圆钮
-                  Row(
-                    children: [
-                      Flexible(
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 112,
+                        maxWidth: 136,
+                      ),
+                      child: SizedBox(
+                        height: 38,
                         child: TactileCard(
-                          key: const Key('ledger_book_switcher'),
+                          key: const Key('hero_month_picker'),
                           radius: TreazureTheme.radiusPill,
-                          padding: const EdgeInsets.fromLTRB(8, 5, 12, 5),
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  BooksManagementPage(controller: c),
-                            ),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          onTap: () => _openMonthPicker(
+                            context,
+                            cache: cache,
+                            bookCurrency: bookCurrency,
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const LuoIllustration(
-                                asset: LuoAsset.luoXiaoheiSit,
-                                width: 26,
-                                height: 26,
-                              ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  '$bookName · $bookCurrency ▾',
-                                  style: t.labelLg,
-                                  overflow: TextOverflow.ellipsis,
+                          child: Center(
+                            child: TreazureDirectionalSwitcher(
+                              direction: _monthDirection,
+                              duration: const Duration(milliseconds: 160),
+                              child: Text(
+                                '${_selectedMonth.year}年${_selectedMonth.month}月 ▾',
+                                key: ValueKey(
+                                  'hero_m_${_selectedMonth.year}_${_selectedMonth.month}',
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.labelMd.copyWith(
+                                  color: t.ink,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (isShared) ...[
-                        const SizedBox(width: 6),
-                        GestureDetector(
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => BookMembersPage(controller: c),
                             ),
                           ),
-                          child: StatusPill(
-                            label: '${entry?.memberCount ?? 1}人',
-                            accentColor: t.lavenderSoft,
-                            icon: Icons.people_outline,
-                            readOnly: readOnly,
-                          ),
-                        ),
-                      ],
-                      const Spacer(),
-                      _SyncHeaderPill(
-                        readOnly: readOnly,
-                        isGuest: c.isGuest,
-                        pendingCount: pendingCount,
-                        pauseReason: syncState?.pauseReason,
-                        onTap: widget.onOpenSyncTab,
-                      ),
-                      const SizedBox(width: 8),
-                      TactileCard(
-                        key: const Key('ledger_search_button'),
-                        radius: TreazureTheme.radiusPill,
-                        padding: const EdgeInsets.all(8),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => SearchFilterPage(controller: c),
-                          ),
-                        ),
-                        child: Icon(Icons.search_rounded, size: 20, color: t.ink),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-
-                  // 弱网退避 / 软校准状态条
-                  _buildSyncStrip(
-                    context,
-                    pendingCount: pendingCount,
-                    readOnly: readOnly,
-                    syncState: syncState,
-                  ),
-
-                  // 待确认冲突常驻横幅（v1-01 / v1-11）
-                  if (c.openConflicts.isNotEmpty)
-                    StickyBanner(
-                      title: '有 ${c.openConflicts.length} 笔账单有两个版本，需要你确认合并',
-                      subtitle: '其余正常账单和日常记账不受影响，点此并排查看双方修改。',
-                      accentColor: t.butter,
-                      icon: Icons.compare_arrows_rounded,
-                      actionLabel: '查看待处理冲突',
-                      onAction: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => ConflictsPage(controller: c),
                         ),
                       ),
                     ),
-
-                  // 无法同步记录常驻横幅（v1-19）
-                  if (c.totalRejectedCount > 0)
-                    StickyBanner(
-                      title: '有 ${c.totalRejectedCount} 条记录暂时无法上传，需要修正',
-                      subtitle: '不会阻塞其余正常账单同步，点此一键定位并修正。',
-                      accentColor: t.coralSoft,
-                      icon: Icons.build_circle_outlined,
-                      actionLabel: '去定位修正',
-                      onAction: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => RejectedRowsPage(controller: c),
-                        ),
-                      ),
-                    ),
-
-                  // 2. 签名罗小黑黑猫耳朵月度 Hero 卡
-                  CatEarHeroCard(
-                    readOnly: readOnly,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // 顶行：< 月份 > + 小罗小黑 & 结余胶囊
-                        Row(
+                  ),
+                  const SizedBox(width: 8),
+                  const Spacer(),
+                  ..._ledgerActions(context, c, t),
+                ],
+              ),
+            ),
+            Expanded(
+              child: TreazureRefreshBox(
+                enabled: !readOnly && !c.isGuest,
+                onRefresh: () async {
+                  await c.syncNow();
+                },
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: ClampingScrollPhysics(),
+                  ),
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: readOnly
-                                    ? t.readOnlyInk.withValues(alpha: 0.14)
-                                    : const Color(0xFFFFF8C8).withValues(
-                                        alpha: 0.12,
-                                      ),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: readOnly
-                                      ? t.readOnlyInk.withValues(alpha: 0.4)
-                                      : const Color(0xFFCEC89B).withValues(
-                                          alpha: 0.4,
-                                        ),
+                            // 弱网退避 / 软校准状态条
+                            _buildSyncStrip(
+                              context,
+                              pendingCount: pendingCount,
+                              readOnly: readOnly,
+                              syncState: syncState,
+                            ),
+
+                            // 待确认冲突常驻横幅（v1-01 / v1-11）
+                            if (c.openConflicts.isNotEmpty)
+                              StickyBanner(
+                                title:
+                                    '有 ${c.openConflicts.length} 笔账单有两个版本，需要你确认合并',
+                                subtitle: '其余正常账单和日常记账不受影响，点此并排查看双方修改。',
+                                accentColor: t.butter,
+                                icon: Icons.compare_arrows_rounded,
+                                actionLabel: '查看待处理冲突',
+                                onAction: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        ConflictsPage(controller: c),
+                                  ),
                                 ),
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  GestureDetector(
-                                    key: const Key('hero_prev_month'),
-                                    onTap: () => _stepMonth(-1),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                      ),
-                                      child: Text(
-                                        '<',
-                                        style: t.labelMd.copyWith(
-                                          color: readOnly
-                                              ? t.readOnlyInk
-                                              : const Color(0xFFFFDEA2),
-                                        ),
-                                      ),
-                                    ),
+
+                            // 无法同步记录常驻横幅（v1-19）
+                            if (c.totalRejectedCount > 0)
+                              StickyBanner(
+                                title:
+                                    '有 ${c.totalRejectedCount} 条记录暂时无法上传，需要修正',
+                                subtitle: '不会阻塞其余正常账单同步，点此一键定位并修正。',
+                                accentColor: t.coralSoft,
+                                icon: Icons.build_circle_outlined,
+                                actionLabel: '去定位修正',
+                                onAction: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        RejectedRowsPage(controller: c),
                                   ),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                    ),
-                                    child: TreazureDirectionalSwitcher(
-                                      direction: _monthDirection,
-                                      duration: const Duration(
-                                        milliseconds: 160,
+                                ),
+                              ),
+
+                            // 2. 正式稿异形月度 Hero 卡（奶油黄 + 罗小黑与嘿咻 + 左上角账本切换 + 居中月结余 + 等宽浅绿/浅杏收支 + 预算条）
+                            NotchedMascotHeroCard(
+                              key: const Key('ledger_hero_card'),
+                              readOnly: readOnly,
+                              backgroundColor: t.butter,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  // 卡片左上角可切换账本胶囊（仅展示账本名，不放同步/人数/笔数噪音）
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 196,
                                       ),
-                                      child: Text(
-                                        '${_selectedMonth.year}年${_selectedMonth.month}月',
-                                        key: ValueKey(
-                                          'hero_m_${_selectedMonth.year}_${_selectedMonth.month}',
+                                      child: TactileCard(
+                                        key: const Key('ledger_book_switcher'),
+                                        radius: TreazureTheme.radiusPill,
+                                        padding: const EdgeInsets.fromLTRB(
+                                          7,
+                                          4,
+                                          10,
+                                          4,
                                         ),
-                                        style: t.labelMd.copyWith(
-                                          color: readOnly
-                                              ? t.readOnlyInk
-                                              : const Color(0xFFFFFFFF),
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
+                                        onTap: () => Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => BooksManagementPage(
+                                              controller: c,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const LuoIllustration(
+                                              asset: LuoAsset.luoXiaoheiSit,
+                                              width: 18,
+                                              height: 18,
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Flexible(
+                                              child: Text(
+                                                '$bookName ▾',
+                                                style: t.labelMd.copyWith(
+                                                  color: t.ink,
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
                                           ],
                                         ),
                                       ),
                                     ),
                                   ),
-                                  GestureDetector(
-                                    key: const Key('hero_next_month'),
-                                    onTap: () => _stepMonth(1),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                      ),
-                                      child: Text(
-                                        '>',
-                                        style: t.labelMd.copyWith(
-                                          color: readOnly
-                                              ? t.readOnlyInk
-                                              : const Color(0xFFFFDEA2),
-                                        ),
-                                      ),
+                                  const SizedBox(height: 12),
+
+                                  // 居中月结余（无下划分隔线）
+                                  Text(
+                                    readOnly ? '副本定格月结余' : '月结余',
+                                    textAlign: TextAlign.center,
+                                    style: t.labelMd.copyWith(
+                                      color: readOnly
+                                          ? t.readOnlyInk
+                                          : t.onAccentInk.withValues(
+                                              alpha: 0.7,
+                                            ),
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  const LuoIllustration(
-                                    asset: LuoAsset.luoXiaoheiSit,
-                                    width: 26,
-                                    height: 26,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 4,
+                                  const SizedBox(height: 4),
+                                  Center(
+                                    child: TreazureDirectionalSwitcher(
+                                      direction: _monthDirection,
+                                      duration: const Duration(
+                                        milliseconds: 160,
                                       ),
-                                      decoration: BoxDecoration(
-                                        color: readOnly
-                                            ? t.readOnlySurface
-                                            : t.mint,
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                        border: Border.all(
-                                          color: readOnly
-                                              ? t.readOnlyInk
-                                              : t.ink,
-                                        ),
-                                      ),
-                                      child: TreazureDirectionalSwitcher(
-                                        direction: _monthDirection,
-                                        duration: const Duration(
-                                          milliseconds: 160,
-                                        ),
+                                      child: FittedBox(
+                                        key: ValueKey('net_fit_$monthKey'),
+                                        fit: BoxFit.scaleDown,
                                         child: c.privacyMasked
                                             ? Text(
-                                                '结余 ****',
+                                                '****',
                                                 key: const ValueKey(
                                                   'net_masked',
                                                 ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: t.labelMd.copyWith(
+                                                style: t.amountXl.copyWith(
                                                   color: readOnly
                                                       ? t.readOnlyInk
                                                       : t.onAccentInk,
                                                 ),
                                               )
-                                            : Text(
-                                                '结余 ${formatMoney(monthNet, currency: bookCurrency, signed: true)}',
-                                                key: ValueKey('net_$monthKey'),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: t.labelMd.copyWith(
-                                                  color: readOnly
-                                                      ? t.readOnlyInk
-                                                      : t.onAccentInk,
-                                                  fontFeatures: const [
-                                                    FontFeature.tabularFigures(),
-                                                  ],
+                                            : MoneyText(
+                                                key: const Key(
+                                                  'ledger_balance_amount',
                                                 ),
+                                                minorUnits: monthNet,
+                                                currency: bookCurrency,
+                                                size: MoneySize.xl,
+                                                textAlign: TextAlign.center,
+                                                color: readOnly
+                                                    ? t.readOnlyInk
+                                                    : t.onAccentInk,
                                               ),
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
 
-                        // 主指标：本月支出 + 喝咖啡罗小黑（严格并排不遮挡数字）
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    readOnly ? '副本定格本月支出' : '本月支出',
-                                    style: t.labelMd.copyWith(
-                                      color: readOnly
-                                          ? t.readOnlyInk
-                                          : const Color(0xFFFFF8C8),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  TreazureDirectionalSwitcher(
-                                    direction: _monthDirection,
-                                    alignment: Alignment.centerLeft,
-                                    duration: const Duration(milliseconds: 160),
-                                    child: c.privacyMasked
-                                        ? Text(
-                                            '****',
-                                            key: const ValueKey('exp_masked'),
-                                            style: t.amountXl.copyWith(
-                                              color: readOnly
-                                                  ? t.readOnlyInk
-                                                  : Colors.white,
-                                            ),
-                                          )
-                                        : MoneyText(
-                                            key: ValueKey('exp_$monthKey'),
-                                            minorUnits: monthExpense,
-                                            currency: bookCurrency,
-                                            size: MoneySize.xl,
-                                            color: readOnly
-                                                ? t.readOnlyInk
-                                                : Colors.white,
-                                          ),
-                                  ),
                                   if (otherCurrencies.isNotEmpty) ...[
                                     const SizedBox(height: 6),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 4,
-                                      children: [
-                                        for (final cur in otherCurrencies)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white.withValues(
-                                                alpha: 0.12,
+                                    Center(
+                                      child: Wrap(
+                                        alignment: WrapAlignment.center,
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          for (final cur in otherCurrencies)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 2,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: t.surface.withValues(
+                                                  alpha: 0.72,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                                border: Border.all(
+                                                  color: t.ink.withValues(
+                                                    alpha: 0.25,
+                                                  ),
+                                                ),
                                               ),
-                                              borderRadius:
-                                                  BorderRadius.circular(999),
-                                            ),
-                                            child: Text(
-                                              c.privacyMasked
-                                                  ? '$cur ****'
-                                                  : '支 ${formatMoney(cache.expenseByCur[cur] ?? 0, currency: cur)} · 收 ${formatMoney(cache.incomeByCur[cur] ?? 0, currency: cur)}',
-                                              style: t.labelSm.copyWith(
-                                                color: const Color(0xFFFFF8C8),
+                                              child: Text(
+                                                c.privacyMasked
+                                                    ? '$cur ****'
+                                                    : '收 ${formatMoney(cache.incomeByCur[cur] ?? 0, currency: cur)} · 支 ${formatMoney(cache.expenseByCur[cur] ?? 0, currency: cur)}',
+                                                style: t.labelSm.copyWith(
+                                                  color: t.onAccentInk,
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                      ],
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            const LuoIllustration(
-                              asset: LuoAsset.luoXiaoheiCoffee,
-                              width: 86,
-                              height: 86,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        // 底部：本月收入 + 预算进度条
-                        Container(
-                          padding: const EdgeInsets.only(top: 12),
-                          decoration: BoxDecoration(
-                            border: Border(
-                              top: BorderSide(
-                                color: (readOnly
-                                        ? t.readOnlyInk
-                                        : const Color(0xFFCEC89B))
-                                    .withValues(alpha: 0.25),
-                              ),
-                            ),
-                          ),
-                          child: Column(
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      c.privacyMasked
-                                          ? '本月收入 ****'
-                                          : '本月收入 ${formatMoney(monthIncome, currency: bookCurrency)}',
-                                      style: t.labelMd.copyWith(
-                                        color: readOnly
-                                            ? t.readOnlyInk
-                                            : const Color(0xFFA3E496),
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
                                         ],
                                       ),
                                     ),
+                                  ],
+                                  const SizedBox(height: 14),
+
+                                  // 等宽浅绿月收入 & 浅杏月支出卡片
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Container(
+                                          key: const Key('ledger_income_card'),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 10,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: incomeBoxBg,
+                                            borderRadius: BorderRadius.circular(
+                                              14,
+                                            ),
+                                            border: Border.all(
+                                              color: readOnly
+                                                  ? t.readOnlyInk.withValues(
+                                                      alpha: 0.35,
+                                                    )
+                                                  : t.ink.withValues(
+                                                      alpha: 0.16,
+                                                    ),
+                                            ),
+                                          ),
+                                          child: Column(
+                                            children: [
+                                              Text(
+                                                '月收入',
+                                                style: t.labelSm.copyWith(
+                                                  color: readOnly
+                                                      ? t.readOnlyInk
+                                                      : t.inkSoft,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              TreazureDirectionalSwitcher(
+                                                direction: _monthDirection,
+                                                duration: const Duration(
+                                                  milliseconds: 160,
+                                                ),
+                                                child: FittedBox(
+                                                  key: ValueKey(
+                                                    'inc_fit_$monthKey',
+                                                  ),
+                                                  fit: BoxFit.scaleDown,
+                                                  child: c.privacyMasked
+                                                      ? Text(
+                                                          '****',
+                                                          key: const ValueKey(
+                                                            'inc_masked',
+                                                          ),
+                                                          style: t.amountMd
+                                                              .copyWith(
+                                                                color: readOnly
+                                                                    ? t.readOnlyInk
+                                                                    : t.mintInk,
+                                                              ),
+                                                        )
+                                                      : MoneyText(
+                                                          key: const Key(
+                                                            'ledger_income_amount',
+                                                          ),
+                                                          minorUnits:
+                                                              monthIncome,
+                                                          currency:
+                                                              bookCurrency,
+                                                          size: MoneySize.md,
+                                                          color: readOnly
+                                                              ? t.readOnlyInk
+                                                              : t.mintInk,
+                                                        ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Container(
+                                          key: const Key('ledger_expense_card'),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 10,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: expenseBoxBg,
+                                            borderRadius: BorderRadius.circular(
+                                              14,
+                                            ),
+                                            border: Border.all(
+                                              color: readOnly
+                                                  ? t.readOnlyInk.withValues(
+                                                      alpha: 0.35,
+                                                    )
+                                                  : t.ink.withValues(
+                                                      alpha: 0.16,
+                                                    ),
+                                            ),
+                                          ),
+                                          child: Column(
+                                            children: [
+                                              Text(
+                                                '月支出',
+                                                style: t.labelSm.copyWith(
+                                                  color: readOnly
+                                                      ? t.readOnlyInk
+                                                      : t.inkSoft,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              TreazureDirectionalSwitcher(
+                                                direction: _monthDirection,
+                                                duration: const Duration(
+                                                  milliseconds: 160,
+                                                ),
+                                                child: FittedBox(
+                                                  key: ValueKey(
+                                                    'exp_fit_$monthKey',
+                                                  ),
+                                                  fit: BoxFit.scaleDown,
+                                                  child: c.privacyMasked
+                                                      ? Text(
+                                                          '****',
+                                                          key: const ValueKey(
+                                                            'exp_masked',
+                                                          ),
+                                                          style: t.amountMd.copyWith(
+                                                            color: readOnly
+                                                                ? t.readOnlyInk
+                                                                : t.onAccentInk,
+                                                          ),
+                                                        )
+                                                      : MoneyText(
+                                                          key: const Key(
+                                                            'ledger_expense_amount',
+                                                          ),
+                                                          minorUnits:
+                                                              monthExpense,
+                                                          currency:
+                                                              bookCurrency,
+                                                          size: MoneySize.md,
+                                                          color: readOnly
+                                                              ? t.readOnlyInk
+                                                              : t.onAccentInk,
+                                                        ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
+                                  const SizedBox(height: 12),
+
+                                  // 月度预算与进度条
                                   GestureDetector(
+                                    key: const Key('ledger_budget_bar'),
+                                    behavior: HitTestBehavior.opaque,
                                     onTap: readOnly
                                         ? null
                                         : () => _openBudgetDialog(
@@ -794,25 +1288,97 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                                             bookCurrency,
                                             budget,
                                           ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
+                                    child: Column(
                                       children: [
-                                        if (!readOnly) ...[
-                                          const TwinkleStar(size: 11),
-                                          const SizedBox(width: 4),
-                                        ],
-                                        Text(
-                                          remainingPct == null
-                                              ? (readOnly
-                                                    ? '只读副本'
-                                                    : '设置月度预算 ▾')
-                                              : (monthExpense > budget!
-                                                    ? '已超本月预算'
-                                                    : '预算充裕 · 剩余 $remainingPct%'),
-                                          style: t.labelSm.copyWith(
-                                            color: readOnly
-                                                ? t.readOnlyInk
-                                                : const Color(0xFFFFF8C8),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                budget == null
+                                                    ? '月度预算 未设置'
+                                                    : (c.privacyMasked
+                                                          ? '月度预算 ****'
+                                                          : '月度预算 ${formatMoney(budget, currency: bookCurrency)}'),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: t.labelSm.copyWith(
+                                                  color: readOnly
+                                                      ? t.readOnlyInk
+                                                      : t.onAccentInk
+                                                            .withValues(
+                                                              alpha: 0.78,
+                                                            ),
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              remainingPct == null
+                                                  ? (readOnly
+                                                        ? '只读副本'
+                                                        : '设置预算 ▾')
+                                                  : (monthExpense > budget!
+                                                        ? '已超预算'
+                                                        : '剩余 $remainingPct%'),
+                                              style: t.labelSm.copyWith(
+                                                color: readOnly
+                                                    ? t.readOnlyInk
+                                                    : (remainingPct != null &&
+                                                              monthExpense >
+                                                                  budget!
+                                                          ? t.coralInk
+                                                          : t.mintInk),
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          height: 10,
+                                          decoration: BoxDecoration(
+                                            color: t.surface,
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                            border: Border.all(
+                                              color: readOnly
+                                                  ? t.readOnlyInk
+                                                  : t.ink,
+                                              width: 1.6,
+                                            ),
+                                          ),
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                            child: Align(
+                                              alignment: Alignment.centerLeft,
+                                              child: AnimatedFractionallySizedBox(
+                                                duration: const Duration(
+                                                  milliseconds: 200,
+                                                ),
+                                                curve: Curves.easeOutCubic,
+                                                widthFactor:
+                                                    remainingPct == null
+                                                    ? 0.0
+                                                    : ((100 - remainingPct) /
+                                                              100.0)
+                                                          .clamp(0.06, 1.0),
+                                                child: Container(
+                                                  color: readOnly
+                                                      ? t.readOnlyInk
+                                                      : (budget != null &&
+                                                                monthExpense >
+                                                                    budget
+                                                            ? t.coral
+                                                            : t.mint),
+                                                ),
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -820,146 +1386,181 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 8),
-                              Container(
-                                height: 10,
-                                padding: const EdgeInsets.all(2),
-                                decoration: BoxDecoration(
-                                  color: (readOnly
-                                          ? t.readOnlyInk
-                                          : const Color(0xFFFFF8C8))
-                                      .withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(999),
+                            ),
+                            if (_selectedDateKey != null) ...[
+                              const SizedBox(height: 10),
+                              TactileCard(
+                                key: const Key('ledger_day_filter_banner'),
+                                backgroundColor: t.butter,
+                                radius: TreazureTheme.radiusPill,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
                                 ),
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: AnimatedFractionallySizedBox(
-                                    duration: const Duration(
-                                      milliseconds: 200,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.calendar_today_rounded,
+                                      size: 16,
+                                      color: t.onAccentInk,
                                     ),
-                                    curve: Curves.easeOutCubic,
-                                    widthFactor: remainingPct == null
-                                        ? 0.57
-                                        : (remainingPct / 100.0).clamp(
-                                            0.05,
-                                            1.0,
-                                          ),
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: readOnly
-                                              ? [
-                                                  t.readOnlyInk,
-                                                  t.readOnlySurface,
-                                                ]
-                                              : const [
-                                                  Color(0xFFA3E496),
-                                                  Color(0xFFFFF8C8),
-                                                ],
-                                        ),
-                                        borderRadius: BorderRadius.circular(
-                                          999,
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        '仅看 ${formatDayHeaderWithWeekday(_selectedDateKey!)} 的账单',
+                                        style: t.labelMd.copyWith(
+                                          color: t.onAccentInk,
                                         ),
                                       ),
                                     ),
-                                  ),
+                                    GestureDetector(
+                                      key: const Key('ledger_clear_day_filter'),
+                                      onTap: () => setState(
+                                        () => _selectedDateKey = null,
+                                      ),
+                                      child: Text(
+                                        '看全月',
+                                        style: t.labelMd.copyWith(
+                                          color: t.mintInk,
+                                          decoration: TextDecoration.underline,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
-                          ),
+                            const SizedBox(height: 14),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
+
+                    // 3. 按本地日期分组的虚拟化流水列表（支持日历单日筛选）
+                    ..._buildFilteredListSlivers(
+                      context,
+                      cache: cache,
+                      readOnly: readOnly,
+                      controller: c,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  List<Widget> _buildFilteredListSlivers(
+    BuildContext context, {
+    required _LedgerMonthCache cache,
+    required bool readOnly,
+    required TreazureController controller,
+  }) {
+    final t = TreazureTheme.of(context);
+    final selectedDay = _selectedDateKey;
+    final visibleEntries = selectedDay == null
+        ? cache.entries
+        : cache.entries
+              .where((entry) {
+                return switch (entry) {
+                  _DayCardEntry(:final group) => group.dateKey == selectedDay,
+                  _DayHeaderEntry(:final group) => group.dateKey == selectedDay,
+                  _VirtualTxRowEntry(:final item) =>
+                    (item.localDate.isNotEmpty
+                            ? item.localDate
+                            : localDateKey(
+                                item.row.occurredAtMs,
+                                item.row.tzOffsetMin,
+                              )) ==
+                        selectedDay,
+                };
+              })
+              .toList(growable: false);
+
+    if (visibleEntries.isEmpty) {
+      return [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 112),
+          sliver: SliverToBoxAdapter(
+            child: TactileCard(
+              readOnly: readOnly,
+              radius: TreazureTheme.radiusXl,
+              child: Column(
+                children: [
+                  const LuoIllustration(
+                    asset: LuoAsset.luoXiaoheiSit,
+                    width: 82,
+                    height: 82,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 8),
+                  Text(
+                    selectedDay == null ? '本月还没有账单' : '当天没有账单记录',
+                    style: t.headlineSm,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    selectedDay != null
+                        ? '点击上方「看全月」可回到整月流水，或直接记一笔'
+                        : (readOnly
+                              ? '这本只读副本在 ${_selectedMonth.year}年${_selectedMonth.month}月 暂无记录'
+                              : '点下方中间的罗小黑「记一笔」，三秒就能记完'),
+                    style: t.bodySm,
+                    textAlign: TextAlign.center,
+                  ),
+                  if (!readOnly) ...[
+                    const SizedBox(height: 12),
+                    TactileButton(
+                      label: '记一笔',
+                      expanded: true,
+                      onPressed: () => showTransactionEditorSheet(
+                        context,
+                        controller: controller,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
+        ),
+      ];
+    }
 
-          // 3. 按本地日期分组的虚拟化流水列表
-          if (cache.entries.isEmpty)
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 112),
-              sliver: SliverToBoxAdapter(
-                child: TactileCard(
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 112),
+        sliver: SliverList.builder(
+          itemCount: visibleEntries.length,
+          itemBuilder: (context, index) {
+            final entryItem = visibleEntries[index];
+            switch (entryItem) {
+              case _DayCardEntry(:final group):
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: _buildDaySection(context, group, readOnly),
+                );
+              case _DayHeaderEntry(:final group):
+                return _buildDayHeader(context, group);
+              case _VirtualTxRowEntry(
+                :final item,
+                :final isFirst,
+                :final isLast,
+              ):
+                return _buildVirtualizedTxRow(
+                  context,
+                  item: item,
                   readOnly: readOnly,
-                  radius: TreazureTheme.radiusXl,
-                  child: Column(
-                    children: [
-                      const LuoIllustration(
-                        asset: LuoAsset.luoXiaoheiSit,
-                        width: 82,
-                        height: 82,
-                      ),
-                      const SizedBox(height: 8),
-                      Text('本月还没有账单', style: t.headlineSm),
-                      const SizedBox(height: 4),
-                      Text(
-                        readOnly
-                            ? '这本只读副本在 ${_selectedMonth.year}年${_selectedMonth.month}月 暂无记录'
-                            : '点下方中间的罗小黑「记一笔」，三秒就能记完',
-                        style: t.bodySm,
-                        textAlign: TextAlign.center,
-                      ),
-                      if (!readOnly) ...[
-                        const SizedBox(height: 12),
-                        TactileButton(
-                          label: '记一笔',
-                          expanded: true,
-                          onPressed: () => Navigator.of(context).push(
-                            TreazureModalPageRoute(
-                              builder: (_) =>
-                                  TransactionEditorPage(controller: c),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 112),
-              sliver: SliverList.builder(
-                itemCount: cache.entries.length,
-                itemBuilder: (context, index) {
-                  final entryItem = cache.entries[index];
-                  switch (entryItem) {
-                    case _DayCardEntry(:final group):
-                      return RepaintBoundary(
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
-                          child: _buildDaySection(context, group, readOnly),
-                        ),
-                      );
-                    case _DayHeaderEntry(:final group):
-                      return _buildDayHeader(context, group);
-                    case _VirtualTxRowEntry(
-                      :final item,
-                      :final isFirst,
-                      :final isLast,
-                    ):
-                      return RepaintBoundary(
-                        child: _buildVirtualizedTxRow(
-                          context,
-                          item: item,
-                          readOnly: readOnly,
-                          isFirst: isFirst,
-                          isLast: isLast,
-                        ),
-                      );
-                  }
-                },
-              ),
-            ),
-        ],
+                  isFirst: isFirst,
+                  isLast: isLast,
+                );
+            }
+          },
+        ),
       ),
-    );
-      },
-    );
+    ];
   }
 
   Widget _buildDayHeader(BuildContext context, _LedgerDayGroup group) {
@@ -967,21 +1568,23 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     final c = widget.controller;
     final summaryParts = <String>[
       for (final e in group.dayIncome.entries)
-        '收 ${c.privacyMasked ? '****' : formatMoney(e.value, currency: e.key)}',
+        '收入 ${c.privacyMasked ? '****' : formatMoney(e.value, currency: e.key)}',
       for (final e in group.dayExpense.entries)
-        '支 ${c.privacyMasked ? '****' : formatMoney(e.value, currency: e.key)}',
+        '支出 ${c.privacyMasked ? '****' : formatMoney(e.value, currency: e.key)}',
+      for (final e in group.dayRefund.entries)
+        '退款 ${c.privacyMasked ? '****' : formatMoney(e.value, currency: e.key)}',
     ];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
       child: Row(
         children: [
           Text(group.headerLabel, style: t.labelLg),
-          const Spacer(),
+          const SizedBox(width: 8),
           if (summaryParts.isNotEmpty)
-            Flexible(
+            Expanded(
               child: Text(
-                summaryParts.join('  '),
-                style: t.labelMd.copyWith(
+                summaryParts.join(' · '),
+                style: t.labelSm.copyWith(
                   color: t.inkSoft,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -1030,7 +1633,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           child: Column(
             children: [
               for (var i = 0; i < group.items.length; i++) ...[
-                if (i > 0) Divider(height: 1, thickness: 1.5, color: t.divider),
+                if (i > 0) Divider(height: 1, thickness: 1.2, color: t.divider),
                 _buildTxRow(context, group.items[i], readOnly),
               ],
             ],
@@ -1071,9 +1674,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           child: Row(
             children: [
               const Expanded(
-                child: Text(
-                  '检测到长时间未同步，正在为您校准账本数据；本机未上传的账单已安全保留，校准后自动上传',
-                ),
+                child: Text('检测到长时间未同步，正在为您校准账本数据；本机未上传的账单已安全保留，校准后自动上传'),
               ),
               const SizedBox(width: 8),
               StatusPill(label: '校准中', accentColor: t.surface),
@@ -1090,257 +1691,20 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     TransactionViewItem item,
     bool readOnly,
   ) {
-    final t = TreazureTheme.of(context);
     final c = widget.controller;
     final row = item.row;
-    final isExpense = row.txType == TxType.expense;
-    final isIncome = row.txType == TxType.income;
-    final isTransfer = row.txType == TxType.transfer;
-    final actorName = row.createdByName ?? c.currentDisplayName;
-    final isSharedBook = (c.activeBookEntry?.memberCount ?? 1) > 1;
-
-    final candyBg = isTransfer
-        ? t.lavender
-        : categoryCandyColor(item.categoryColorHex, item.categoryIcon);
-
-    final subtitleParts = <String>[
-      if (isTransfer)
-        '${item.accountName} → ${item.toAccountName ?? ''}'
-      else
-        item.accountName,
-      if (row.note != null && row.note!.trim().isNotEmpty) row.note!.trim(),
-    ];
-
-    return InkWell(
+    return TreazureTransactionRow(
+      item: item,
+      readOnly: readOnly,
+      privacyMasked: c.privacyMasked,
+      actorName: row.createdByName ?? c.currentDisplayName,
+      isSharedBook: (c.activeBookEntry?.memberCount ?? 1) > 1,
+      showSyncBadges: false,
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => TransactionDetailPage(
-            controller: c,
-            transactionId: row.id,
-          ),
+          builder: (_) =>
+              TransactionDetailPage(controller: c, transactionId: row.id),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            TreazureHeroIcon(
-              tag: 'tx_icon_${row.id}',
-              child: Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: readOnly ? t.readOnlySurface : candyBg,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: readOnly ? t.readOnlyInk : t.ink,
-                    width: TreazureTheme.strokeRegular,
-                  ),
-                ),
-                child: Icon(
-                  isTransfer
-                      ? Icons.currency_exchange_rounded
-                      : categoryIconData(item.categoryIcon ?? 'category'),
-                  size: 20,
-                  color: readOnly ? t.readOnlyInk : t.onAccentInk,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.categoryName ?? '未分类',
-                    style: t.labelLg.copyWith(
-                      color: readOnly ? t.readOnlyInk : t.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          subtitleParts.join(' · '),
-                          style: t.bodySm.copyWith(
-                            color: readOnly ? t.readOnlyInk : t.inkSoft,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (item.receiptText != null) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: t.coral,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: t.ink),
-                          ),
-                          child: Text(
-                            '小票',
-                            style: t.labelSm.copyWith(
-                              fontSize: 10,
-                              color: t.onAccentInk,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  if (isSharedBook ||
-                      row.syncStatus != SyncStatus.synced) ...[
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (isSharedBook)
-                          Text(
-                            '由 $actorName 记录',
-                            style: t.labelSm.copyWith(color: t.inkSoft),
-                          ),
-                        if (row.syncStatus == SyncStatus.pending)
-                          StatusPill(
-                            label: '待同步',
-                            accentColor: t.butter,
-                            readOnly: readOnly,
-                          ),
-                        if (row.syncStatus == SyncStatus.conflict)
-                          StatusPill(
-                            label: '有两个版本待合并',
-                            accentColor: t.butter,
-                            icon: Icons.warning_amber_rounded,
-                          ),
-                        if (row.syncStatus == SyncStatus.rejected)
-                          StatusPill(
-                            label: '无法同步需修正',
-                            accentColor: t.coralSoft,
-                            icon: Icons.error_outline,
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (c.privacyMasked)
-                  Text('****', style: t.labelLg)
-                else if (isTransfer && row.toAmount != null)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      MoneyText(
-                        minorUnits: row.amount,
-                        currency: item.accountCurrency,
-                        size: MoneySize.sm,
-                      ),
-                      Text(' → ', style: t.labelSm),
-                      MoneyText(
-                        minorUnits: row.toAmount!,
-                        currency: item.toAccountCurrency ?? item.accountCurrency,
-                        size: MoneySize.sm,
-                      ),
-                    ],
-                  )
-                else
-                  MoneyText(
-                    minorUnits: isExpense ? -row.amount : row.amount,
-                    currency: item.accountCurrency,
-                    size: MoneySize.md,
-                    signed: isIncome,
-                    color: readOnly
-                        ? t.readOnlyInk
-                        : (isIncome ? t.income : t.ink),
-                  ),
-                if (!isSharedBook)
-                  Text(
-                    actorName,
-                    style: t.labelSm.copyWith(color: t.inkFaint, fontSize: 10),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SyncHeaderPill extends StatelessWidget {
-  const _SyncHeaderPill({
-    required this.readOnly,
-    required this.isGuest,
-    required this.pendingCount,
-    required this.pauseReason,
-    required this.onTap,
-  });
-
-  final bool readOnly;
-  final bool isGuest;
-  final int pendingCount;
-  final String? pauseReason;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = TreazureTheme.of(context);
-    final Color dotColor;
-    final String label;
-    if (readOnly) {
-      dotColor = t.readOnlyInk;
-      label = '只读副本';
-    } else if (isGuest) {
-      dotColor = t.butterDeep;
-      label = '本机离线';
-    } else if (pauseReason != null) {
-      dotColor = t.coral;
-      label = '待处理';
-    } else if (pendingCount > 0) {
-      dotColor = t.butterDeep;
-      label = '待同步 $pendingCount';
-    } else {
-      dotColor = t.mint;
-      label = '已同步';
-    }
-
-    return TactileCard(
-      radius: TreazureTheme.radiusPill,
-      padding: const EdgeInsets.fromLTRB(8, 5, 10, 5),
-      onTap: onTap,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const LuoIllustration(
-            asset: LuoAsset.heixiuPeek,
-            width: 22,
-            height: 18,
-          ),
-          const SizedBox(width: 4),
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: dotColor,
-              shape: BoxShape.circle,
-              border: Border.all(color: t.ink),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Text(label, style: t.labelSm.copyWith(color: t.ink)),
-        ],
       ),
     );
   }

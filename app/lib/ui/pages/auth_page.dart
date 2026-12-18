@@ -1,7 +1,8 @@
-/// P0-4 登录与注册页（v1-05）：罗小黑三人组插画 + 账号/密码/昵称 + 游客认领 + 可折叠服务器地址配置。
+/// 08 登录与注册页（对齐正式原型 390×869）：云朵罗小黑+嘿咻主视觉 + 账号/密码/昵称 +
+/// 奶油黄离线账本认领卡 + 可折叠服务器地址与连通性检测。
 ///
 /// 账号体制严格遵循：仅账号 + 密码（注册时增加账本昵称），无邮箱/手机号/第三方登录；
-/// 支持登录/注册时认领本机离线游客账本，并提供可折叠服务器地址修改与连通性测试。
+/// 支持登录/注册时认领本机离线游客账本，并提供服务器地址修改与连通性测试。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -21,10 +22,14 @@ class AuthPage extends StatefulWidget {
     super.key,
     required this.controller,
     this.isReauth = false,
+    this.initialRegister = false,
+    this.initialExpandServer = false,
   });
 
   final TreazureController controller;
   final bool isReauth;
+  final bool initialRegister;
+  final bool initialExpandServer;
 
   @override
   State<AuthPage> createState() => _AuthPageState();
@@ -51,6 +56,8 @@ class _AuthPageState extends State<AuthPage> {
   @override
   void initState() {
     super.initState();
+    _isRegister = widget.isReauth ? false : widget.initialRegister;
+    _serverExpanded = widget.initialExpandServer;
     _serverUrlCtrl = TextEditingController(text: widget.controller.apiBaseUrl);
     _loadGuestBooks();
   }
@@ -106,7 +113,7 @@ class _AuthPageState extends State<AuthPage> {
         _serverReachable = ok;
         _serverStatusText = ok
             ? '服务在线 · 已就绪 ($candidate)'
-            : '无法连接到 $candidate，请检查网络或 Docker 端口';
+            : '无法连接到 $candidate，请检查网络或服务端口';
       });
     }
   }
@@ -157,17 +164,49 @@ class _AuthPageState extends State<AuthPage> {
     final t = TreazureTheme.of(context);
     return Scaffold(
       backgroundColor: t.canvas,
-      appBar: AppBar(
-        title: Text(_isRegister ? '注册云端账号' : '登录空间账本'),
-      ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(TreazureTheme.spaceMd),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // 0. 顶栏（对齐 08 正式原型，保留 Back tooltip 兼容返回手势与测试）
+                Row(
+                  children: [
+                    Tooltip(
+                      message: 'Back',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => Navigator.of(context).maybePop(),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: t.surface,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: t.ink,
+                              width: TreazureTheme.strokeRegular,
+                            ),
+                            boxShadow: t.hardSm,
+                          ),
+                          child: Icon(Icons.arrow_back, size: 20, color: t.ink),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _isRegister ? '注册云端账号' : '登录空间账本',
+                        style: t.headlineMd,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
                 if (widget.isReauth) ...[
                   StickyBanner(
                     title: '登录已过期，请重新登录',
@@ -178,15 +217,15 @@ class _AuthPageState extends State<AuthPage> {
                   const SizedBox(height: TreazureTheme.spaceSm),
                 ],
 
-                // 1. P0-4 罗小黑三人组顶部主视觉与空间账本抬头
+                // 1. 08 同款云朵罗小黑+嘿咻主视觉与空间账本抬头
                 Column(
                   children: [
                     const LuoIllustration(
-                      asset: LuoAsset.loginHeroTrio,
-                      width: 240,
-                      height: 120,
+                      asset: LuoAsset.spatialSyncHero,
+                      width: 156,
+                      height: 108,
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Text(
                       'Treazure · 空间账本',
                       style: t.headlineLg.copyWith(fontWeight: FontWeight.w800),
@@ -195,14 +234,14 @@ class _AuthPageState extends State<AuthPage> {
                     const SizedBox(height: 4),
                     Text(
                       _isRegister
-                          ? '创建一个纯账号+密码身份，开启加密云备份与多人协作'
-                          : '欢迎回来！离线期间记下的流水将在登录后自动同步对齐',
+                          ? '创建纯账号与密码身份，开启加密云备份与多人协作。'
+                          : '登录后，离线期间记下的账单将自动同步。',
                       style: t.bodySm,
                       textAlign: TextAlign.center,
                     ),
                   ],
                 ),
-                const SizedBox(height: TreazureTheme.spaceMd),
+                const SizedBox(height: 16),
 
                 // 2. 登录 / 注册表单主卡片
                 TactileCard(
@@ -210,7 +249,6 @@ class _AuthPageState extends State<AuthPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 模式滑动分段切换胶囊
                       TreazureSlidingSegment<bool>(
                         value: _isRegister,
                         enabled: !_submitting,
@@ -227,26 +265,38 @@ class _AuthPageState extends State<AuthPage> {
                             value: false,
                             label: '账号登录',
                             activeColor: t.mint,
-                            activeTextColor: const Color(0xFF3A2416),
+                            activeTextColor: t.onAccentInk,
                             inactiveTextColor: t.inkSoft,
+                            indicatorBorder: Border.all(
+                              color: t.ink,
+                              width: TreazureTheme.strokeHairline,
+                            ),
                           ),
                           TreazureSlidingSegmentOption<bool>(
                             value: true,
                             label: '注册新账号',
                             activeColor: t.butter,
-                            activeTextColor: const Color(0xFF3A2416),
+                            activeTextColor: t.onAccentInk,
                             inactiveTextColor: t.inkSoft,
+                            indicatorBorder: Border.all(
+                              color: t.ink,
+                              width: TreazureTheme.strokeHairline,
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: TreazureTheme.spaceMd),
+                      const SizedBox(height: 14),
 
+                      Text(
+                        '账号（3–32 位字母、数字、点、下划线或连字符）',
+                        style: t.labelSm.copyWith(color: t.inkSoft),
+                      ),
+                      const SizedBox(height: 6),
                       TextFormField(
                         key: const Key('auth_username_field'),
                         controller: _usernameCtrl,
                         decoration: const InputDecoration(
-                          labelText: '账号',
-                          hintText: '3–32 位字母/数字/点/下划线',
+                          hintText: '例如 luoxiaohei',
                           prefixIcon: Icon(Icons.person_outline_rounded),
                         ),
                         validator: (v) {
@@ -257,39 +307,51 @@ class _AuthPageState extends State<AuthPage> {
                           return null;
                         },
                       ),
-                      const SizedBox(height: TreazureTheme.spaceSm),
+                      const SizedBox(height: 12),
 
                       TreazureAnimatedCollapse(
                         expanded: _isRegister,
                         child: Padding(
-                          padding: const EdgeInsets.only(
-                            bottom: TreazureTheme.spaceSm,
-                          ),
-                          child: TextFormField(
-                            key: const Key('auth_display_name_field'),
-                            controller: _displayNameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: '账本昵称（成员列表可见）',
-                              hintText: '例如 小林',
-                              prefixIcon: Icon(Icons.badge_outlined),
-                            ),
-                            validator: (v) {
-                              final text = (v ?? '').trim();
-                              if (text.isEmpty || text.runes.length > 64) {
-                                return '请输入 1–64 个字的昵称';
-                              }
-                              return null;
-                            },
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                '账本昵称（成员列表可见）',
+                                style: t.labelSm.copyWith(color: t.inkSoft),
+                              ),
+                              const SizedBox(height: 6),
+                              TextFormField(
+                                key: const Key('auth_display_name_field'),
+                                controller: _displayNameCtrl,
+                                decoration: const InputDecoration(
+                                  hintText: '例如 小林',
+                                  prefixIcon: Icon(Icons.badge_outlined),
+                                ),
+                                validator: (v) {
+                                  final text = (v ?? '').trim();
+                                  if (text.isEmpty || text.runes.length > 64) {
+                                    return '请输入 1–64 个字的昵称';
+                                  }
+                                  return null;
+                                },
+                              ),
+                            ],
                           ),
                         ),
                       ),
 
+                      Text(
+                        '密码（至少 8 位）',
+                        style: t.labelSm.copyWith(color: t.inkSoft),
+                      ),
+                      const SizedBox(height: 6),
                       TextFormField(
                         key: const Key('auth_password_field'),
                         controller: _passwordCtrl,
                         obscureText: _obscurePassword,
                         decoration: InputDecoration(
-                          labelText: '密码（至少 8 位）',
+                          hintText: '请输入至少 8 位密码',
                           prefixIcon: const Icon(Icons.lock_outline_rounded),
                           suffixIcon: IconButton(
                             onPressed: () => setState(
@@ -311,22 +373,31 @@ class _AuthPageState extends State<AuthPage> {
                       ),
 
                       if (_guestBooks.isNotEmpty) ...[
-                        const SizedBox(height: TreazureTheme.spaceMd),
+                        const SizedBox(height: 14),
                         TactileCard(
-                          sunken: true,
-                          padding: const EdgeInsets.all(TreazureTheme.spaceSm),
+                          backgroundColor: t.butter,
+                          showShadow: false,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                           child: CheckboxListTile(
                             contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            activeColor: t.mint,
+                            checkColor: t.onAccentInk,
                             value: _claimGuest,
                             onChanged: (v) =>
                                 setState(() => _claimGuest = v ?? true),
                             title: Text(
                               '认领本机离线账本（${_guestBooks.length} 本）',
-                              style: t.labelLg,
+                              style: t.labelLg.copyWith(color: t.onAccentInk),
                             ),
                             subtitle: Text(
-                              '把离线记下的「${_guestBooks.map((b) => b.displayName).join('、')}」归入当前账号并上传到云端',
-                              style: t.bodySm,
+                              '把「${_guestBooks.map((b) => b.displayName).join('、')}」归入当前账号并上传到云端',
+                              style: t.bodySm.copyWith(
+                                color: t.onAccentInk.withValues(alpha: 0.78),
+                              ),
                             ),
                           ),
                         ),
@@ -337,9 +408,7 @@ class _AuthPageState extends State<AuthPage> {
                         child: _errorText == null
                             ? const SizedBox.shrink()
                             : Padding(
-                                padding: const EdgeInsets.only(
-                                  top: TreazureTheme.spaceSm,
-                                ),
+                                padding: const EdgeInsets.only(top: 10),
                                 child: Container(
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
@@ -359,7 +428,7 @@ class _AuthPageState extends State<AuthPage> {
                                 ),
                               ),
                       ),
-                      const SizedBox(height: TreazureTheme.spaceMd),
+                      const SizedBox(height: 14),
 
                       TactileButton(
                         key: const Key('auth_submit_button'),
@@ -369,10 +438,10 @@ class _AuthPageState extends State<AuthPage> {
                         expanded: true,
                         onPressed: _submitting ? null : _submit,
                       ),
-                      const SizedBox(height: TreazureTheme.spaceXs),
+                      const SizedBox(height: 6),
                       TactileButton(
                         key: const Key('auth_toggle_mode_button'),
-                        label: _isRegister ? '已有账号？去登录' : '还没有账号？立即注册',
+                        label: _isRegister ? '已有账号？去登录' : '还没有账号？ 立即注册',
                         variant: TactileButtonVariant.ghost,
                         expanded: true,
                         onPressed: _submitting
@@ -385,15 +454,17 @@ class _AuthPageState extends State<AuthPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: TreazureTheme.spaceMd),
+                const SizedBox(height: 14),
 
-                // 3. 可折叠「服务器地址」配置（Android 默认 10.0.2.2:18080）
+                // 3. 可折叠「服务器地址与连通性」配置卡（对齐 08 正式原型）
                 TactileCard(
+                  radius: TreazureTheme.radiusXl,
                   padding: const EdgeInsets.all(TreazureTheme.spaceMd),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       InkWell(
+                        key: const Key('auth_server_config_toggle'),
                         onTap: () => setState(
                           () => _serverExpanded = !_serverExpanded,
                         ),
@@ -414,6 +485,15 @@ class _AuthPageState extends State<AuthPage> {
                                 ],
                               ),
                             ),
+                            if (_serverReachable != null) ...[
+                              StatusPill(
+                                label: _serverReachable! ? '服务在线' : '连接失败',
+                                accentColor: _serverReachable!
+                                    ? t.mint
+                                    : t.coralSoft,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
                             AnimatedRotation(
                               turns: _serverExpanded ? 0.5 : 0.0,
                               duration: const Duration(milliseconds: 180),
@@ -433,6 +513,7 @@ class _AuthPageState extends State<AuthPage> {
                           children: [
                             const SizedBox(height: 12),
                             TextField(
+                              key: const Key('auth_server_url_field'),
                               controller: _serverUrlCtrl,
                               keyboardType: TextInputType.url,
                               decoration: InputDecoration(
@@ -489,37 +570,12 @@ class _AuthPageState extends State<AuthPage> {
                                   style: t.bodySm.copyWith(
                                     color: _serverReachable == false
                                         ? t.coralInk
-                                        : const Color(0xFF3A2416),
+                                        : t.onAccentInk,
                                   ),
                                 ),
                               ),
                             ],
                           ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: TreazureTheme.spaceSm),
-
-                // 4. 奶油黄账号物理隔离说明
-                TactileCard(
-                  backgroundColor: t.butter,
-                  showShadow: false,
-                  child: Row(
-                    children: [
-                      const LuoIllustration(
-                        asset: LuoAsset.syncShieldBadge,
-                        width: 34,
-                        height: 34,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          '本地账本按账号与账本编号分库隔离存储，退出或切换账号绝不会混用或覆盖原账本数据。',
-                          style: t.bodySm.copyWith(
-                            color: const Color(0xFF3A2416),
-                          ),
                         ),
                       ),
                     ],

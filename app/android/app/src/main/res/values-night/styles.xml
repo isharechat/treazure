@@ -7,5 +7,4 @@
     <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">@color/launch_bg_dark</item>
     </style>
-    <color name="launch_bg_dark">#1B1510</color>
 </resources>

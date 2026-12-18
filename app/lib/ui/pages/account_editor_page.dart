@@ -1,4 +1,11 @@
-/// P1-2 独立账户编辑与期初余额校准页（含已删除账户离线账单迁移卡片）。
+/// 12 编辑账户与余额校准页（对齐正式原型 390×869）：
+/// 顶栏返回方钮 + 保存绿胶囊 + 浅绿异形余额汇总 Hero（罗小黑+嘿咻，期初+收支净额实时计算）+
+/// 账户信息卡（名称/类型/币种/计入净资产开关）+ 期初余额校准卡（含反推校准）+
+/// 已删除账户离线账单迁移卡 + 底部删除账户强确认。
+///
+/// 硬规则：
+/// - 金额全程使用整数最小货币单位，禁止 double；
+/// - 仅账本所有者且非只读副本可修改或删除账户。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +21,6 @@ import '../theme/treazure_transitions.dart';
 import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/money_widgets.dart';
 import '../widgets/tactile_components.dart';
-import '../widgets/treazure_plugins.dart';
 
 class AccountEditorPage extends StatefulWidget {
   const AccountEditorPage({
@@ -46,7 +52,8 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
     final ex = widget.existing;
     _nameCtrl = TextEditingController(text: ex?.name ?? '');
     _accountType = ex?.accountType ?? 'DEBIT';
-    _currency = ex?.currency ?? (widget.controller.currentBook?.currency ?? 'CNY');
+    _currency =
+        ex?.currency ?? (widget.controller.currentBook?.currency ?? 'CNY');
     _includeInNet = ex?.includeInNet ?? true;
     _isNegativeInitial = (ex?.initialBalance ?? 0) < 0;
     _balCtrl = TextEditingController(
@@ -63,20 +70,107 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
     super.dispose();
   }
 
-  int _computedBalancePreview() {
+  int _signedInitialPreview() {
     final ex = widget.existing;
     final parsed = parseMinorUnitsInput(
       _balCtrl.text.trim().isEmpty ? '0' : _balCtrl.text,
       currency: _currency,
     );
-    final signedInitial = parsed == null
+    return parsed == null
         ? (ex?.initialBalance ?? 0)
         : (_isNegativeInitial ? -parsed : parsed);
-    if (ex == null) return signedInitial;
+  }
+
+  int _txDelta() {
+    final ex = widget.existing;
+    if (ex == null) return 0;
     final currentComputed =
         widget.controller.accountBalances[ex.id] ?? ex.initialBalance;
-    final txDelta = currentComputed - ex.initialBalance;
-    return signedInitial + txDelta;
+    return currentComputed - ex.initialBalance;
+  }
+
+  Future<void> _pickAccountType() async {
+    final picked = await showTreazureModalSheet<String>(
+      context: context,
+      builder: (ctx) {
+        final t = TreazureTheme.of(ctx);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: TactileCard(
+              radius: TreazureTheme.radiusXl,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('选择账户类型', style: t.headlineMd),
+                  const SizedBox(height: 10),
+                  for (final type in kAccountTypes)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(accountTypeLabel(type), style: t.labelLg),
+                      trailing: _accountType == type
+                          ? Icon(Icons.check_rounded, color: t.mintInk)
+                          : null,
+                      onTap: () => Navigator.of(ctx).pop(type),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      setState(() => _accountType = picked);
+    }
+  }
+
+  Future<void> _pickCurrency() async {
+    final picked = await showTreazureModalSheet<String>(
+      context: context,
+      builder: (ctx) {
+        final t = TreazureTheme.of(ctx);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: TactileCard(
+              radius: TreazureTheme.radiusXl,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 380),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('选择默认币种', style: t.headlineMd),
+                    const SizedBox(height: 10),
+                    Flexible(
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final spec in kSupportedCurrencies.values)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(spec.label, style: t.labelLg),
+                              trailing: _currency == spec.code
+                                  ? Icon(Icons.check_rounded, color: t.mintInk)
+                                  : null,
+                              onTap: () => Navigator.of(ctx).pop(spec.code),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      setState(() => _currency = picked);
+    }
   }
 
   Future<void> _calibrateByActualBalance() async {
@@ -119,7 +213,8 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                           decimal: true,
                         ),
                         decoration: InputDecoration(
-                          labelText: '当前真实余额 (${currencySpecOf(_currency).code})',
+                          labelText:
+                              '当前真实余额 (${currencySpecOf(_currency).code})',
                         ),
                       ),
                     ),
@@ -216,7 +311,7 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
       }
       if (mounted) {
         showTreazureToast(context, ex == null ? '已创建账户' : '已保存账户校准');
-        Navigator.of(context).pop(true);
+        Navigator.of(context).maybePop(true);
       }
     } on LedgerValidationException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -233,46 +328,57 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
     final c = widget.controller;
     final ex = widget.existing;
     final canManage = c.isOwner && !c.isReadOnlyBook;
+    final heroMintBg = t.isDark ? t.surface : const Color(0xFFE3F4DF);
 
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) {
         final deletedWithTxs = c.deletedAccountsWithTransactions();
-        final liveBalance = _computedBalancePreview();
+        final signedInitial = _signedInitialPreview();
+        final txDelta = _txDelta();
+        final liveBalance = signedInitial + txDelta;
+        final spec = currencySpecOf(_currency);
+        final deltaSign = txDelta < 0 ? '-' : '+';
+        final deltaAbs = txDelta.abs();
 
         return Scaffold(
+          backgroundColor: t.canvas,
           body: SafeArea(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
               children: [
-                // 顶栏
+                // 顶栏：返回方钮 + 编辑账户 + 保存绿胶囊
                 Row(
                   children: [
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).pop(),
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: t.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: t.ink,
-                            width: TreazureTheme.strokeRegular,
+                    Tooltip(
+                      message: 'Back',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => Navigator.of(context).pop(),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: t.surface,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: t.ink,
+                              width: TreazureTheme.strokeRegular,
+                            ),
+                            boxShadow: t.hardSm,
                           ),
-                          boxShadow: t.hardSm,
-                        ),
-                        child: Icon(
-                          Icons.arrow_back_rounded,
-                          size: 20,
-                          color: t.ink,
+                          child: Icon(
+                            Icons.arrow_back_rounded,
+                            size: 20,
+                            color: t.ink,
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        ex == null ? '新建账户' : '编辑账户与余额校准',
+                        ex == null ? '新建账户' : '编辑账户',
                         style: t.headlineMd,
                       ),
                     ),
@@ -284,225 +390,216 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
-
-                // 账户类型胶囊组
-                Text('账户类型', style: t.labelLg),
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final type in kAccountTypes)
-                      GestureDetector(
-                        onTap: canManage
-                            ? () => setState(() => _accountType = type)
-                            : null,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          curve: Curves.easeOutCubic,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _accountType == type ? t.mint : t.surface,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: t.ink,
-                              width: TreazureTheme.strokeRegular,
-                            ),
-                            boxShadow: t.hardSm,
-                          ),
-                          child: Text(
-                            _accountType == type
-                                ? '${accountTypeLabel(type)} ✓'
-                                : accountTypeLabel(type),
-                            style: t.labelMd.copyWith(
-                              color: _accountType == type
-                                  ? t.onAccentInk
-                                  : t.ink,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
 
-                // 基础属性白色硬描边卡片
-                TactileCard(
-                  radius: TreazureTheme.radiusXl,
+                // 异形浅绿当前余额 Hero 卡（罗小黑 + 嘿咻）
+                NotchedMascotHeroCard(
+                  backgroundColor: heroMintBg,
+                  readOnly: !canManage,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      TextField(
-                        key: const Key('account_name_field'),
-                        controller: _nameCtrl,
-                        enabled: canManage,
-                        decoration: const InputDecoration(
-                          labelText: '账户名称',
-                          hintText: '例如：招行储蓄卡 (尾号 8821)',
+                      Text(
+                        '当前余额  ·  $_currency',
+                        style: t.labelMd.copyWith(color: t.inkSoft),
+                      ),
+                      const SizedBox(height: 6),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 160),
+                        layoutBuilder: (cur, prev) => Stack(
+                          alignment: Alignment.centerLeft,
+                          children: [...prev, ?cur],
+                        ),
+                        child: MoneyText(
+                          key: ValueKey('bal_${_currency}_$liveBalance'),
+                          minorUnits: liveBalance,
+                          currency: _currency,
+                          size: MoneySize.xl,
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      TreazureDropdownField<String>(
-                        label: '默认币种',
-                        sheetTitle: '选择默认币种',
-                        value: _currency,
-                        enabled: canManage,
-                        options: [
-                          for (final spec in kSupportedCurrencies.values)
-                            TreazureDropdownOption(
-                              value: spec.code,
-                              label: spec.label,
-                            ),
-                        ],
-                        onChanged: canManage
-                            ? (v) => setState(() => _currency = v)
-                            : null,
-                      ),
-                      const SizedBox(height: 8),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('计入净资产统计', style: t.labelLg),
-                        subtitle: Text(
-                          '关闭后，该账户余额将不计入总资产统计',
-                          style: t.bodySm,
-                        ),
-                        value: _includeInNet,
-                        onChanged: canManage
-                            ? (v) => setState(() => _includeInNet = v)
-                            : null,
+                      const SizedBox(height: 6),
+                      Text(
+                        '期初余额 ${formatMoney(signedInitial, currency: _currency)}  $deltaSign  收支净额 ${formatMoney(deltaAbs, currency: _currency)}',
+                        style: t.bodySm.copyWith(color: t.inkSoft),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
 
-                // 奶油黄 期初余额校准卡片（含钱包嘿咻 SVG）
+                // 1. 账户信息卡片
+                Text('账户信息', style: t.labelLg),
+                const SizedBox(height: 8),
                 TactileCard(
                   radius: TreazureTheme.radiusXl,
-                  backgroundColor: t.butter,
+                  padding: EdgeInsets.zero,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('账户名称', style: t.bodySm),
+                            const SizedBox(height: 6),
+                            TextField(
+                              key: const Key('account_name_field'),
+                              controller: _nameCtrl,
+                              enabled: canManage,
+                              decoration: const InputDecoration(
+                                prefixIcon: Icon(
+                                  Icons.account_balance_wallet_outlined,
+                                  size: 20,
+                                ),
+                                hintText: '例如：微信钱包 / 招行储蓄卡',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Divider(height: 1, thickness: 1.2, color: t.divider),
+                      InkWell(
+                        onTap: canManage ? _pickAccountType : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 14,
+                          ),
+                          child: Row(
+                            children: [
+                              Text('账户类型', style: t.labelLg),
+                              const Spacer(),
+                              Text(
+                                accountTypeLabel(_accountType),
+                                style: t.bodyMd.copyWith(color: t.inkSoft),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                                color: t.inkSoft,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Divider(height: 1, thickness: 1.2, color: t.divider),
+                      InkWell(
+                        onTap: canManage ? _pickCurrency : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 14,
+                          ),
+                          child: Row(
+                            children: [
+                              Text('默认币种', style: t.labelLg),
+                              const Spacer(),
+                              Text(
+                                spec.label,
+                                style: t.bodyMd.copyWith(color: t.inkSoft),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                                color: t.inkSoft,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Divider(height: 1, thickness: 1.2, color: t.divider),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text('计入净资产统计', style: t.labelLg),
+                            ),
+                            Switch(
+                              value: _includeInNet,
+                              onChanged: canManage
+                                  ? (v) => setState(() => _includeInNet = v)
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                // 2. 期初余额校准卡片
+                Text('期初余额校准', style: t.labelLg),
+                const SizedBox(height: 8),
+                TactileCard(
+                  radius: TreazureTheme.radiusXl,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('期初金额（$_currency）', style: t.bodySm),
+                      const SizedBox(height: 8),
                       Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                StatusPill(
-                                  label: '期初余额校准',
-                                  accentColor: t.surface,
+                            child: TextField(
+                              key: const Key('account_initial_balance_field'),
+                              controller: _balCtrl,
+                              enabled: canManage,
+                              onChanged: (_) => setState(() {}),
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              style: t.amountMd,
+                              decoration: InputDecoration(
+                                prefixText: _isNegativeInitial
+                                    ? '-${spec.symbol} '
+                                    : '${spec.symbol} ',
+                                prefixStyle: t.amountMd,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
                                 ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: TextField(
-                                        key: const Key(
-                                          'account_initial_balance_field',
-                                        ),
-                                        controller: _balCtrl,
-                                        enabled: canManage,
-                                        onChanged: (_) => setState(() {}),
-                                        keyboardType:
-                                            const TextInputType.numberWithOptions(
-                                              decimal: true,
-                                            ),
-                                        decoration: InputDecoration(
-                                          labelText:
-                                              '期初金额 (${currencySpecOf(_currency).code})',
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    FilterChip(
-                                      label: const Text('初始欠款(负)'),
-                                      selected: _isNegativeInitial,
-                                      onSelected: canManage
-                                          ? (v) => setState(
-                                              () => _isNegativeInitial = v,
-                                            )
-                                          : null,
-                                    ),
-                                    if (ex != null && canManage)
-                                      ActionChip(
-                                        avatar: const Icon(
-                                          Icons.tune_rounded,
-                                          size: 16,
-                                        ),
-                                        label: const Text('反推校准'),
-                                        onPressed: _calibrateByActualBalance,
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Row(
-                                  children: [
-                                    Text(
-                                      '本地实时计算当前余额：',
-                                      style: t.labelMd.copyWith(
-                                        color: t.mintInk,
-                                      ),
-                                    ),
-                                    Flexible(
-                                      child: AnimatedSwitcher(
-                                        duration: const Duration(
-                                          milliseconds: 160,
-                                        ),
-                                        layoutBuilder: (cur, prev) => Stack(
-                                          alignment: Alignment.centerLeft,
-                                          children: [
-                                            ...prev,
-                                            ?cur,
-                                          ],
-                                        ),
-                                        child: MoneyText(
-                                          key: ValueKey(
-                                            'bal_${_currency}_$liveBalance',
-                                          ),
-                                          minorUnits: liveBalance,
-                                          currency: _currency,
-                                          size: MoneySize.sm,
-                                          color: t.mintInk,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          const LuoIllustration(
-                            asset: LuoAsset.accountWalletHeixiu,
-                            width: 90,
-                            height: 82,
+                          if (ex != null && canManage) ...[
+                            const SizedBox(width: 10),
+                            TactileButton(
+                              label: '反推校准',
+                              icon: Icons.calculate_outlined,
+                              variant: TactileButtonVariant.butter,
+                              compact: true,
+                              onPressed: _calibrateByActualBalance,
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          FilterChip(
+                            label: const Text('初始欠款（负）'),
+                            selected: _isNegativeInitial,
+                            onSelected: canManage
+                                ? (v) => setState(() => _isNegativeInitial = v)
+                                : null,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.68),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: t.ink, width: 1.5),
-                        ),
-                        child: Text(
-                          '仅同步期初余额，当前余额由本地账单自动汇总，防止多端离线同步产生余额漂移。',
-                          style: t.bodySm.copyWith(color: t.onAccentInk),
-                        ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '输入实际余额，可反推期初金额。\n校准只调整期初余额，不会新增账单。',
+                        style: t.bodySm,
                       ),
                     ],
                   ),
@@ -521,7 +618,7 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                         ),
                 ),
 
-                // 珊瑚粉 已删除账户离线账单迁移卡片
+                // 3. 已删除账户离线账单迁移卡片
                 if (deletedWithTxs.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   TactileCard(
@@ -593,10 +690,12 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                   ),
                 ],
 
+                // 4. 底部删除账户按钮 + 说明
                 if (ex != null && canManage) ...[
                   const SizedBox(height: 18),
                   TactileButton(
-                    label: '删除该账户（保留历史流水）',
+                    label: '删除账户',
+                    icon: Icons.delete_outline_rounded,
                     variant: TactileButtonVariant.danger,
                     expanded: true,
                     onPressed: () async {
@@ -605,7 +704,9 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                         title: '确认删除「${ex.name}」？',
                         confirmLabel: '确认删除账户',
                         cancelLabel: '先不删',
-                        body: const Text('删除后历史流水仍会完整保留，之后可随时将相关流水迁移到其他账户。'),
+                        body: const Text(
+                          '删除后历史流水仍会完整保留，之后可随时将相关流水迁移到其他账户。',
+                        ),
                       );
                       if (!ok || !context.mounted) return;
                       await c.softDeleteAccount(ex.id);
@@ -614,6 +715,12 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                         Navigator.of(context).pop(true);
                       }
                     },
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '删除账户后，历史流水仍会保留。',
+                    style: t.labelSm.copyWith(color: t.inkSoft),
+                    textAlign: TextAlign.center,
                   ),
                 ],
               ],

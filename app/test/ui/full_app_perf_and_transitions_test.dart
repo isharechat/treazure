@@ -376,6 +376,10 @@ void main() {
       expect(identical(del1, del2), isTrue);
       expect(hit, isNotNull);
       expect(hit!.tagsList, contains('高频'));
+      final activeViews = c.buildTransactionViews();
+      final allViews = c.buildTransactionViews(includeDeleted: true);
+      expect(identical(hit, activeViews.firstWhere((v) => v.row.id == hit.row.id)), isTrue);
+      expect(identical(hit, allViews.firstWhere((v) => v.row.id == hit.row.id)), isTrue);
 
       // UI 偏好变更不得破坏数据缓存与递增 dataVersion
       final vBefore = c.dataVersion;
@@ -408,6 +412,15 @@ void main() {
       }
       sw.stop();
       expect(sw.elapsedMilliseconds, lessThan(400));
+
+      final versionBeforeTrim = c.dataVersion;
+      c.trimTransientCaches();
+      expect(c.dataVersion, versionBeforeTrim);
+      final restored = c.transactionViewById(hit.row.id)!;
+      expect(restored.row, hit.row);
+      expect(identical(restored, hit), isFalse);
+      expect(c.transactionViewsForMonth(now.year, now.month).map((v) => v.row.id),
+          orderedEquals(month1.map((v) => v.row.id)));
 
       // 单事务批量分类排序持久生效
       final expenseParents = c.topCategoriesForTxType(CategoryTxType.expense);
@@ -536,11 +549,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     _assertNoForbiddenVisibleText(tester);
 
-    // 1) 主页月份步进 < / > 连贯切换动画
-    await tester.tap(find.byKey(const Key('hero_prev_month')));
-    await tester.pump(const Duration(milliseconds: 220));
-    await tester.tap(find.byKey(const Key('hero_next_month')));
-    await tester.pump(const Duration(milliseconds: 220));
+    // 1) 主页顶栏月份胶囊弹窗连贯切换动画
+    await tester.tap(find.byKey(const Key('hero_month_picker')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+    expect(find.byKey(const Key('ledger_month_picker_sheet')), findsOneWidget);
+    final prevMonth = DateTime(DateTime.now().year, DateTime.now().month - 1);
+    if (prevMonth.year < DateTime.now().year) {
+      await tester.tap(find.byKey(const Key('month_picker_prev_year')));
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(Key('month_picker_m_${prevMonth.month}')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+    expect(find.byKey(const Key('ledger_month_picker_sheet')), findsNothing);
+    await tester.tap(find.byKey(const Key('hero_month_picker')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+    expect(find.byKey(const Key('ledger_month_picker_sheet')), findsOneWidget);
+    await tester.tap(find.text('回到本月'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+    expect(find.byKey(const Key('ledger_month_picker_sheet')), findsNothing);
 
     // 2) 中央罗小黑 FAB -> TreazureModalPageRoute 打开「记一笔」
     await tester.tap(find.byKey(const Key('nav_record_button')));
@@ -578,7 +608,18 @@ void main() {
     expect(find.textContaining('动效抹茶拿铁'), findsOneWidget);
 
     // 3) 点击流水 -> Hero 图标飞渡进入账单详情 -> 返回
-    await tester.tap(find.textContaining('动效抹茶拿铁').first);
+    final ledgerTxFinder = find.textContaining('动效抹茶拿铁').first;
+    await tester.scrollUntilVisible(
+      ledgerTxFinder,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(
+      tester.element(ledgerTxFinder),
+      alignment: 0.35,
+    );
+    await tester.pump();
+    await tester.tap(ledgerTxFinder);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(TransactionDetailPage), findsOneWidget);
@@ -589,13 +630,27 @@ void main() {
     expect(find.byType(TransactionDetailPage), findsNothing);
 
     // 4) 搜索页跳转 -> 进入详情 -> 返回主页
-    await tester.tap(find.byKey(const Key('ledger_search_button')));
+    final searchBtnFinder = find.byKey(const Key('ledger_search_button'));
+    await tester.scrollUntilVisible(
+      searchBtnFinder,
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(
+      tester.element(searchBtnFinder),
+      alignment: 0.0,
+    );
+    await tester.pump();
+    await tester.tap(searchBtnFinder);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(SearchFilterPage), findsOneWidget);
     await tester.enterText(find.byKey(const Key('search_filter_input')), '动效抹茶拿铁');
     await tester.pump(const Duration(milliseconds: 220));
-    await tester.tap(find.text('动效抹茶拿铁').last);
+    final searchResultFinder = find.text('动效抹茶拿铁').last;
+    await tester.ensureVisible(searchResultFinder);
+    await tester.pump();
+    await tester.tap(searchResultFinder);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(TransactionDetailPage), findsOneWidget);
@@ -607,7 +662,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
 
     // 5) 统计页：支出 <-> 收入、月 <-> 年、点击柱条与展开/收起二级分类
-    await tester.tap(find.byKey(const Key('nav_tab_1')));
+    await tester.tap(find.byKey(const Key('ledger_stats_button')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.byType(StatsPage), findsOneWidget);
@@ -615,12 +670,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 220));
     await tester.tap(find.text('支出').first);
     await tester.pump(const Duration(milliseconds: 220));
-    await tester.tap(find.text('年'));
-    await tester.pump(const Duration(milliseconds: 220));
+    await tester.tap(find.byKey(const Key('stats_date_filter_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.byKey(const Key('stats_date_mode_year')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('stats_date_confirm_year')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('每月收支趋势'), findsOneWidget);
     _assertNoForbiddenVisibleText(tester);
 
     // 6) 资产页：隐私眼遮罩切换 + 跳转分类管理页折叠展开
+    await tester.tap(find.byKey(const Key('stats_back_button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('nav_tab_3')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
@@ -651,11 +714,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 
-    // 7) 同步中心 -> 登录页：登录/注册滑动胶囊 + 服务器地址折叠展开
-    await tester.tap(find.byKey(const Key('nav_tab_4')));
+    // 7) 我的 -> 登录页：登录/注册滑动胶囊 + 服务器地址折叠展开
+    await tester.tap(find.byKey(const Key('accounts_profile_button')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
-    await tester.tap(find.text('登录或注册云端账号').first);
+    final guestLogin = find.byKey(const Key('mine_guest_login_button'));
+    await tester.ensureVisible(guestLogin);
+    await tester.pumpAndSettle();
+    expect(guestLogin.hitTestable(), findsOneWidget);
+    await tester.tap(guestLogin);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(AuthPage), findsOneWidget);

@@ -11,6 +11,7 @@ import 'package:drift/drift.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/logging/structured_log.dart';
+import '../core/local_note_images.dart';
 import '../data/local/app_database.dart';
 import '../data/local/connection/connection_manager.dart';
 import '../data/local/connection/native_connection.dart';
@@ -56,6 +57,9 @@ class TransactionViewItem {
     this.localMonth = 0,
     this.localDay = 0,
     this.searchHaystack = '',
+    this.refundedAmount = 0,
+    this.refundCount = 0,
+    this.refundOfTxId,
   });
 
   final LedgerTransaction row;
@@ -75,6 +79,37 @@ class TransactionViewItem {
   final int localMonth;
   final int localDay;
   final String searchHaystack;
+  final int refundedAmount;
+  final int refundCount;
+  final String? refundOfTxId;
+
+  bool get isRefund =>
+      metadata[kTxMetadataRecordKind] == TxRecordKind.refund;
+
+  int get filterType => isRefund ? refundFilterType : row.txType;
+
+  bool get hasRefund => row.txType == TxType.expense && refundedAmount > 0;
+
+  bool get isFullyRefunded =>
+      row.txType == TxType.expense &&
+      row.amount > 0 &&
+      refundedAmount >= row.amount;
+
+  bool get isPartiallyRefunded => hasRefund && !isFullyRefunded;
+
+  int get netExpenseAmount => row.txType == TxType.expense
+      ? computeNetExpenseAmount(
+          originalAmount: row.amount,
+          refundedAmount: refundedAmount,
+        )
+      : 0;
+
+  int get refundableRemaining => row.txType == TxType.expense
+      ? computeNetExpenseAmount(
+          originalAmount: row.amount,
+          refundedAmount: refundedAmount,
+        )
+      : 0;
 
   String? get receiptText {
     final v = metadata['receipt'];
@@ -133,6 +168,60 @@ class LocalUnsyncedBreakdown {
       otherDirtyRows;
 
   bool get hasChanges => totalDirtyRows > 0 || openConflicts > 0;
+}
+
+/// 筛选抽屉中的账户选项（携带所属账本元数据以支持多账本聚合）。
+class FilterAccountOption {
+  const FilterAccountOption({
+    required this.bookId,
+    required this.bookName,
+    required this.accountId,
+    required this.accountName,
+    required this.currency,
+  });
+
+  final String bookId;
+  final String bookName;
+  final String accountId;
+  final String accountName;
+  final String currency;
+}
+
+/// 经当前用户账本目录鉴权后的多账本聚合快照。
+///
+/// 严禁越权读取不在当前用户目录中的账本；任何未登记 ID 会被显式拒绝并记录在
+/// [rejectedBookIds]，本地缺失或打开失败的账本记录在 [unavailableBookIds]，不伪造成功。
+class MultiBookFilterSnapshot {
+  const MultiBookFilterSnapshot({
+    required this.authorizedBookIds,
+    required this.rejectedBookIds,
+    required this.unavailableBookIds,
+    required this.transactions,
+    required this.accounts,
+    required this.actors,
+    required this.categoryParentsByBook,
+    this.abortedBySessionChange = false,
+  });
+
+  static const MultiBookFilterSnapshot aborted = MultiBookFilterSnapshot(
+    authorizedBookIds: [],
+    rejectedBookIds: [],
+    unavailableBookIds: [],
+    transactions: [],
+    accounts: [],
+    actors: [],
+    categoryParentsByBook: {},
+    abortedBySessionChange: true,
+  );
+
+  final List<String> authorizedBookIds;
+  final List<String> rejectedBookIds;
+  final List<String> unavailableBookIds;
+  final List<TransactionViewItem> transactions;
+  final List<FilterAccountOption> accounts;
+  final List<String> actors;
+  final Map<String, Map<String, String?>> categoryParentsByBook;
+  final bool abortedBySessionChange;
 }
 
 class TreazureController extends ChangeNotifier {
@@ -233,6 +322,7 @@ class TreazureController extends ChangeNotifier {
   bool _initialized = false;
   bool _disposed = false;
   bool _busy = false;
+  bool _syncingNow = false;
   String? _statusMessage;
   SessionSnapshot _session = const SessionSnapshot(deviceId: 'init');
   RegistryDatabase? _registry;
@@ -264,6 +354,7 @@ class TreazureController extends ChangeNotifier {
 
   // —— 热路径视图与聚合缓存（仅在数据变化时失效，UI 偏好变化不失效） ——
   int _dataVersion = 0;
+  int _workspaceSessionId = 0;
   final ValueNotifier<ThemeMode> _themeModeNotifier = ValueNotifier<ThemeMode>(
     ThemeMode.system,
   );
@@ -287,9 +378,11 @@ class TreazureController extends ChangeNotifier {
 
   // —— Getters ——
   int get dataVersion => _dataVersion;
+  int get workspaceSessionId => _workspaceSessionId;
   ValueNotifier<ThemeMode> get themeModeListenable => _themeModeNotifier;
   bool get initialized => _initialized;
   bool get busy => _busy;
+  bool get isSyncingNow => _syncingNow;
   String? get statusMessage => _statusMessage;
   String get deviceId => _session.deviceId;
   AuthSession? get authSession => _session.auth;
@@ -447,6 +540,11 @@ class TreazureController extends ChangeNotifier {
       _currentSyncState?.pauseReason == PauseReason.restorePreview;
   CorruptRescueNotice? get corruptRescueNotice => _corruptRescueNotice;
   SyncRoundResult? get lastSyncResult => _lastSyncResult;
+  SyncRoundResult? get lastSyncResultForActiveBook {
+    final result = _lastSyncResult;
+    if (result == null || result.bookId != _activeBookId) return null;
+    return result;
+  }
   EpochChange? get lastEpochChange => _lastEpochChange;
 
   PendingRestoreIntent? pendingRestoreFor(String bookId) =>
@@ -483,6 +581,13 @@ class TreazureController extends ChangeNotifier {
     _themeModeNotifier.dispose();
     syncEngine.stop();
     super.dispose();
+  }
+
+  /// Releases only reconstructible indices; never notifies, touches a database,
+  /// changes selection, or interrupts edits/sync on an app switch.
+  void trimTransientCaches() {
+    _invalidateDataCaches();
+    _decodedJsonCache.clear();
   }
 
   void _invalidateDataCaches() {
@@ -658,6 +763,7 @@ class TreazureController extends ChangeNotifier {
         ? await listGuestBooks()
         : const <BookEntry>[];
 
+    _workspaceSessionId++;
     _session = _session.copyWith(auth: session, clearActiveBookId: true);
     await tokenStore.updateSnapshot(_session);
     syncEngine.setActiveUser(session.userId);
@@ -729,6 +835,7 @@ class TreazureController extends ChangeNotifier {
 
   Future<void> logout() async {
     await _runBusy(() async {
+      _workspaceSessionId++;
       final refresh = _session.auth?.refreshToken;
       try {
         await authBookApi.logout(refresh);
@@ -743,6 +850,7 @@ class TreazureController extends ChangeNotifier {
       _activeDb = null;
       _activeBookId = null;
       _previewData = null;
+      _lastSyncResult = null;
       _membersByBook.clear();
       _session = _session.copyWith(clearAuth: true, clearActiveBookId: true);
       await tokenStore.updateSnapshot(_session);
@@ -755,6 +863,7 @@ class TreazureController extends ChangeNotifier {
   // ------------------------------------------------------------------
 
   Future<void> _loadUserWorkspace({required bool autoSelectFirst}) async {
+    _workspaceSessionId++;
     _registry = await dbManager.openRegistry(currentUserId);
     await _reloadBooksList();
 
@@ -1174,6 +1283,7 @@ class TreazureController extends ChangeNotifier {
   // ------------------------------------------------------------------
 
   Future<String> createTransaction({
+    String? id,
     required String accountId,
     required int txType,
     required int amount,
@@ -1188,7 +1298,8 @@ class TreazureController extends ChangeNotifier {
     final dao = activeLedgerDao;
     if (dao == null) throw StateError('未打开账本');
     final metadataJson = _mergeMetadataJson('{}', metadataPatch);
-    final id = await dao.createTransaction(
+    final rowId = await dao.createTransaction(
+      id: id,
       accountId: accountId,
       txType: txType,
       amount: amount,
@@ -1202,7 +1313,168 @@ class TreazureController extends ChangeNotifier {
     );
     await reloadActiveBook();
     _scheduleLocalWriteSync();
+    return rowId;
+  }
+
+  /// 为指定支出账单创建一笔独立退款流水（按到账时间参与倒序，不计入收入，回退账户余额）。
+  Future<String> createRefundTransaction({
+    required String originalTxId,
+    required int amount,
+    required int occurredAtMs,
+    String? accountId,
+    int? tzOffsetMin,
+    String? note,
+  }) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    if (isReadOnlyBook) throw StateError('当前账本为只读副本，无法记退款');
+
+    final original = transactionViewById(originalTxId);
+    if (original == null ||
+        original.row.isDeleted ||
+        original.row.bookId != _activeBookId) {
+      throw StateError('原支出账单不存在或不在当前账本');
+    }
+    if (original.row.txType != TxType.expense || original.isRefund) {
+      throw ArgumentError('仅支出账单支持记退款');
+    }
+    if (original.row.syncStatus == SyncStatus.conflict) {
+      throw StateError('该账单存在未合并冲突，请先处理冲突后再记退款');
+    }
+    if (amount <= 0 || amount > original.refundableRemaining) {
+      throw ArgumentError('退款金额必须大于 0 且不能超过剩余可退金额');
+    }
+
+    final targetAccountId = accountId ?? original.row.accountId;
+    final targetAccount = accountById(targetAccountId);
+    if (targetAccount == null || targetAccount.isDeleted) {
+      throw StateError('退回账户不可用');
+    }
+    if (targetAccount.currency != original.accountCurrency) {
+      throw ArgumentError('退款账户币种需与原支出币种一致（${original.accountCurrency}）');
+    }
+
+    final trimmedNote = note?.trim() ?? '';
+    final resolvedNote = trimmedNote.isEmpty ? null : trimmedNote;
+
+    final id = await dao.createTransaction(
+      accountId: targetAccountId,
+      txType: TxType.income,
+      amount: amount,
+      occurredAtMs: occurredAtMs,
+      categoryId: original.row.categoryId,
+      tzOffsetMin: tzOffsetMin ?? DateTime.now().timeZoneOffset.inMinutes,
+      note: resolvedNote,
+      metadataJson: jsonEncode({
+        kTxMetadataRecordKind: TxRecordKind.refund,
+        kTxMetadataRefundOf: originalTxId,
+      }),
+    );
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
     return id;
+  }
+
+  /// 计算编辑某笔已有退款时允许的最高金额（整数最小货币单位）：
+  /// 上限 = 原支出金额 - 同一原支出下其他未删除退款之和（下限为 0）。
+  int maxEditableRefundAmount(TransactionViewItem refundItem) {
+    if (!refundItem.isRefund || refundItem.refundOfTxId == null) return 0;
+    final original = originalTransactionForRefund(refundItem);
+    if (original == null ||
+        original.row.isDeleted ||
+        original.row.bookId != _activeBookId ||
+        original.row.txType != TxType.expense ||
+        original.isRefund) {
+      return 0;
+    }
+    final otherRefunded = original.refundedAmount - refundItem.row.amount;
+    return computeNetExpenseAmount(
+      originalAmount: original.row.amount,
+      refundedAmount: otherRefunded,
+    );
+  }
+
+  /// 更新单笔退款记录：锁定原支出关联与退款类型，仅更新本退款的金额、到账时间、退回账户与备注，
+  /// 并重新校验上限（原金额减其他已退款）、整数规则、同币种、只读与冲突冻结边界。
+  Future<void> updateRefundTransaction({
+    required String refundTxId,
+    required int amount,
+    required int occurredAtMs,
+    required String accountId,
+    int? tzOffsetMin,
+    String? note,
+  }) async {
+    final dao = activeLedgerDao;
+    if (dao == null) throw StateError('未打开账本');
+    if (isReadOnlyBook) throw StateError('当前账本为只读副本，无法编辑退款');
+
+    final existing = transactionViewById(refundTxId);
+    if (existing == null ||
+        existing.row.isDeleted ||
+        existing.row.bookId != _activeBookId) {
+      throw StateError('退款记录不存在或不在当前账本');
+    }
+    if (!existing.isRefund || existing.refundOfTxId == null) {
+      throw ArgumentError('目标记录不是退款流水');
+    }
+    if (existing.row.syncStatus == SyncStatus.conflict) {
+      throw StateError('该退款记录存在未合并冲突，请先处理冲突后再编辑');
+    }
+
+    final original = originalTransactionForRefund(existing);
+    if (original == null ||
+        original.row.isDeleted ||
+        original.row.bookId != _activeBookId ||
+        original.row.txType != TxType.expense ||
+        original.isRefund) {
+      throw StateError('关联原支出账单已删除或不可用，无法编辑退款');
+    }
+    if (original.row.syncStatus == SyncStatus.conflict) {
+      throw StateError('关联原支出账单存在未合并冲突，请先处理冲突后再编辑退款');
+    }
+
+    final maxAllowed = maxEditableRefundAmount(existing);
+    if (amount <= 0 || amount > kMaxAmount || amount > maxAllowed) {
+      throw ArgumentError('退款金额必须大于 0 且不能超过可退上限');
+    }
+
+    final targetAccount = accountById(accountId);
+    if (targetAccount == null || targetAccount.isDeleted) {
+      throw StateError('退回账户不可用');
+    }
+    if (targetAccount.currency != original.accountCurrency) {
+      throw ArgumentError('退款账户币种需与原支出币种一致（${original.accountCurrency}）');
+    }
+
+    final trimmedNote = note?.trim() ?? '';
+    // A programmatic edit that does not touch the note preserves it. An
+    // explicitly blank editor clears it; never substitute the original's note.
+    final resolvedNote = note == null
+        ? existing.row.note
+        : (trimmedNote.isEmpty ? null : trimmedNote);
+
+    // 锁定退款类型与原账单关联元数据，避免误改为普通收入或改绑原账单
+    final lockedMeta = Map<String, Object?>.from(existing.metadata)
+      ..[kTxMetadataRecordKind] = TxRecordKind.refund
+      ..[kTxMetadataRefundOf] = original.row.id;
+
+    await dao.updateTransaction(
+      refundTxId,
+      accountId: accountId,
+      txType: TxType.income,
+      amount: amount,
+      occurredAtMs: occurredAtMs,
+      clearToAccount: true,
+      categoryId: original.row.categoryId,
+      clearCategory: original.row.categoryId == null,
+      clearToAmount: true,
+      tzOffsetMin: tzOffsetMin ?? existing.row.tzOffsetMin,
+      note: resolvedNote,
+      clearNote: resolvedNote == null,
+      metadataJson: jsonEncode(lockedMeta),
+    );
+    await reloadActiveBook();
+    _scheduleLocalWriteSync();
   }
 
   Future<void> updateTransaction(
@@ -1484,6 +1756,14 @@ class TreazureController extends ChangeNotifier {
     final cached = includeDeleted ? _cachedAllViews : _cachedActiveViews;
     if (cached != null) return cached;
 
+    // The ordinary ledger, detail and search must not retain separate copies
+    // of each view (including metadata, normalized search text and dates).
+    Map<String, TransactionViewItem>? activeIndex;
+    if (includeDeleted) {
+      final active = _baseTransactionViews(false);
+      activeIndex = _cachedViewById ??= {for (final v in active) v.row.id: v};
+      if (active.length == _transactions.length) return _cachedAllViews = active;
+    }
     final accountMap = _cachedAccountById ??= {for (final a in _accounts) a.id: a};
     final catMap = _cachedCategoryById ??= {for (final c in _categories) c.id: c};
     _cachedCategoryParents ??= {for (final c in _categories) c.id: c.parentId};
@@ -1492,12 +1772,31 @@ class TreazureController extends ChangeNotifier {
     final defaultCurrency = _currentBook?.currency ?? 'CNY';
     final fallbackActor = currentDisplayName;
 
+    final refundedSumByOriginal = <String, int>{};
+    final refundCountByOriginal = <String, int>{};
+    for (final row in _transactions) {
+      if (row.isDeleted) continue;
+      final meta = _decodeJsonMap(row.metadataJson);
+      if (meta[kTxMetadataRecordKind] == TxRecordKind.refund) {
+        final originId = meta[kTxMetadataRefundOf];
+        if (originId is String && originId.isNotEmpty) {
+          refundedSumByOriginal[originId] =
+              (refundedSumByOriginal[originId] ?? 0) + row.amount;
+          refundCountByOriginal[originId] =
+              (refundCountByOriginal[originId] ?? 0) + 1;
+        }
+      }
+    }
+
     final items = <TransactionViewItem>[];
-    final byId = includeDeleted ? <String, TransactionViewItem>{} : null;
     final byMonth = includeDeleted ? null : <int, List<TransactionViewItem>>{};
 
     for (final row in _transactions) {
       if (!includeDeleted && row.isDeleted) continue;
+      if (activeIndex != null && !row.isDeleted) {
+        items.add(activeIndex[row.id]!);
+        continue;
+      }
       final acc = accountMap[row.accountId];
       final toAcc = row.toAccountId == null ? null : accountMap[row.toAccountId!];
       final cat = row.categoryId == null ? null : catMap[row.categoryId!];
@@ -1505,6 +1804,12 @@ class TreazureController extends ChangeNotifier {
           cat?.parentId == null ? null : catMap[cat!.parentId!];
 
       final metadata = _decodeJsonMap(row.metadataJson);
+      final isRefundRow = metadata[kTxMetadataRecordKind] == TxRecordKind.refund;
+      final rawRefundOf = metadata[kTxMetadataRefundOf];
+      final refundOfTxId =
+          isRefundRow && rawRefundOf is String && rawRefundOf.isNotEmpty
+              ? rawRefundOf
+              : null;
       final rawTags = metadata['tags'];
       final List<String> tagsList;
       if (rawTags is List && rawTags.isNotEmpty) {
@@ -1549,8 +1854,9 @@ class TreazureController extends ChangeNotifier {
       final actor = row.createdByName ?? fallbackActor;
       final note = row.note ?? '';
       final loc = metadata['location'];
+      final refundTag = isRefundRow ? '退款' : '';
       final haystack =
-          '$note\u0000$displayCatName\u0000$accountName\u0000${toAccountName ?? ''}\u0000$actor\u0000${tagsList.join(' ')}\u0000${loc ?? ''}'
+          '$note\u0000$displayCatName\u0000$accountName\u0000${toAccountName ?? ''}\u0000$actor\u0000${tagsList.join(' ')}\u0000${loc ?? ''}\u0000${metadata['receipt'] ?? ''}\u0000$refundTag'
               .toLowerCase();
 
       final view = TransactionViewItem(
@@ -1571,9 +1877,12 @@ class TreazureController extends ChangeNotifier {
         localMonth: deviceLocal.month,
         localDay: deviceLocal.day,
         searchHaystack: haystack,
+        refundedAmount: refundedSumByOriginal[row.id] ?? 0,
+        refundCount: refundCountByOriginal[row.id] ?? 0,
+        refundOfTxId: refundOfTxId,
       );
       items.add(view);
-      byId?[row.id] = view;
+      activeIndex?[row.id] = view;
       if (byMonth != null) {
         final monthKey = deviceLocal.year * 12 + deviceLocal.month;
         byMonth.putIfAbsent(monthKey, () => []).add(view);
@@ -1583,7 +1892,6 @@ class TreazureController extends ChangeNotifier {
     final unmodifiable = List<TransactionViewItem>.unmodifiable(items);
     if (includeDeleted) {
       _cachedAllViews = unmodifiable;
-      _cachedViewById = byId;
     } else {
       _cachedActiveViews = unmodifiable;
       _cachedViewsByMonth = {
@@ -1594,12 +1902,33 @@ class TreazureController extends ChangeNotifier {
     return unmodifiable;
   }
 
+  /// 查询某笔原支出关联的全部活跃退款流水（按到账时间倒序）。
+  List<TransactionViewItem> refundsForTransaction(String originalTxId) {
+    final base = _baseTransactionViews(false);
+    return List<TransactionViewItem>.unmodifiable([
+      for (final item in base)
+        if (item.isRefund && item.refundOfTxId == originalTxId) item,
+    ]);
+  }
+
+  /// 查询某笔退款流水对应的原支出账单。
+  TransactionViewItem? originalTransactionForRefund(
+    TransactionViewItem refundItem,
+  ) {
+    final originId = refundItem.refundOfTxId;
+    if (!refundItem.isRefund || originId == null) return null;
+    return transactionViewById(originId);
+  }
+
   /// O(1) 按账单 ID 查找详情视图（包含已删除行）。
   TransactionViewItem? transactionViewById(String id) {
-    if (_cachedViewById == null) {
-      _baseTransactionViews(true);
-    }
-    return _cachedViewById?[id];
+    final active = _baseTransactionViews(false);
+    final index = _cachedViewById ??= {for (final v in active) v.row.id: v};
+    final hit = index[id];
+    if (hit != null || active.length == _transactions.length) return hit;
+    // Deleted rows are uncommon and only materialized if actually requested.
+    _baseTransactionViews(true);
+    return index[id];
   }
 
   /// O(1) 获取指定公历年月下的所有活跃账单（与 `buildTransactionViews` 月份过滤完全等价）。
@@ -1691,7 +2020,7 @@ class TreazureController extends ChangeNotifier {
     final filtered = <TransactionViewItem>[];
     for (final item in candidates) {
       final row = item.row;
-      if (filterTxType != null && row.txType != filterTxType) continue;
+      if (filterTxType != null && item.filterType != filterTxType) continue;
       if (onlyPending && row.syncStatus != SyncStatus.pending) continue;
       if (startMs != null && row.occurredAtMs < startMs) continue;
       if (endMs != null && row.occurredAtMs > endMs) continue;
@@ -1700,8 +2029,10 @@ class TreazureController extends ChangeNotifier {
           row.toAccountId != accountId) {
         continue;
       }
-      final actor = row.createdByName ?? currentDisplayName;
-      if (filterActorName != null && actor != filterActorName) continue;
+      if (filterActorName != null &&
+          (row.createdByName ?? currentDisplayName) != filterActorName) {
+        continue;
+      }
 
       if (categoryId != null) {
         final matchDirect = row.categoryId == categoryId;
@@ -1717,6 +2048,366 @@ class TreazureController extends ChangeNotifier {
       filtered.add(item);
     }
     return filtered;
+  }
+
+  /// 从指定已授权账本集合加载聚合流水、账户与成员列表。
+  ///
+  /// 鉴权边界：仅允许读取当前用户目录（[_books]）中已登记的账本；任何未登记或
+  /// 跨用户的 `bookId` 均不会打开数据库，直接记录至 [MultiBookFilterSnapshot.rejectedBookIds]。
+  Future<MultiBookFilterSnapshot> loadMultiBookFilterData(
+    Set<String> requestedBookIds,
+  ) async {
+    final sessionId = _workspaceSessionId;
+    final userId = currentUserId;
+    final fallbackActor = currentDisplayName;
+    final activeBookIdAtStart = _activeBookId;
+    final activeBookReadOnlyAtStart = isReadOnlyBook;
+    bool isStale() =>
+        _disposed ||
+        _workspaceSessionId != sessionId ||
+        currentUserId != userId;
+
+    final byBookId = {for (final b in _books) b.bookId: b};
+    final effectiveRequested = requestedBookIds.isEmpty
+        ? (activeBookIdAtStart != null
+              ? <String>{activeBookIdAtStart}
+              : const <String>{})
+        : requestedBookIds;
+
+    final authorized = <BookEntry>[];
+    final rejectedIds = <String>[];
+    for (final id in effectiveRequested) {
+      final entry = byBookId[id];
+      if (entry == null) {
+        rejectedIds.add(id);
+      } else {
+        authorized.add(entry);
+      }
+    }
+
+    final unavailableIds = <String>[];
+    final allTransactions = <TransactionViewItem>[];
+    final allAccounts = <FilterAccountOption>[];
+    final actorSet = <String>{};
+    final categoryParentsByBook = <String, Map<String, String?>>{};
+
+    for (final entry in authorized) {
+      if (isStale()) return MultiBookFilterSnapshot.aborted;
+      if (entry.bookId == _activeBookId && _activeDb != null) {
+        final activeViews = _baseTransactionViews(false);
+        allTransactions.addAll(activeViews);
+        final bName = _currentBook?.name ?? entry.displayName;
+        for (final acc in activeAccounts) {
+          allAccounts.add(
+            FilterAccountOption(
+              bookId: entry.bookId,
+              bookName: bName,
+              accountId: acc.id,
+              accountName: acc.name,
+              currency: acc.currency,
+            ),
+          );
+        }
+        actorSet.addAll(activeActors);
+        categoryParentsByBook[entry.bookId] =
+            Map<String, String?>.unmodifiable(
+              _cachedCategoryParents ??
+                  {for (final c in _categories) c.id: c.parentId},
+            );
+        continue;
+      }
+
+      try {
+        // 先刷新当前活跃账本在连接池中的 MRU 位置，防止 LRU 回收正在展示的主账本连接。
+        if (activeBookIdAtStart != null &&
+            _activeBookId == activeBookIdAtStart &&
+            _activeDb != null) {
+          await dbManager.openBook(
+            userId,
+            activeBookIdAtStart,
+            readOnly: activeBookReadOnlyAtStart,
+          );
+          if (isStale()) return MultiBookFilterSnapshot.aborted;
+        }
+        final db = await dbManager.openBook(
+          userId,
+          entry.bookId,
+          readOnly: entry.readOnly,
+        );
+        if (isStale()) return MultiBookFilterSnapshot.aborted;
+        final results = await Future.wait<Object?>([
+          (db.select(db.books)..limit(1)).getSingleOrNull(),
+          (db.select(db.accounts)
+                ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+              .get(),
+          (db.select(db.categories)
+                ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+              .get(),
+          (db.select(db.transactions)
+                ..orderBy([(t) => OrderingTerm.desc(t.occurredAtMs)]))
+              .get(),
+        ]);
+        if (isStale()) return MultiBookFilterSnapshot.aborted;
+        final bookRow = results[0] as Book?;
+        if (bookRow == null) {
+          unavailableIds.add(entry.bookId);
+          continue;
+        }
+        final accRows = results[1] as List<Account>;
+        final catRows = results[2] as List<Category>;
+        final txRows = results[3] as List<LedgerTransaction>;
+
+        final views = _buildViewsFromRawRows(
+          bookCurrency: bookRow.currency,
+          accounts: accRows,
+          categories: catRows,
+          transactions: txRows,
+          fallbackActor: fallbackActor,
+        );
+        allTransactions.addAll(views);
+
+        for (final acc in accRows) {
+          if (acc.isDeleted) continue;
+          allAccounts.add(
+            FilterAccountOption(
+              bookId: entry.bookId,
+              bookName: bookRow.name,
+              accountId: acc.id,
+              accountName: acc.name,
+              currency: acc.currency,
+            ),
+          );
+        }
+        for (final tx in txRows) {
+          if (tx.isDeleted) continue;
+          actorSet.add(tx.createdByName ?? fallbackActor);
+        }
+        categoryParentsByBook[entry.bookId] = Map<String, String?>.unmodifiable(
+          {for (final c in catRows) c.id: c.parentId},
+        );
+      } on Object {
+        if (isStale()) return MultiBookFilterSnapshot.aborted;
+        unavailableIds.add(entry.bookId);
+      }
+    }
+
+    if (isStale()) return MultiBookFilterSnapshot.aborted;
+
+    if (authorized.length > 1) {
+      allTransactions.sort(
+        (a, b) => b.row.occurredAtMs.compareTo(a.row.occurredAtMs),
+      );
+    }
+
+    final sortedActors = actorSet.toList()..sort();
+    return MultiBookFilterSnapshot(
+      authorizedBookIds: List<String>.unmodifiable(
+        authorized.map((e) => e.bookId),
+      ),
+      rejectedBookIds: List<String>.unmodifiable(rejectedIds),
+      unavailableBookIds: List<String>.unmodifiable(unavailableIds),
+      transactions: List<TransactionViewItem>.unmodifiable(allTransactions),
+      accounts: List<FilterAccountOption>.unmodifiable(allAccounts),
+      actors: List<String>.unmodifiable(sortedActors),
+      categoryParentsByBook: Map<String, Map<String, String?>>.unmodifiable(
+        categoryParentsByBook,
+      ),
+    );
+  }
+
+  /// 对单账本或多账本视图集合执行多选条件过滤（与 `buildTransactionViews` 规则完全一致）。
+  List<TransactionViewItem> filterTransactionViews(
+    List<TransactionViewItem> source, {
+    Set<int>? filterTxTypes,
+    Set<String>? filterAccountIds,
+    Set<String>? filterActorNames,
+    String? searchQuery,
+    DateTime? startDate,
+    DateTime? endDate,
+    String? categoryId,
+    bool onlyPending = false,
+    Map<String, Map<String, String?>>? categoryParentsByBook,
+  }) {
+    final query = searchQuery?.trim().toLowerCase();
+    final hasQuery = query != null && query.isNotEmpty;
+    final hasTypes = filterTxTypes != null && filterTxTypes.isNotEmpty;
+    final hasAccounts = filterAccountIds != null && filterAccountIds.isNotEmpty;
+    final hasActors = filterActorNames != null && filterActorNames.isNotEmpty;
+
+    final startMs = startDate == null
+        ? null
+        : DateTime(startDate.year, startDate.month, startDate.day)
+              .millisecondsSinceEpoch;
+    final endMs = endDate == null
+        ? null
+        : DateTime(
+            endDate.year,
+            endDate.month,
+            endDate.day,
+            23,
+            59,
+            59,
+            999,
+          ).millisecondsSinceEpoch;
+
+    final fallbackParentMap = _cachedCategoryParents ?? const {};
+    final filtered = <TransactionViewItem>[];
+    for (final item in source) {
+      final row = item.row;
+      if (hasTypes && !filterTxTypes.contains(item.filterType)) continue;
+      if (onlyPending && row.syncStatus != SyncStatus.pending) continue;
+      if (startMs != null && row.occurredAtMs < startMs) continue;
+      if (endMs != null && row.occurredAtMs > endMs) continue;
+      if (hasAccounts &&
+          !filterAccountIds.contains(row.accountId) &&
+          (row.toAccountId == null ||
+              !filterAccountIds.contains(row.toAccountId!))) {
+        continue;
+      }
+      if (hasActors &&
+          !filterActorNames.contains(row.createdByName ?? currentDisplayName)) {
+        continue;
+      }
+
+      if (categoryId != null) {
+        final parentMap =
+            categoryParentsByBook?[row.bookId] ?? fallbackParentMap;
+        final matchDirect = row.categoryId == categoryId;
+        final matchParent =
+            row.categoryId != null && parentMap[row.categoryId!] == categoryId;
+        if (!matchDirect && !matchParent) continue;
+      }
+
+      if (hasQuery && !item.searchHaystack.contains(query)) {
+        continue;
+      }
+
+      filtered.add(item);
+    }
+    return filtered;
+  }
+
+  List<TransactionViewItem> _buildViewsFromRawRows({
+    required String bookCurrency,
+    required List<Account> accounts,
+    required List<Category> categories,
+    required List<LedgerTransaction> transactions,
+    required String fallbackActor,
+  }) {
+    final accountMap = {for (final a in accounts) a.id: a};
+    final catMap = {for (final c in categories) c.id: c};
+    final defaultTzMin = DateTime.now().timeZoneOffset.inMinutes;
+
+    final refundedSumByOriginal = <String, int>{};
+    final refundCountByOriginal = <String, int>{};
+    for (final row in transactions) {
+      if (row.isDeleted) continue;
+      final meta = _decodeJsonMap(row.metadataJson);
+      if (meta[kTxMetadataRecordKind] == TxRecordKind.refund) {
+        final originId = meta[kTxMetadataRefundOf];
+        if (originId is String && originId.isNotEmpty) {
+          refundedSumByOriginal[originId] =
+              (refundedSumByOriginal[originId] ?? 0) + row.amount;
+          refundCountByOriginal[originId] =
+              (refundCountByOriginal[originId] ?? 0) + 1;
+        }
+      }
+    }
+
+    final items = <TransactionViewItem>[];
+    for (final row in transactions) {
+      if (row.isDeleted) continue;
+      final acc = accountMap[row.accountId];
+      final toAcc =
+          row.toAccountId == null ? null : accountMap[row.toAccountId!];
+      final cat = row.categoryId == null ? null : catMap[row.categoryId!];
+      final parentCat = cat?.parentId == null ? null : catMap[cat!.parentId!];
+
+      final metadata = _decodeJsonMap(row.metadataJson);
+      final isRefundRow =
+          metadata[kTxMetadataRecordKind] == TxRecordKind.refund;
+      final rawRefundOf = metadata[kTxMetadataRefundOf];
+      final refundOfTxId =
+          isRefundRow && rawRefundOf is String && rawRefundOf.isNotEmpty
+          ? rawRefundOf
+          : null;
+      final rawTags = metadata['tags'];
+      final List<String> tagsList;
+      if (rawTags is List && rawTags.isNotEmpty) {
+        final parsed = <String>[];
+        for (final entry in rawTags) {
+          final s = '$entry'.trim();
+          if (s.isNotEmpty) parsed.add(s);
+        }
+        tagsList = parsed.isEmpty
+            ? const []
+            : List<String>.unmodifiable(parsed);
+      } else {
+        tagsList = const [];
+      }
+
+      final tzMin = row.tzOffsetMin ?? defaultTzMin;
+      final offsetLocal = DateTime.fromMillisecondsSinceEpoch(
+        row.occurredAtMs + tzMin * 60 * 1000,
+        isUtc: true,
+      );
+      final localDate =
+          '${offsetLocal.year.toString().padLeft(4, '0')}-'
+          '${offsetLocal.month.toString().padLeft(2, '0')}-'
+          '${offsetLocal.day.toString().padLeft(2, '0')}';
+
+      final deviceLocal = DateTime.fromMillisecondsSinceEpoch(row.occurredAtMs);
+      final accountName = acc == null
+          ? '已删除账户'
+          : (acc.isDeleted ? '${acc.name}（已删除）' : acc.name);
+      final toAccountName = toAcc == null
+          ? null
+          : (toAcc.isDeleted ? '${toAcc.name}（已删除）' : toAcc.name);
+
+      final parentName = parentCat?.name ?? cat?.name;
+      final leafName = parentCat != null ? cat?.name : null;
+      final displayCatName = cat == null
+          ? (row.txType == TxType.transfer ? '转账 · 跨币种' : '未分类')
+          : (cat.isDeleted
+                ? '${cat.name}（已删除）'
+                : (parentCat != null
+                      ? '${parentCat.name} · ${cat.name}'
+                      : cat.name));
+
+      final actor = row.createdByName ?? fallbackActor;
+      final note = row.note ?? '';
+      final loc = metadata['location'];
+      final refundTag = isRefundRow ? '退款' : '';
+      final haystack =
+          '$note\u0000$displayCatName\u0000$accountName\u0000${toAccountName ?? ''}\u0000$actor\u0000${tagsList.join(' ')}\u0000${loc ?? ''}\u0000${metadata['receipt'] ?? ''}\u0000$refundTag'
+              .toLowerCase();
+
+      items.add(
+        TransactionViewItem(
+          row: row,
+          accountName: accountName,
+          accountCurrency: acc?.currency ?? bookCurrency,
+          toAccountName: toAccountName,
+          toAccountCurrency: toAcc?.currency,
+          categoryName: displayCatName,
+          parentCategoryName: parentName,
+          leafCategoryName: leafName,
+          categoryIcon: cat?.icon,
+          categoryColorHex: cat?.colorHex ?? parentCat?.colorHex,
+          metadata: metadata,
+          tagsList: tagsList,
+          localDate: localDate,
+          localYear: deviceLocal.year,
+          localMonth: deviceLocal.month,
+          localDay: deviceLocal.day,
+          searchHaystack: haystack,
+          refundedAmount: refundedSumByOriginal[row.id] ?? 0,
+          refundCount: refundCountByOriginal[row.id] ?? 0,
+          refundOfTxId: refundOfTxId,
+        ),
+      );
+    }
+    return items;
   }
 
   // ------------------------------------------------------------------
@@ -1805,6 +2496,7 @@ class TreazureController extends ChangeNotifier {
       _dbProvider?.unpin(currentUserId, bookId);
       await dbManager.closeBook(currentUserId, bookId);
       final file = await _bookFileProvider(currentUserId, bookId);
+      await LocalNoteImages.instance.purgeBook(currentUserId,bookId);
       for (final p in [file.path, '${file.path}-wal', '${file.path}-shm']) {
         final f = File(p);
         if (await f.exists()) await f.delete();
@@ -1893,9 +2585,14 @@ class TreazureController extends ChangeNotifier {
 
   Future<SyncRoundResult?> syncNow() async {
     final bookId = _activeBookId;
-    if (bookId == null || isGuest || isReadOnlyBook) return null;
+    if (bookId == null || isGuest || isReadOnlyBook || _syncingNow) {
+      return null;
+    }
+    _syncingNow = true;
+    _statusMessage = null;
+    _notifyUiPreferenceChanged();
     SyncRoundResult? result;
-    await _runBusy(() async {
+    try {
       result = await syncEngine.syncBook(
         currentUserId,
         bookId,
@@ -1903,7 +2600,10 @@ class TreazureController extends ChangeNotifier {
       );
       _lastSyncResult = result;
       await reloadActiveBook();
-    });
+    } finally {
+      _syncingNow = false;
+      _notifyUiPreferenceChanged();
+    }
     return result;
   }
 

@@ -255,6 +255,7 @@ class TactileButton extends StatelessWidget {
     this.disabledReason,
     this.compact = false,
     this.expanded = false,
+    this.subtle = false,
   });
 
   final String label;
@@ -264,6 +265,7 @@ class TactileButton extends StatelessWidget {
   final String? disabledReason;
   final bool compact;
   final bool expanded;
+  final bool subtle;
 
   @override
   Widget build(BuildContext context) {
@@ -302,20 +304,23 @@ class TactileButton extends StatelessWidget {
       }
     }
 
-    final pad = compact
+    final pad = subtle
+        ? EdgeInsets.symmetric(horizontal: expanded ? 4 : 16, vertical: compact ? 8 : 11)
+        : compact
         ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
         : const EdgeInsets.symmetric(horizontal: 16, vertical: 12);
-    final hasShadow = enabled && variant != TactileButtonVariant.ghost;
+    final hasShadow = !subtle && enabled && variant != TactileButtonVariant.ghost;
+    final quietDanger = subtle && enabled && variant == TactileButtonVariant.danger;
 
     final buttonBox = Container(
       width: expanded ? double.infinity : null,
       padding: pad,
       decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(TreazureTheme.radiusMd),
+        color: quietDanger ? t.canvas : bg,
+        borderRadius: BorderRadius.circular(subtle ? 18 : TreazureTheme.radiusMd),
         border: Border.all(
-          color: border,
-          width: variant == TactileButtonVariant.ghost
+          color: subtle ? t.divider : border,
+          width: subtle ? 1 : variant == TactileButtonVariant.ghost
               ? TreazureTheme.strokeHairline
               : TreazureTheme.strokeRegular,
         ),
@@ -333,7 +338,9 @@ class TactileButton extends StatelessWidget {
             child: Text(
               label,
               textAlign: TextAlign.center,
-              style: (compact ? t.labelMd : t.labelLg).copyWith(color: fg),
+              style: (compact ? t.labelMd : t.labelLg).copyWith(
+                color: quietDanger ? t.coralInk : fg,
+              ),
             ),
           ),
         ],
@@ -457,7 +464,7 @@ class StatusPill extends StatelessWidget {
             Icon(icon, size: 13, color: fg),
             const SizedBox(width: 4),
           ],
-          Text(label, style: t.labelSm.copyWith(color: fg)),
+          Flexible(child: Text(label, style: t.labelSm.copyWith(color: fg))),
         ],
       ),
     );

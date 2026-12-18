@@ -1,11 +1,11 @@
-/// 待处理冲突列表、并排 Diff 合并与 90 天合并历史（v1-11 / v1-12 / v1-13）。
+/// 16 冲突与合并页（对齐正式原型 390×869，v1-11 / v1-12 / v1-13）。
 ///
 /// 覆盖：
-/// - 「我的版本 vs 对方版本（带成员昵称 + 修改时间）」并排对比与差异字段奶油黄高亮
-/// - 三选一：「采用我的 / 采用云端 / 两个都保留（选前明确提示会变成两笔账单）」
+/// - 顶栏返回方钮 + 冲突与合并 + 当前账本胶囊 + 薄荷绿滑动分段「待确认 (N) / 合并记录 (M)」
+/// - 奶油黄冲突摘要卡（右上角嘿咻探头）+ 统一双列对比白卡（我的版本 vs 云端版本）
+/// - 三选一：「采用我的 / 采用云端 / 两个都保留（选前明确提示会变成两笔账单并显示合计）」
 /// - 覆盖他人修改二次确认；409 冲突集变化时刷新重确认（绝不自动重试）
-/// - 删除 vs 修改（GONE）提供「换新记录重建 / 放弃」
-/// - 已还原失效工单只读留底；账本骨架类冲突仅所有者可操作
+/// - 删除 vs 修改（GONE）提供「保留修改并作为新账单重建 / 放弃」；骨架冲突仅所有者可操作
 library;
 
 import 'dart:convert';
@@ -19,6 +19,8 @@ import '../../domain/sync/app_terminology.dart';
 import '../../domain/sync/sync_api.dart';
 import '../../domain/sync/sync_models.dart';
 import '../theme/treazure_theme.dart';
+import '../theme/treazure_transitions.dart';
+import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/tactile_components.dart';
 import '../widgets/yaya_illustrations.dart';
 
@@ -31,22 +33,9 @@ class ConflictsPage extends StatefulWidget {
   State<ConflictsPage> createState() => _ConflictsPageState();
 }
 
-class _ConflictsPageState extends State<ConflictsPage>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
+class _ConflictsPageState extends State<ConflictsPage> {
+  int _tabIndex = 0;
   String? _bannerNotice;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabs = TabController(length: 2, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
-  }
 
   Future<void> _handleResolve(
     SyncConflict ticket, {
@@ -151,95 +140,171 @@ class _ConflictsPageState extends State<ConflictsPage>
         final c = widget.controller;
         final open = c.openConflicts;
         final history = c.historyConflicts;
+        final bookName = c.currentBook?.name ?? '当前账本';
+        final tickets = _tabIndex == 0 ? open : history;
+        final isHistory = _tabIndex == 1;
 
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('待处理冲突与合并'),
-            bottom: TabBar(
-              controller: _tabs,
-              tabs: [
-                Tab(text: '待确认 (${open.length})'),
-                Tab(text: '合并记录 (${history.length})'),
-              ],
-            ),
-          ),
-          body: Column(
-            children: [
-              if (_bannerNotice != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: StickyBanner(
+          backgroundColor: t.canvas,
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+              children: [
+                // 顶栏：返回方钮 + 冲突与合并 + 当前账本胶囊
+                Row(
+                  children: [
+                    Tooltip(
+                      message: 'Back',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => Navigator.of(context).maybePop(),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: t.surface,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: t.ink,
+                              width: TreazureTheme.strokeRegular,
+                            ),
+                            boxShadow: t.hardSm,
+                          ),
+                          child: Icon(
+                            Icons.arrow_back_rounded,
+                            size: 20,
+                            color: t.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text('冲突与合并', style: t.headlineMd)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.surface,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: t.ink,
+                          width: TreazureTheme.strokeHairline,
+                        ),
+                      ),
+                      child: Text(bookName, style: t.labelSm),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // 分段胶囊：待确认 (N) / 合并记录 (M)
+                TreazureSlidingSegment<int>(
+                  value: _tabIndex,
+                  onChanged: (next) => setState(() => _tabIndex = next),
+                  backgroundColor: t.surfaceSunken,
+                  borderColor: t.ink,
+                  itemPadding: const EdgeInsets.symmetric(vertical: 9),
+                  textStyle: t.labelMd,
+                  options: [
+                    TreazureSlidingSegmentOption<int>(
+                      value: 0,
+                      label: '待确认 (${open.length})',
+                      activeColor: t.mint,
+                      activeTextColor: t.onAccentInk,
+                      inactiveTextColor: t.inkSoft,
+                    ),
+                    TreazureSlidingSegmentOption<int>(
+                      value: 1,
+                      label: '合并记录 (${history.length})',
+                      activeColor: t.mint,
+                      activeTextColor: t.onAccentInk,
+                      inactiveTextColor: t.inkSoft,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                if (_bannerNotice != null)
+                  StickyBanner(
                     title: _bannerNotice!,
                     accentColor: t.butter,
                     icon: Icons.info_outline,
                     actionLabel: '知道了',
                     onAction: () => setState(() => _bannerNotice = null),
                   ),
+
+                if (tickets.isEmpty)
+                  TactileCard(
+                    radius: TreazureTheme.radiusXl,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const YayaGuardIllustration(
+                          scene: YayaScene.calmEmpty,
+                          width: 96,
+                          height: 72,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          isHistory ? '近 90 天暂无历史合并记录' : '太棒了，所有账单都已对齐',
+                          style: t.headlineSm,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          isHistory
+                              ? '已合并或因账本还原失效的对比记录会保留 90 天方便查账'
+                              : '没有需要你二选一确认的冲突账单',
+                          style: t.bodySm,
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  for (final ticket in tickets)
+                    _buildTicketSection(context, ticket, isHistory: isHistory),
+
+                // 底部 90 天留底说明卡
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: t.surfaceSunken,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: t.divider),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.history_rounded, size: 19, color: t.inkSoft),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('合并后仍可核对', style: t.labelMd),
+                            const SizedBox(height: 2),
+                            Text(
+                              '双方版本会在「合并记录」中保留 90 天。',
+                              style: t.bodySm,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              Expanded(
-                child: TabBarView(
-                  controller: _tabs,
-                  children: [
-                    _buildList(context, open, isHistory: false),
-                    _buildList(context, history, isHistory: true),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _buildList(
-    BuildContext context,
-    List<SyncConflict> tickets, {
-    required bool isHistory,
-  }) {
-    final t = TreazureTheme.of(context);
-    if (tickets.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(TreazureTheme.spaceLg),
-          child: TactileCard(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const YayaGuardIllustration(
-                  scene: YayaScene.calmEmpty,
-                  width: 96,
-                  height: 72,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  isHistory ? '近 90 天暂无历史合并记录' : '太棒了，所有账单都已对齐',
-                  style: t.headlineSm,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  isHistory
-                      ? '已合并或因账本还原失效的对比记录会保留 90 天方便查账'
-                      : '没有需要你二选一确认的冲突账单',
-                  style: t.bodySm,
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(TreazureTheme.spaceMd),
-      itemCount: tickets.length,
-      itemBuilder: (context, index) =>
-          _buildTicketCard(context, tickets[index], isHistory: isHistory),
-    );
-  }
-
-  Widget _buildTicketCard(
+  Widget _buildTicketSection(
     BuildContext context,
     SyncConflict ticket, {
     required bool isHistory,
@@ -271,200 +336,275 @@ class _ConflictsPageState extends State<ConflictsPage>
         ? '云端最新版本'
         : formatMonthDayTime(ticket.remoteUpdatedAtMs!);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: TactileCard(
-        readOnly: isHistory || isInvalidated,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                StatusPill(
-                  label: isGone
-                      ? '云端已被删除'
-                      : (isInvalidated
-                            ? '账本已还原（只读留底）'
-                            : (isHistory ? '已合并' : '两个版本需要确认')),
-                  accentColor: isGone
-                      ? t.coralSoft
-                      : (isInvalidated || isHistory
-                            ? t.readOnlySurface
-                            : t.butter),
-                  readOnly: isInvalidated || isHistory,
-                ),
-                const SizedBox(width: 8),
-                if (isSkeleton)
-                  StatusPill(
-                    label: '账本设置/分类冲突',
-                    accentColor: t.lavenderSoft,
-                  ),
-                const Spacer(),
-                Text(
-                  formatMonthDayTime(ticket.openedAtMs),
-                  style: t.bodySm,
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (isInvalidated) ...[
-              Text(
-                '账本已还原，原有对比记录保留（不可再直接合并）',
-                style: t.labelLg.copyWith(color: t.readOnlyInk),
-              ),
-              const SizedBox(height: 8),
-            ] else if (isHistory) ...[
-              Text(
-                '已由 ${ticket.resolvedByName ?? c.currentDisplayName} 处理 · 合并记录 90 天内可查账',
-                style: t.bodySm,
-              ),
-              const SizedBox(height: 8),
-            ],
+    final noteTitle =
+        (localMap['note'] as String?)?.trim().isNotEmpty == true
+        ? '${localMap['note']}'
+        : ((serverMap?['note'] as String?)?.trim().isNotEmpty == true
+              ? '${serverMap!['note']}'
+              : ((localMap['name'] as String?) ?? '账单冲突'));
 
-            // 并排对比卡（v1-11 / v1-12）
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _versionColumn(
-                      context,
-                      title: '我的版本（${c.currentDisplayName}）',
-                      subtitle: '本机修改',
-                      rowMap: localMap,
-                      diffFields: diffFields,
-                      accentColor: t.mint.withValues(alpha: 0.2),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: serverMap == null
-                        ? Container(
-                            padding: const EdgeInsets.all(10),
+    final currency = c.currentBook?.currency ?? 'CNY';
+    final localAmt = localMap['amount'];
+    final serverAmt = serverMap?['amount'];
+    final combinedTotal = (localAmt is int && serverAmt is int)
+        ? formatMoney(localAmt + serverAmt, currency: currency)
+        : null;
+
+    final summaryBg = isHistory || isInvalidated
+        ? t.readOnlySurface
+        : (t.isDark ? t.surface : const Color(0xFFFBF0B2));
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 1. 奶油黄冲突摘要头卡（带右上角嘿咻探头）
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                TactileCard(
+                  radius: TreazureTheme.radiusXl,
+                  backgroundColor: summaryBg,
+                  readOnly: isHistory || isInvalidated,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
                             decoration: BoxDecoration(
-                              color: t.coralSoft,
-                              borderRadius: BorderRadius.circular(
-                                TreazureTheme.radiusMd,
-                              ),
+                              color: t.surface,
+                              borderRadius: BorderRadius.circular(12),
                               border: Border.all(
-                                color: t.coralInk,
+                                color: t.ink,
                                 width: TreazureTheme.strokeHairline,
                               ),
                             ),
+                            child: Icon(
+                              isSkeleton
+                                  ? Icons.tune_rounded
+                                  : Icons.receipt_long_outlined,
+                              size: 20,
+                              color: t.ink,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '对方版本（$remoteActor）',
-                                  style: t.labelMd.copyWith(color: t.coralInk),
+                                  noteTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.headlineSm,
                                 ),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: 2),
                                 Text(
-                                  '云端已被删除，无法直接覆盖回原记录',
-                                  style: t.bodySm.copyWith(color: t.coralInk),
+                                  '${formatMonthDayTime(ticket.openedAtMs)}  ·  ${isSkeleton ? '账本设置/分类冲突' : '两个版本需要确认'}',
+                                  style: t.bodySm,
                                 ),
                               ],
                             ),
-                          )
-                        : _versionColumn(
-                            context,
-                            title: '对方版本（$remoteActor）',
-                            subtitle: remoteTime,
-                            rowMap: serverMap,
-                            diffFields: diffFields,
-                            accentColor: t.lavenderSoft.withValues(alpha: 0.35),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        isInvalidated
+                            ? '账本已还原，原有对比记录保留（不可再直接合并）。'
+                            : (isHistory
+                                  ? '已由 ${ticket.resolvedByName ?? c.currentDisplayName} 处理 · 合并记录 90 天内可查账。'
+                                  : (isGone
+                                        ? '这条记录在云端已被删除，请选择重建或放弃本机修改。'
+                                        : '两人同时修改了部分内容，请核对后再合并。')),
+                        style: t.bodySm.copyWith(color: t.inkSoft),
+                      ),
+                    ],
+                  ),
+                ),
+                const Positioned(
+                  top: -16,
+                  right: 18,
+                  child: IgnorePointer(
+                    child: LuoIllustration(
+                      asset: LuoAsset.heixiuFront,
+                      width: 36,
+                      height: 30,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // 2. 统一双列并排对比白卡
+          TactileCard(
+            radius: TreazureTheme.radiusXl,
+            readOnly: isHistory || isInvalidated,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: _versionColumn(
+                        context,
+                        pillLabel: '我的版本',
+                        pillColor: t.mint,
+                        meta: '${c.currentDisplayName} · 本机修改',
+                        rowMap: localMap,
+                        diffFields: diffFields,
+                        actionButton: canAct && !isGone
+                            ? TactileButton(
+                                key: Key('conflict_keep_mine_${ticket.id}'),
+                                label: '采用我的',
+                                compact: true,
+                                expanded: true,
+                                onPressed: () => _handleResolve(
+                                  ticket,
+                                  resolution: ConflictResolution.keepIncoming,
+                                  keepBoth: false,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+                  VerticalDivider(width: 1, thickness: 1, color: t.divider),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: serverMap == null
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                StatusPill(
+                                  label: '云端版本',
+                                  accentColor: t.coralSoft,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '对方版本（$remoteActor）',
+                                  textAlign: TextAlign.center,
+                                  style: t.bodySm.copyWith(color: t.coralInk),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  '云端已被删除，无法直接覆盖回原记录',
+                                  textAlign: TextAlign.center,
+                                  style: t.bodySm.copyWith(color: t.coralInk),
+                                ),
+                              ],
+                            )
+                          : _versionColumn(
+                              context,
+                              pillLabel: '云端版本',
+                              pillColor: t.lavenderSoft,
+                              meta: '对方版本（$remoteActor） · $remoteTime',
+                              rowMap: serverMap,
+                              diffFields: diffFields,
+                              actionButton: canAct && !isGone
+                                  ? TactileButton(
+                                      key: Key(
+                                        'conflict_keep_server_${ticket.id}',
+                                      ),
+                                      label: '采用云端',
+                                      compact: true,
+                                      expanded: true,
+                                      variant: TactileButtonVariant.secondary,
+                                      onPressed: () => _handleResolve(
+                                        ticket,
+                                        resolution:
+                                            ConflictResolution.keepServer,
+                                        keepBoth: false,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                    ),
                   ),
                 ],
               ),
             ),
+          ),
 
-            if (!canAct && isSkeleton && !isHistory && !isInvalidated) ...[
-              const SizedBox(height: 10),
-              Text(
-                '账本账户、分类等结构类修改只有账本所有者可以处理，你当前为只读查看。',
-                style: t.bodySm.copyWith(color: t.readOnlyInk),
+          if (!canAct && isSkeleton && !isHistory && !isInvalidated) ...[
+            const SizedBox(height: 8),
+            Text(
+              '账本账户、分类等结构类修改只有账本所有者可以处理，你当前为只读查看。',
+              style: t.bodySm.copyWith(color: t.readOnlyInk),
+            ),
+          ],
+
+          // 3. 底部操作按钮：两个都保留 / GONE 重建与放弃
+          if (canAct) ...[
+            const SizedBox(height: 12),
+            if (isGone) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (ticket.entity == 'transactions')
+                    TactileButton(
+                      key: Key('conflict_recreate_${ticket.id}'),
+                      label: '保留修改并作为新账单重建',
+                      compact: true,
+                      onPressed: () => _handleRecreateGone(ticket),
+                    ),
+                  TactileButton(
+                    key: Key('conflict_discard_${ticket.id}'),
+                    label: '确认一并删除（放弃本地）',
+                    compact: true,
+                    variant: TactileButtonVariant.danger,
+                    onPressed: () => _handleDiscardGone(ticket),
+                  ),
+                ],
               ),
-            ],
-
-            if (canAct) ...[
-              const SizedBox(height: 12),
-              if (isGone) ...[
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (ticket.entity == 'transactions')
-                      TactileButton(
-                        key: Key('conflict_recreate_${ticket.id}'),
-                        label: '保留修改并作为新账单重建',
-                        compact: true,
-                        onPressed: () => _handleRecreateGone(ticket),
-                      ),
-                    TactileButton(
-                      key: Key('conflict_discard_${ticket.id}'),
-                      label: '确认一并删除（放弃本地）',
-                      compact: true,
-                      variant: TactileButtonVariant.danger,
-                      onPressed: () => _handleDiscardGone(ticket),
-                    ),
-                  ],
+            ] else if (ticket.entity == 'transactions') ...[
+              TactileButton(
+                key: Key('conflict_keep_both_${ticket.id}'),
+                label: '两个都保留',
+                icon: Icons.library_add_outlined,
+                variant: TactileButtonVariant.secondary,
+                expanded: true,
+                onPressed: () => _handleResolve(
+                  ticket,
+                  resolution: ConflictResolution.keepIncoming,
+                  keepBoth: true,
                 ),
-              ] else ...[
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    TactileButton(
-                      key: Key('conflict_keep_mine_${ticket.id}'),
-                      label: '采用我的',
-                      compact: true,
-                      onPressed: () => _handleResolve(
-                        ticket,
-                        resolution: ConflictResolution.keepIncoming,
-                        keepBoth: false,
-                      ),
-                    ),
-                    TactileButton(
-                      key: Key('conflict_keep_server_${ticket.id}'),
-                      label: '采用云端',
-                      compact: true,
-                      variant: TactileButtonVariant.secondary,
-                      onPressed: () => _handleResolve(
-                        ticket,
-                        resolution: ConflictResolution.keepServer,
-                        keepBoth: false,
-                      ),
-                    ),
-                    if (ticket.entity == 'transactions')
-                      TactileButton(
-                        key: Key('conflict_keep_both_${ticket.id}'),
-                        label: '两个都保留（变两笔）',
-                        compact: true,
-                        variant: TactileButtonVariant.butter,
-                        onPressed: () => _handleResolve(
-                          ticket,
-                          resolution: ConflictResolution.keepIncoming,
-                          keepBoth: true,
-                        ),
-                      ),
-                  ],
+              ),
+              if (combinedTotal != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '将记为两笔账单，合计 $combinedTotal。',
+                  style: t.labelSm.copyWith(color: t.inkSoft),
+                  textAlign: TextAlign.center,
                 ),
               ],
             ],
           ],
-        ),
+        ],
       ),
     );
   }
 
   Widget _versionColumn(
     BuildContext context, {
-    required String title,
-    required String subtitle,
+    required String pillLabel,
+    required Color pillColor,
+    required String meta,
     required Map<String, Object?> rowMap,
     required List<String> diffFields,
-    required Color accentColor,
+    Widget? actionButton,
   }) {
     final t = TreazureTheme.of(context);
     final displayFields = [
@@ -476,43 +616,63 @@ class _ConflictsPageState extends State<ConflictsPage>
       if (rowMap.containsKey('is_deleted')) 'is_deleted',
     ];
 
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: accentColor,
-        borderRadius: BorderRadius.circular(TreazureTheme.radiusMd),
-        border: Border.all(
-          color: t.ink,
-          width: TreazureTheme.strokeHairline,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: t.labelMd),
-          Text(subtitle, style: t.bodySm),
-          const SizedBox(height: 8),
-          for (final field in displayFields)
-            _buildFieldRow(
-              t,
-              field: field,
-              value: rowMap[field],
-              highlighted: diffFields.contains(field),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            decoration: BoxDecoration(
+              color: pillColor,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: t.ink,
+                width: TreazureTheme.strokeHairline,
+              ),
             ),
+            child: Text(
+              pillLabel,
+              style: t.labelSm.copyWith(color: t.onAccentInk),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          meta,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: t.bodySm,
+        ),
+        const SizedBox(height: 10),
+        Divider(height: 1, color: t.divider),
+        const SizedBox(height: 10),
+        for (final field in displayFields)
+          _buildFieldBlock(
+            t,
+            field: field,
+            value: rowMap[field],
+            highlighted: diffFields.contains(field),
+          ),
+        if (actionButton != null) ...[
+          const Spacer(),
+          const SizedBox(height: 10),
+          actionButton,
         ],
-      ),
+      ],
     );
   }
 
-  Widget _buildFieldRow(
+  Widget _buildFieldBlock(
     TreazureTheme t, {
     required String field,
     required Object? value,
     required bool highlighted,
   }) {
     final currency = widget.controller.currentBook?.currency ?? 'CNY';
+    final isAmount = field == 'amount' || field == 'to_amount';
     String display;
-    if ((field == 'amount' || field == 'to_amount') && value is int) {
+    if (isAmount && value is int) {
       display = formatMoney(value, currency: currency);
     } else if (field == 'is_deleted') {
       final del = value == true || value == 1;
@@ -523,27 +683,25 @@ class _ConflictsPageState extends State<ConflictsPage>
     }
 
     return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 4),
+      margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: BoxDecoration(
-        color: highlighted ? t.butter : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
+        color: highlighted ? t.butter.withValues(alpha: 0.45) : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             conflictFieldLabel(field),
-            style: t.labelSm.copyWith(
-              color: highlighted ? t.onAccentInk : t.inkSoft,
-            ),
+            textAlign: TextAlign.center,
+            style: t.labelSm.copyWith(color: t.inkSoft),
           ),
+          const SizedBox(height: 3),
           Text(
             display,
+            textAlign: TextAlign.center,
             softWrap: true,
-            style: t.labelMd.copyWith(
-              color: highlighted ? t.onAccentInk : t.ink,
+            style: (isAmount ? t.headlineMd : t.labelLg).copyWith(
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),

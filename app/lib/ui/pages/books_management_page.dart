@@ -1,9 +1,12 @@
-/// P1-1 账本管理与空间切换页（v1-01 / v1-07 / v1-08 / v1-15）。
+/// 10 多账本管理页（对齐正式原型 390×869）：
+/// 顶栏返回/刷新方钮 + 异形浅绿当前账本 Hero（罗小黑+嘿咻）+ 个人账本（长按拖拽排序）+
+/// 多人共享账本（含管理成员与邀请码入口）+ 只读副本分区 + 底部新建/邀请码加入。
 ///
 /// 硬规则：
 /// - 个人账本、多人共享账本与只读副本严格分区不混排；
-/// - 个人账本支持拖拽 `≡` 排序并持久化；
-/// - 输入邀请码加入覆盖 v1-08 6 类明确结构化异常反馈卡片。
+/// - 个人账本支持拖拽排序并持久化；
+/// - 输入邀请码加入覆盖 v1-08 6 类结构化异常反馈卡片；
+/// - 严格遵守角色与只读权限，不做默认放行。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -163,9 +166,13 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                     );
                     if (ctx.mounted) Navigator.of(ctx).pop(true);
                   } on SyncApiException catch (e) {
-                    setState(() => error = humanizeApiError(e.code, e.message));
+                    if (ctx.mounted) {
+                      setState(
+                        () => error = humanizeApiError(e.code, e.message),
+                      );
+                    }
                   } on Object catch (e) {
-                    setState(() => error = e.toString());
+                    if (ctx.mounted) setState(() => error = e.toString());
                   }
                 },
               ),
@@ -175,7 +182,7 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
       ),
     );
     if (created == true && mounted) {
-      Navigator.of(context).pop();
+      Navigator.of(context).maybePop();
     }
   }
 
@@ -302,15 +309,19 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                           await widget.controller.joinBookByCode(code);
                           if (ctx.mounted) Navigator.of(ctx).pop(true);
                         } on SyncApiException catch (e) {
-                          setState(() {
-                            joining = false;
-                            errorCard = _inviteErrorCard(e.code, e.message);
-                          });
+                          if (ctx.mounted) {
+                            setState(() {
+                              joining = false;
+                              errorCard = _inviteErrorCard(e.code, e.message);
+                            });
+                          }
                         } on Object catch (e) {
-                          setState(() {
-                            joining = false;
-                            errorCard = _inviteErrorCard('', e.toString());
-                          });
+                          if (ctx.mounted) {
+                            setState(() {
+                              joining = false;
+                              errorCard = _inviteErrorCard('', e.toString());
+                            });
+                          }
                         }
                       },
               ),
@@ -321,7 +332,7 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
     );
 
     if (joined == true && mounted) {
-      Navigator.of(context).pop();
+      Navigator.of(context).maybePop();
     }
   }
 
@@ -356,14 +367,34 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
     if (mounted) showTreazureToast(context, '已保存账本排序');
   }
 
+  String _activeRoleSummary(TreazureController c, BookEntry? activeEntry) {
+    if (c.isGuest) return '本地游客';
+    if (c.isReadOnlyBook) return '只读副本';
+    final role = c.currentSyncState?.role ?? activeEntry?.role;
+    if (role == BookRole.owner && c.isOwner) return '我是所有者';
+    if (role == BookRole.editor) return '可编辑成员';
+    return '成员';
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
+    final c = widget.controller;
+    final heroMintBg = t.isDark ? t.surface : const Color(0xFFE3F4DF);
+
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: c,
       builder: (context, _) {
-        final books = widget.controller.books;
-        final activeId = widget.controller.activeBookId;
+        final books = c.books;
+        final activeId = c.activeBookId;
+        final activeEntry = c.activeBookEntry;
+        final activeName =
+            c.currentBook?.name ?? activeEntry?.displayName ?? '未选账本';
+        final activeCurrency =
+            c.currentBook?.currency ?? activeEntry?.currency ?? 'CNY';
+        final activeCurrencyLabel = currencySpecOf(activeCurrency).label;
+        final activeMemberCount = activeEntry?.memberCount ?? 1;
+        final activeReadOnly = c.isReadOnlyBook;
 
         final personal = books
             .where((b) => !b.readOnly && b.memberCount <= 1)
@@ -375,165 +406,456 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
 
         return Scaffold(
           backgroundColor: t.canvas,
-          appBar: AppBar(
-            title: const Text('切换与管理账本'),
-            actions: [
-              if (!widget.controller.isGuest)
-                IconButton(
-                  tooltip: '刷新云端账本',
-                  onPressed: widget.controller.refreshRemoteBooksAndSync,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-            ],
-          ),
-          body: ListView(
-            padding: const EdgeInsets.all(TreazureTheme.spaceMd),
-            children: [
-              // 罗小黑堆叠账本摘要卡（P1-1）
-              TactileCard(
-                backgroundColor: t.butter,
-                child: Row(
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+              children: [
+                // 顶栏：返回方钮 + 多账本管理 + 刷新方钮
+                Row(
                   children: [
-                    const LuoIllustration(
-                      asset: LuoAsset.ledgerStackLuoXiaohei,
-                      width: 82,
-                      height: 62,
+                    _TopSquareButton(
+                      icon: Icons.arrow_back_rounded,
+                      tooltip: 'Back',
+                      onTap: () => Navigator.of(context).maybePop(),
                     ),
                     const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    Expanded(child: Text('多账本管理', style: t.headlineMd)),
+                    if (!c.isGuest)
+                      _TopSquareButton(
+                        icon: Icons.refresh_rounded,
+                        tooltip: '刷新云端账本',
+                        onTap: () => c.refreshRemoteBooksAndSync(),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+
+                // 异形浅绿当前账本 Hero 卡（罗小黑 + 嘿咻）
+                NotchedMascotHeroCard(
+                  backgroundColor: heroMintBg,
+                  readOnly: activeReadOnly,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: t.surface,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: activeReadOnly ? t.readOnlyInk : t.ink,
+                            width: TreazureTheme.strokeHairline,
+                          ),
+                        ),
+                        child: Text(
+                          activeReadOnly ? '只读副本' : '当前账本',
+                          style: t.labelSm.copyWith(
+                            color: activeReadOnly ? t.readOnlyInk : t.ink,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 92),
+                        child: Text(
+                          activeName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.headlineLg,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$activeCurrencyLabel  ·  $activeMemberCount 位成员  ·  ${_activeRoleSummary(c, activeEntry)}',
+                        style: t.bodySm.copyWith(color: t.inkSoft),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
                         children: [
-                          Text(
-                            '共 ${books.length} 本独立账本',
-                            style: t.headlineSm.copyWith(
-                              color: const Color(0xFF3A2416),
+                          Expanded(
+                            child: TactileButton(
+                              label: '成员与共享',
+                              icon: Icons.group_outlined,
+                              variant: TactileButtonVariant.secondary,
+                              compact: true,
+                              expanded: true,
+                              onPressed: activeId == null || activeReadOnly
+                                  ? null
+                                  : () => Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            BookMembersPage(controller: c),
+                                      ),
+                                    ),
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '个人 ${personal.length} · 共享 ${shared.length} · 只读 ${readOnlyCopies.length}\n每本账本单独存储，个人账本支持拖拽排序',
-                            style: t.bodySm.copyWith(
-                              color: const Color(0xFF3A2416),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TactileButton(
+                              label: '返回明细',
+                              icon: Icons.menu_book_outlined,
+                              variant: TactileButtonVariant.primary,
+                              compact: true,
+                              expanded: true,
+                              onPressed: () => Navigator.of(context).maybePop(),
                             ),
                           ),
                         ],
                       ),
-                    ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                // 个人账本分区
+                Row(
+                  children: [
+                    Text('个人账本  ·  ${personal.length}', style: t.labelLg),
+                    const Spacer(),
+                    if (personal.length > 1)
+                      Text(
+                        '长按拖动排序',
+                        style: t.labelSm.copyWith(color: t.inkSoft),
+                      ),
                   ],
                 ),
-              ),
-              const SizedBox(height: TreazureTheme.spaceMd),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: TactileButton(
-                      key: const Key('books_create_button'),
-                      label: '新建账本',
-                      icon: Icons.add_rounded,
-                      expanded: true,
-                      onPressed: _showCreateBookDialog,
-                    ),
+                const SizedBox(height: 10),
+                if (personal.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text('暂无个人账本', style: t.bodySm),
+                  )
+                else
+                  ReorderableListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    buildDefaultDragHandles: false,
+                    itemCount: personal.length,
+                    onReorderItem: (o, n) =>
+                        _reorderSection(personal, books, o, n),
+                    itemBuilder: (ctx, idx) {
+                      final b = personal[idx];
+                      return _buildPersonalBookCard(
+                        ctx,
+                        b,
+                        isActive: b.bookId == activeId,
+                        reorderIndex: idx,
+                      );
+                    },
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TactileButton(
-                      key: const Key('books_join_button'),
-                      label: '输入邀请码加入',
-                      icon: Icons.group_add_outlined,
-                      variant: TactileButtonVariant.secondary,
-                      expanded: true,
-                      onPressed: _showJoinByCodeDialog,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: TreazureTheme.spaceLg),
 
-              _buildSectionHeader(context, '个人账本', personal.length),
-              if (personal.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: TreazureTheme.spaceMd),
-                  child: Text('暂无个人账本', style: t.bodySm),
-                )
-              else
-                ReorderableListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  buildDefaultDragHandles: false,
-                  itemCount: personal.length,
-                  onReorderItem: (o, n) => _reorderSection(personal, books, o, n),
-                  itemBuilder: (ctx, idx) {
-                    final b = personal[idx];
-                    return _buildBookCard(
-                      ctx,
+                const SizedBox(height: 10),
+
+                // 多人共享账本分区
+                Text('多人共享账本  ·  ${shared.length}', style: t.labelLg),
+                const SizedBox(height: 10),
+                if (shared.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      '暂无多人共享账本，可在任意账本内邀请家人朋友共同记账',
+                      style: t.bodySm,
+                    ),
+                  )
+                else
+                  for (final b in shared)
+                    _buildSharedBookCard(
+                      context,
                       b,
                       isActive: b.bookId == activeId,
-                      reorderIndex: idx,
-                    );
-                  },
-                ),
+                    ),
 
-              const SizedBox(height: TreazureTheme.spaceMd),
-              _buildSectionHeader(context, '多人共享账本', shared.length),
-              if (shared.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: TreazureTheme.spaceMd),
-                  child: Text(
-                    '暂无多人共享账本，可在任意账本内邀请家人朋友共同记账',
-                    style: t.bodySm,
+                if (readOnlyCopies.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '已退出 / 只读副本  ·  ${readOnlyCopies.length}',
+                    style: t.labelLg,
                   ),
-                )
-              else
-                for (final b in shared)
-                  _buildBookCard(context, b, isActive: b.bookId == activeId),
+                  const SizedBox(height: 10),
+                  for (final b in readOnlyCopies)
+                    _buildReadOnlyBookCard(
+                      context,
+                      b,
+                      isActive: b.bookId == activeId,
+                    ),
+                ],
 
-              if (readOnlyCopies.isNotEmpty) ...[
-                const SizedBox(height: TreazureTheme.spaceMd),
-                _buildSectionHeader(
-                  context,
-                  '已退出 / 只读副本',
-                  readOnlyCopies.length,
+                const SizedBox(height: 6),
+
+                // 账本独立存储提示条
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: t.surfaceSunken,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: t.divider),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.layers_outlined, size: 17, color: t.inkSoft),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '每本账本单独存储，切换后只显示该账本的明细。',
+                          style: t.labelSm.copyWith(color: t.inkSoft),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                for (final b in readOnlyCopies)
-                  _buildBookCard(context, b, isActive: b.bookId == activeId),
+                const SizedBox(height: 16),
+
+                // 底部全宽操作按钮：新建账本 + 输入邀请码加入
+                TactileButton(
+                  key: const Key('books_create_button'),
+                  label: '新建账本',
+                  icon: Icons.add_rounded,
+                  expanded: true,
+                  onPressed: _showCreateBookDialog,
+                ),
+                const SizedBox(height: 10),
+                TactileButton(
+                  key: const Key('books_join_button'),
+                  label: '输入邀请码加入',
+                  icon: Icons.confirmation_number_outlined,
+                  variant: TactileButtonVariant.secondary,
+                  expanded: true,
+                  onPressed: _showJoinByCodeDialog,
+                ),
               ],
-            ],
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _buildSectionHeader(BuildContext context, String title, int count) {
+  Widget _buildPersonalBookCard(
+    BuildContext context,
+    BookEntry b, {
+    required bool isActive,
+    required int reorderIndex,
+  }) {
     final t = TreazureTheme.of(context);
+    final currencyLabel = currencySpecOf(b.currency).label;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        children: [
-          Text(title, style: t.headlineSm),
-          const SizedBox(width: 8),
-          StatusPill(label: '$count', accentColor: t.surfaceSunken),
-        ],
+      key: ValueKey('book_card_${b.bookId}'),
+      padding: const EdgeInsets.only(bottom: 10),
+      child: RepaintBoundary(
+        child: TactileCard(
+          radius: TreazureTheme.radiusXl,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          onTap: () async {
+            await widget.controller.switchBook(b.bookId);
+            if (context.mounted) Navigator.of(context).pop();
+          },
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: t.sky.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: t.ink, width: 1.8),
+                ),
+                child: Icon(
+                  Icons.menu_book_outlined,
+                  size: 20,
+                  color: t.onAccentInk,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      b.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.labelLg,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$currencyLabel  ·  仅自己可见',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.bodySm,
+                    ),
+                  ],
+                ),
+              ),
+              ReorderableDragStartListener(
+                index: reorderIndex,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Icon(
+                    Icons.drag_indicator_rounded,
+                    size: 18,
+                    color: t.inkSoft,
+                  ),
+                ),
+              ),
+              _BookStateChip(isActive: isActive),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildBookCard(
+  Widget _buildSharedBookCard(
     BuildContext context,
     BookEntry b, {
     required bool isActive,
-    int? reorderIndex,
+  }) {
+    final t = TreazureTheme.of(context);
+    final members = widget.controller.membersOf(b.bookId);
+    final activeNames = [
+      for (final m in members)
+        if (m.status == MembershipStatus.active ||
+            m.status == MembershipStatus.invited)
+          m.displayName,
+    ];
+    final memberSummary = activeNames.isNotEmpty
+        ? '${activeNames.take(3).join('、')}  ·  ${b.memberCount} 人'
+        : '${currencySpecOf(b.currency).label}  ·  ${b.memberCount} 人';
+
+    return Padding(
+      key: ValueKey('book_card_${b.bookId}'),
+      padding: const EdgeInsets.only(bottom: 10),
+      child: RepaintBoundary(
+        child: TactileCard(
+          radius: TreazureTheme.radiusXl,
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              InkWell(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(TreazureTheme.radiusXl),
+                ),
+                onTap: () async {
+                  await widget.controller.switchBook(b.bookId);
+                  if (context.mounted) Navigator.of(context).pop();
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: t.butter,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: t.ink, width: 1.8),
+                        ),
+                        child: Icon(
+                          Icons.book_outlined,
+                          size: 20,
+                          color: t.onAccentInk,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              b.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.labelLg,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              memberSummary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.bodySm,
+                            ),
+                            if (b.openConflictCount > 0) ...[
+                              const SizedBox(height: 4),
+                              StatusPill(
+                                label: '有 ${b.openConflictCount} 笔待确认冲突',
+                                accentColor: t.butter,
+                                icon: Icons.warning_amber_rounded,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _BookStateChip(isActive: isActive),
+                    ],
+                  ),
+                ),
+              ),
+              Divider(height: 1, thickness: 1.2, color: t.divider),
+              InkWell(
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(TreazureTheme.radiusXl),
+                ),
+                onTap: () async {
+                  await widget.controller.switchBook(b.bookId);
+                  if (context.mounted) {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            BookMembersPage(controller: widget.controller),
+                      ),
+                    );
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.group_outlined, size: 18, color: t.ink),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text('管理成员与邀请码', style: t.labelMd)),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: t.inkSoft,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReadOnlyBookCard(
+    BuildContext context,
+    BookEntry b, {
+    required bool isActive,
   }) {
     final t = TreazureTheme.of(context);
     return Padding(
       key: ValueKey('book_card_${b.bookId}'),
-      padding: const EdgeInsets.only(bottom: 12),
-      child: RepaintBoundary(
-        child: TactileCard(
-        readOnly: b.readOnly,
-        borderColor: isActive && !b.readOnly ? t.mintDeep : null,
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TactileCard(
+        radius: TreazureTheme.radiusXl,
+        readOnly: true,
         onTap: () async {
           await widget.controller.switchBook(b.bookId);
           if (context.mounted) Navigator.of(context).pop();
@@ -543,127 +865,116 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
           children: [
             Row(
               children: [
-                if (reorderIndex != null)
-                  ReorderableDragStartListener(
-                    index: reorderIndex,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Icon(
-                        Icons.drag_handle_rounded,
-                        color: t.inkSoft,
-                      ),
-                    ),
-                  ),
                 Expanded(
                   child: Text(
                     b.displayName,
-                    style: t.headlineMd.copyWith(
-                      color: b.readOnly ? t.readOnlyInk : t.ink,
-                    ),
+                    style: t.labelLg.copyWith(color: t.readOnlyInk),
                   ),
                 ),
-                if (isActive)
-                  StatusPill(
-                    label: '当前账本',
-                    accentColor: t.mint,
-                    icon: Icons.check_circle_outline,
-                  ),
+                StatusPill(
+                  label: isActive ? '使用中 · 只读' : '只读副本',
+                  accentColor: t.readOnlySurface,
+                  icon: Icons.lock_outline,
+                  readOnly: true,
+                ),
               ],
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                StatusPill(
-                  label: b.currency,
-                  accentColor: t.surfaceSunken,
-                  readOnly: b.readOnly,
-                ),
-                StatusPill(
-                  label: roleLabel(b.role),
-                  accentColor: b.role == BookRole.owner
-                      ? t.butter
-                      : t.lavenderSoft,
-                  readOnly: b.readOnly,
-                ),
-                if (b.memberCount > 1)
-                  StatusPill(
-                    label: '共享 · ${b.memberCount} 人',
-                    accentColor: t.lavenderSoft,
-                    icon: Icons.people_outline,
-                    readOnly: b.readOnly,
-                  ),
-                if (b.readOnly)
-                  StatusPill(
-                    label: '只读副本',
-                    accentColor: t.readOnlySurface,
-                    icon: Icons.lock_outline,
-                    readOnly: true,
-                  ),
-                if (b.openConflictCount > 0)
-                  StatusPill(
-                    label: '有 ${b.openConflictCount} 笔待确认冲突',
-                    accentColor: t.butter,
-                    icon: Icons.warning_amber_rounded,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
             Row(
               children: [
-                if (!b.readOnly)
-                  TextButton.icon(
-                    onPressed: () async {
-                      await widget.controller.switchBook(b.bookId);
-                      if (context.mounted) {
-                        await Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => BookMembersPage(
-                              controller: widget.controller,
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.group_outlined, size: 18),
-                    label: const Text('成员与共享'),
+                TextButton.icon(
+                  onPressed: () async {
+                    await widget.controller.switchBook(b.bookId);
+                    final csv = await widget.controller.exportBookCsv();
+                    if (context.mounted) {
+                      await showExportPreviewSheet(
+                        context,
+                        title: '导出「${b.displayName}」副本数据',
+                        subtitle: '含本机已保留的全部流水与冲突对比记录',
+                        content: csv,
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.download_outlined, size: 17),
+                  label: const Text('导出副本'),
+                ),
+                TextButton.icon(
+                  onPressed: () => _confirmDeleteCopy(b),
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 17,
+                    color: t.coralInk,
                   ),
-                if (b.readOnly) ...[
-                  TextButton.icon(
-                    onPressed: () async {
-                      await widget.controller.switchBook(b.bookId);
-                      final csv = await widget.controller.exportBookCsv();
-                      if (context.mounted) {
-                        await showExportPreviewSheet(
-                          context,
-                          title: '导出「${b.displayName}」副本数据',
-                          subtitle: '含本机已保留的全部流水与冲突对比记录',
-                          content: csv,
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.download_outlined, size: 18),
-                    label: const Text('导出副本'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => _confirmDeleteCopy(b),
-                    icon: Icon(
-                      Icons.delete_outline,
-                      size: 18,
-                      color: t.coralInk,
-                    ),
-                    label: Text(
-                      '删除副本',
-                      style: TextStyle(color: t.coralInk),
-                    ),
-                  ),
-                ],
+                  label: Text('删除副本', style: TextStyle(color: t.coralInk)),
+                ),
               ],
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _TopSquareButton extends StatelessWidget {
+  const _TopSquareButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: t.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: t.ink,
+              width: TreazureTheme.strokeRegular,
+            ),
+            boxShadow: t.hardSm,
+          ),
+          child: Icon(icon, size: 22, color: t.ink),
+        ),
+      ),
+    );
+  }
+}
+
+class _BookStateChip extends StatelessWidget {
+  const _BookStateChip({required this.isActive});
+
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: isActive ? t.mint : t.surface,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: t.ink,
+          width: TreazureTheme.strokeHairline,
+        ),
+      ),
+      child: Text(
+        isActive ? '使用中' : '切换',
+        style: t.labelMd.copyWith(color: isActive ? t.onAccentInk : t.ink),
       ),
     );
   }

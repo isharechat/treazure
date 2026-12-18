@@ -4,7 +4,7 @@
 /// 打包于 `assets/theme/luo_xiaohei/`。
 library;
 
-import 'package:flutter_svg/flutter_svg.dart';
+import 'package:vector_graphics/vector_graphics.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/treazure_theme.dart';
@@ -47,53 +47,11 @@ class LuoIllustration extends StatelessWidget {
   final BoxFit fit;
   final String? semanticLabel;
 
-  /// 预解码核心底栏 Tab 使用的 8 张原版 SVG 到 `flutter_svg` 内存缓存，
-  /// 避免首次切换页签时的首帧解析卡顿。
-  static Future<void> precacheCoreAssets(BuildContext context) {
-    const coreAssets = [
-      LuoAsset.luoXiaoheiSit,
-      LuoAsset.luoXiaoheiCoffee,
-      LuoAsset.luoXiaoheiFab,
-      LuoAsset.luoXiaoheiAvatarSync,
-      LuoAsset.heixiuFront,
-      LuoAsset.heixiuPeek,
-      LuoAsset.heixiuMiniBadge,
-      LuoAsset.spatialSyncHero,
-    ];
-    return Future.wait([
-      for (final item in coreAssets)
-        SvgAssetLoader(item.assetPath)
-            .loadBytes(context)
-            .then<void>((_) {}, onError: (_) {}),
-    ]);
-  }
-
-  /// 预解码全应用全部 15 张原版 SVG 矢量资产，确保次级页面首次跳转零首帧解码卡顿。
-  static Future<void> precacheAllAssets(BuildContext context) async {
-    await precacheCoreAssets(context);
-    if (!context.mounted) return;
-    const secondaryAssets = [
-      LuoAsset.luoXiaoheiSearchPeek,
-      LuoAsset.loginHeroTrio,
-      LuoAsset.ledgerStackLuoXiaohei,
-      LuoAsset.accountWalletHeixiu,
-      LuoAsset.categoryCubesTrio,
-      LuoAsset.epochMismatchHero,
-      LuoAsset.syncShieldBadge,
-    ];
-    await Future.wait([
-      for (final item in secondaryAssets)
-        SvgAssetLoader(item.assetPath)
-            .loadBytes(context)
-            .then<void>((_) {}, onError: (_) {}),
-    ]);
-  }
-
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: SvgPicture.asset(
-        asset.assetPath,
+      child: VectorGraphic(
+        loader: AssetBytesLoader(asset.assetPath),
         width: width,
         height: height,
         fit: fit,
@@ -401,4 +359,170 @@ class _TwinkleStarPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _TwinkleStarPainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+/// 正式原型 01/02/03 统一的「右上角阶梯缺口异形卡片」+ 罗小黑与嘿咻坐姿组合。
+///
+/// 卡片主体采用圆角矩形并在右上角切出圆润阶梯缺口，底部配 0 模糊硬阴影与 `#3A2416` 描边，
+/// 角色插画坐落于右上缺口台面，不遮挡卡片主体文案与金额。
+class NotchedMascotHeroCard extends StatelessWidget {
+  const NotchedMascotHeroCard({
+    super.key,
+    required this.child,
+    this.backgroundColor,
+    this.readOnly = false,
+    this.padding = const EdgeInsets.fromLTRB(16, 14, 16, 14),
+    this.notchWidth = 104,
+    this.notchHeight = 40,
+    this.radius = 22,
+  });
+
+  final Widget child;
+  final Color? backgroundColor;
+  final bool readOnly;
+  final EdgeInsetsGeometry padding;
+  final double notchWidth;
+  final double notchHeight;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    final fill = readOnly
+        ? t.readOnlySurface
+        : (backgroundColor ?? t.butter);
+    final stroke = readOnly ? t.readOnlyInk : t.ink;
+
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _NotchedHeroCardPainter(
+                  fillColor: fill,
+                  strokeColor: stroke,
+                  shadowColor: readOnly ? Colors.transparent : t.shadowColor,
+                  notchWidth: notchWidth,
+                  notchHeight: notchHeight,
+                  radius: radius,
+                ),
+              ),
+            ),
+            Padding(padding: padding, child: child),
+            Positioned(
+              top: -16,
+              right: 8,
+              child: IgnorePointer(
+                child: SizedBox(
+                  width: 96,
+                  height: 58,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.bottomRight,
+                    children: const [
+                      Positioned(
+                        left: 4,
+                        bottom: 0,
+                        child: LuoIllustration(
+                          asset: LuoAsset.luoXiaoheiSit,
+                          width: 62,
+                          height: 58,
+                        ),
+                      ),
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: LuoIllustration(
+                          asset: LuoAsset.heixiuFront,
+                          width: 34,
+                          height: 28,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NotchedHeroCardPainter extends CustomPainter {
+  const _NotchedHeroCardPainter({
+    required this.fillColor,
+    required this.strokeColor,
+    required this.shadowColor,
+    required this.notchWidth,
+    required this.notchHeight,
+    required this.radius,
+  });
+
+  final Color fillColor;
+  final Color strokeColor;
+  final Color shadowColor;
+  final double notchWidth;
+  final double notchHeight;
+  final double radius;
+
+  Path _buildPath(Size size) {
+    final w = size.width;
+    final h = size.height;
+    final r = radius.clamp(8.0, h / 2);
+    final nw = notchWidth.clamp(60.0, w * 0.45);
+    final nh = notchHeight.clamp(24.0, h * 0.45);
+    final stepX = w - nw;
+    const stepR = 14.0;
+    const outerStepR = 18.0;
+
+    return Path()
+      ..moveTo(r, 0)
+      ..lineTo(stepX - stepR, 0)
+      ..quadraticBezierTo(stepX, 0, stepX, stepR)
+      ..lineTo(stepX, nh - stepR)
+      ..quadraticBezierTo(stepX, nh, stepX + stepR, nh)
+      ..lineTo(w - outerStepR, nh)
+      ..quadraticBezierTo(w, nh, w, nh + outerStepR)
+      ..lineTo(w, h - r)
+      ..quadraticBezierTo(w, h, w - r, h)
+      ..lineTo(r, h)
+      ..quadraticBezierTo(0, h, 0, h - r)
+      ..lineTo(0, r)
+      ..quadraticBezierTo(0, 0, r, 0)
+      ..close();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = _buildPath(size);
+    if (shadowColor.a > 0) {
+      canvas.save();
+      canvas.translate(0, 3.5);
+      canvas.drawPath(path, Paint()..color = shadowColor);
+      canvas.restore();
+    }
+    canvas.drawPath(path, Paint()..color = fillColor);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = strokeColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _NotchedHeroCardPainter oldDelegate) =>
+      oldDelegate.fillColor != fillColor ||
+      oldDelegate.strokeColor != strokeColor ||
+      oldDelegate.shadowColor != shadowColor ||
+      oldDelegate.notchWidth != notchWidth ||
+      oldDelegate.notchHeight != notchHeight ||
+      oldDelegate.radius != radius;
 }

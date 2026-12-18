@@ -897,54 +897,58 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 顶部：月份切换 + 嘿咻徽章 + 今天按钮
+                    // 顶部：年/月切换 + 今天按钮
                     Row(
                       children: [
                         _SquareNavBtn(
+                          key: const Key('treazure_date_prev_year'),
+                          icon: Icons.keyboard_double_arrow_left_rounded,
+                          onTap: () => _stepMonth(-12),
+                        ),
+                        const SizedBox(width: 4),
+                        _SquareNavBtn(
+                          key: const Key('treazure_date_prev_month'),
                           icon: Icons.chevron_left_rounded,
                           onTap: () => _stepMonth(-1),
                         ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: TreazureDirectionalSwitcher(
-                            direction: _monthDir,
-                            duration: const Duration(milliseconds: 160),
-                            child: Text(
-                              '$_displayYear年$_displayMonth月',
-                              key: ValueKey('cal_${_displayYear}_$_displayMonth'),
-                              style: t.headlineSm.copyWith(
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                        Expanded(
+                          child: Center(
+                            child: TreazureDirectionalSwitcher(
+                              direction: _monthDir,
+                              duration: const Duration(milliseconds: 160),
+                              child: Text(
+                                '$_displayYear年$_displayMonth月',
+                                key: ValueKey(
+                                  'cal_${_displayYear}_$_displayMonth',
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.headlineSm.copyWith(
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
                         _SquareNavBtn(
+                          key: const Key('treazure_date_next_month'),
                           icon: Icons.chevron_right_rounded,
                           onTap: () => _stepMonth(1),
                         ),
-                        const Spacer(),
-                        Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: t.heroBlack,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: const LuoIllustration(
-                            asset: LuoAsset.heixiuMiniBadge,
-                            width: 18,
-                            height: 16,
-                          ),
+                        const SizedBox(width: 4),
+                        _SquareNavBtn(
+                          key: const Key('treazure_date_next_year'),
+                          icon: Icons.keyboard_double_arrow_right_rounded,
+                          onTap: () => _stepMonth(12),
                         ),
                         const SizedBox(width: 6),
                         GestureDetector(
                           onTap: _jumpToday,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 11,
+                              horizontal: 10,
                               vertical: 5,
                             ),
                             decoration: BoxDecoration(
@@ -1072,7 +1076,8 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
                           ),
                         ),
                         child: Text(
-                          '已选区间：${_rangeStart.month}月${_rangeStart.day}日  →  ${_rangeEnd.month}月${_rangeEnd.day}日',
+                          '已选区间：${_rangeStart.year}年${_rangeStart.month}月${_rangeStart.day}日  →  ${_rangeEnd.year}年${_rangeEnd.month}月${_rangeEnd.day}日',
+                          key: const Key('treazure_date_range_summary'),
                           textAlign: TextAlign.center,
                           style: t.labelMd.copyWith(
                             color: t.onAccentInk,
@@ -1270,6 +1275,7 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
     }
 
     return GestureDetector(
+      key: Key('treazure_date_day_${day.year}_${day.month}_${day.day}'),
       behavior: HitTestBehavior.opaque,
       onTap: () => _onTapDay(day),
       child: Container(
@@ -1319,7 +1325,7 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
 }
 
 class _SquareNavBtn extends StatelessWidget {
-  const _SquareNavBtn({required this.icon, required this.onTap});
+  const _SquareNavBtn({super.key, required this.icon, required this.onTap});
 
   final IconData icon;
   final VoidCallback onTap;
@@ -1330,14 +1336,14 @@ class _SquareNavBtn extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 32,
-        height: 32,
+        width: 28,
+        height: 28,
         decoration: BoxDecoration(
           color: t.surfaceSunken,
           borderRadius: BorderRadius.circular(TreazureTheme.radiusSm),
           border: Border.all(color: t.ink, width: TreazureTheme.strokeRegular),
         ),
-        child: Icon(icon, size: 18, color: t.ink),
+        child: Icon(icon, size: 17, color: t.ink),
       ),
     );
   }
