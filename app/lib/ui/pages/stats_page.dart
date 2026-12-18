@@ -1138,6 +1138,9 @@ class _StatsPageState extends State<StatsPage> {
                   expenseRatioPercent: stats.expenseRatioPercent,
                   direction: _periodDirection,
                   switchKey: switchKey,
+                  balanceLabel: _period == _StatsPeriod.month
+                      ? '本月结余'
+                      : '本期结余',
                 ),
                 const SizedBox(height: 12),
 
@@ -1183,7 +1186,6 @@ class _StatsPageState extends State<StatsPage> {
                         currency: stats.activeCurrency,
                         buckets: stats.buckets,
                         selectedIndex: activeBucketIdx ?? 0,
-                        isExpense: isBreakdownExpense,
                         hasAnyActivity: hasAnyTrendActivity,
                         onSelectBucket: (idx) =>
                             _selectedBucketNotifier.value = idx,
@@ -1507,6 +1509,7 @@ class _CompactBalanceSummaryCard extends StatelessWidget {
     required this.expenseRatioPercent,
     required this.direction,
     required this.switchKey,
+    required this.balanceLabel,
   });
 
   final String bookSummary;
@@ -1518,6 +1521,7 @@ class _CompactBalanceSummaryCard extends StatelessWidget {
   final int? expenseRatioPercent;
   final int direction;
   final String switchKey;
+  final String balanceLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1576,7 +1580,7 @@ class _CompactBalanceSummaryCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '本期结余',
+            balanceLabel,
             textAlign: TextAlign.center,
             style: t.labelSm.copyWith(
               color: t.onAccentInk.withValues(alpha: 0.72),
@@ -2013,6 +2017,67 @@ class _PeriodModeButton extends StatelessWidget {
   }
 }
 
+/// 正式稿 3:151 每日收支趋势的双柱单柱（支出珊瑚/收入薄荷，墨色描边）。
+class _TrendBar extends StatelessWidget {
+  const _TrendBar({
+    required this.amount,
+    required this.maxAmount,
+    required this.selected,
+    required this.color,
+  });
+
+  final int amount;
+  final int maxAmount;
+  final bool selected;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return AnimatedContainer(
+      duration: TreazureMotion.pressDuration,
+      width: double.infinity,
+      height: maxAmount == 0 || amount == 0
+          ? 4
+          : math.max(10.0, (amount * 98) ~/ maxAmount * 1.0),
+      decoration: BoxDecoration(
+        color: amount == 0 ? t.surfaceSunken : color,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+        border: Border.all(color: t.ink, width: selected ? 1.8 : 1.0),
+      ),
+    );
+  }
+}
+
+/// 趋势卡右上角图例点（正式稿：收入绿点 + 支出珊瑚点）。
+class _TrendLegendDot extends StatelessWidget {
+  const _TrendLegendDot({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(color: t.ink, width: 1.0),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(label, style: t.labelSm),
+      ],
+    );
+  }
+}
+
 class _TrendBucket {
   const _TrendBucket({
     required this.shortLabel,
@@ -2142,7 +2207,6 @@ class _TrendChartCard extends StatelessWidget {
     required this.currency,
     required this.buckets,
     required this.selectedIndex,
-    required this.isExpense,
     required this.hasAnyActivity,
     required this.onSelectBucket,
   });
@@ -2151,23 +2215,23 @@ class _TrendChartCard extends StatelessWidget {
   final String currency;
   final List<_TrendBucket> buckets;
   final int selectedIndex;
-  final bool isExpense;
   final bool hasAnyActivity;
   final ValueChanged<int> onSelectBucket;
 
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
+    // 日视图最多 31 个桶：柱宽由槽位自适应，仅间隙随桶数收紧。
+    final barGap = buckets.length >= 24 ? 1.0 : 3.0;
+    final slotPad = buckets.length >= 24 ? 0.5 : 2.0;
     var maxAmount = 0;
     for (final b in buckets) {
-      if (b.primaryAmount > maxAmount) maxAmount = b.primaryAmount;
+      if (b.expenseAmount > maxAmount) maxAmount = b.expenseAmount;
+      if (b.incomeAmount > maxAmount) maxAmount = b.incomeAmount;
     }
     final activeBucket = buckets.isEmpty
         ? null
         : buckets[selectedIndex.clamp(0, buckets.length - 1)];
-    final xAlign = buckets.length <= 1
-        ? 0.0
-        : ((selectedIndex / (buckets.length - 1)) * 2 - 1).clamp(-0.85, 0.85);
 
     return TactileCard(
       padding: const EdgeInsets.all(TreazureTheme.spaceMd),
@@ -2185,20 +2249,13 @@ class _TrendChartCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: t.surfaceSunken,
-                  borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-                  border: Border.all(
-                    color: t.ink,
-                    width: TreazureTheme.strokeHairline,
-                  ),
-                ),
-                child: Text(
-                  '${isExpense ? '支出' : '收入'} · $currency',
-                  style: t.labelSm,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _TrendLegendDot(color: t.mint, label: '收入'),
+                  const SizedBox(width: 8),
+                  _TrendLegendDot(color: t.coral, label: '支出'),
+                ],
               ),
             ],
           ),
@@ -2212,40 +2269,7 @@ class _TrendChartCard extends StatelessWidget {
               ),
             )
           else ...[
-            // 炭黑气泡悬浮提示（随选中柱条滑行，展示真实当日/当月收支）
-            AnimatedAlign(
-              alignment: Alignment(xAlign, 0),
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOutCubic,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: t.heroBlack,
-                  borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-                  border: Border.all(
-                    color: t.ink,
-                    width: TreazureTheme.strokeRegular,
-                  ),
-                  boxShadow: t.hardSm,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    '${activeBucket.fullLabel} · 支 ${formatMoney(activeBucket.expenseAmount, currency: currency)} / 收 ${formatMoney(activeBucket.incomeAmount, currency: currency)}',
-                    style: t.labelSm.copyWith(
-                      color: t.butter,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-
-            // 柱状图轨道（固定 110px 高，安全零溢出）
+            // 柱状图轨道（固定 110px 高，安全零溢出）；正式稿为支出/收入双柱并列。
             Container(
               height: 110,
               padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -2266,36 +2290,29 @@ class _TrendChartCard extends StatelessWidget {
                         behavior: HitTestBehavior.opaque,
                         onTap: () => onSelectBucket(i),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 1.5),
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: AnimatedContainer(
-                              duration: TreazureMotion.pressDuration,
-                              height:
-                                  maxAmount == 0 ||
-                                      buckets[i].primaryAmount == 0
-                                  ? 4
-                                  : math.max(
-                                      10.0,
-                                      (buckets[i].primaryAmount * 98) ~/
-                                          maxAmount *
-                                          1.0,
-                                    ),
-                              decoration: BoxDecoration(
-                                color: i == selectedIndex
-                                    ? (isExpense ? t.butterDeep : t.mintDeep)
-                                    : (buckets[i].primaryAmount == 0
-                                          ? t.surfaceSunken
-                                          : (isExpense ? t.butter : t.mint)),
-                                borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(4),
-                                ),
-                                border: Border.all(
-                                  color: t.ink,
-                                  width: i == selectedIndex ? 1.8 : 1.0,
+                          padding: EdgeInsets.symmetric(horizontal: slotPad),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: _TrendBar(
+                                  amount: buckets[i].expenseAmount,
+                                  maxAmount: maxAmount,
+                                  selected: i == selectedIndex,
+                                  color: t.coral,
                                 ),
                               ),
-                            ),
+                              SizedBox(width: barGap),
+                              Expanded(
+                                child: _TrendBar(
+                                  amount: buckets[i].incomeAmount,
+                                  maxAmount: maxAmount,
+                                  selected: i == selectedIndex,
+                                  color: t.mint,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),

@@ -312,7 +312,10 @@ String formatDayHeaderWithWeekday(String dateKey) {
   const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   final target = DateTime(y, m, d);
   final wd = weekdays[target.weekday - 1];
-  return '${formatDayHeader(dateKey)} $wd';
+  // 正式稿分组表头不带年份（如「12月16日 周三」），仅跨年时保留年份。
+  final dayLabel =
+      y == DateTime.now().year ? '$m月$d日' : formatDayHeader(dateKey);
+  return '$dayLabel $wd';
 }
 
 String _addThousandsSeparator(String digits) {

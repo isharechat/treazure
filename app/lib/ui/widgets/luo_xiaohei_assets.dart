@@ -361,10 +361,10 @@ class _TwinkleStarPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-/// 正式原型 01/02/03 统一的「右上角阶梯缺口异形卡片」+ 罗小黑与嘿咻坐姿组合。
+/// 正式原型 01/02/03 统一的圆角 Hero 卡 + 罗小黑与嘿咻坐姿组合。
 ///
-/// 卡片主体采用圆角矩形并在右上角切出圆润阶梯缺口，底部配 0 模糊硬阴影与 `#3A2416` 描边，
-/// 角色插画坐落于右上缺口台面，不遮挡卡片主体文案与金额。
+/// 卡片主体为完整圆角矩形（正式稿 3x 核对：无缺口，角色叠坐右上角外沿），
+/// 底部配 0 模糊硬阴影与 `#3A2416` 描边。类名保留历史命名 Notched*。
 class NotchedMascotHeroCard extends StatelessWidget {
   const NotchedMascotHeroCard({
     super.key,
@@ -474,27 +474,11 @@ class _NotchedHeroCardPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     final r = radius.clamp(8.0, h / 2);
-    final nw = notchWidth.clamp(60.0, w * 0.45);
-    final nh = notchHeight.clamp(24.0, h * 0.45);
-    final stepX = w - nw;
-    const stepR = 14.0;
-    const outerStepR = 18.0;
-
+    // 正式稿为完整圆角矩形，角色叠坐右上角；不再切缺口。
     return Path()
-      ..moveTo(r, 0)
-      ..lineTo(stepX - stepR, 0)
-      ..quadraticBezierTo(stepX, 0, stepX, stepR)
-      ..lineTo(stepX, nh - stepR)
-      ..quadraticBezierTo(stepX, nh, stepX + stepR, nh)
-      ..lineTo(w - outerStepR, nh)
-      ..quadraticBezierTo(w, nh, w, nh + outerStepR)
-      ..lineTo(w, h - r)
-      ..quadraticBezierTo(w, h, w - r, h)
-      ..lineTo(r, h)
-      ..quadraticBezierTo(0, h, 0, h - r)
-      ..lineTo(0, r)
-      ..quadraticBezierTo(0, 0, r, 0)
-      ..close();
+      ..addRRect(
+        RRect.fromRectAndRadius(Offset.zero & Size(w, h), Radius.circular(r)),
+      );
   }
 
   @override

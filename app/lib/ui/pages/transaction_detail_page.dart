@@ -388,6 +388,7 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
             : null;
 
         return Scaffold(
+          backgroundColor: t.canvas,
           body: SafeArea(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),

@@ -591,7 +591,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         builder: (ctx, setModalState) {
           final t = TreazureTheme.of(ctx);
           return AlertDialog(
-            backgroundColor: t.surface,
+            backgroundColor: t.canvas,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
               side: BorderSide(
