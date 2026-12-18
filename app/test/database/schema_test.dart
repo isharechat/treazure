@@ -158,7 +158,7 @@ void main() {
     addTearDown(registry.close);
 
     expect(registry.schemaVersion, 2);
-    expect(AppDatabase.latestSchemaVersion, 2);
+    expect(AppDatabase.latestSchemaVersion, 3);
     expect(
       await tableNames(registry),
       unorderedEquals(['book_registry', 'account_auth_states']),

@@ -771,7 +771,8 @@ class _StatsPageState extends State<StatsPage> {
         .where((item) => item.accountCurrency == activeCurrency)
         .toList(growable: false);
 
-    // 退款严禁计入收入；支出采用净支出（扣除已退款）
+    // 退款严禁计入收入；支出采用净支出（扣除同月退款），
+    // 跨月退款作为退款月现金流入冲减当月净支出（SHARE-30 M6）。
     var expenseTotal = 0;
     var incomeTotal = 0;
     for (final e in currencyItems) {
@@ -779,6 +780,8 @@ class _StatsPageState extends State<StatsPage> {
         expenseTotal += e.netExpenseAmount;
       } else if (e.row.txType == TxType.income && !e.isRefund) {
         incomeTotal += e.row.amount;
+      } else if (e.isRefund && e.isCrossMonthRefund) {
+        expenseTotal -= e.row.amount;
       }
     }
     final balanceTotal = incomeTotal - expenseTotal;

@@ -510,6 +510,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       } else if (v.row.txType == TxType.income && !v.isRefund) {
         incomeByCur[v.accountCurrency] =
             (incomeByCur[v.accountCurrency] ?? 0) + v.row.amount;
+      } else if (v.isRefund && v.isCrossMonthRefund) {
+        // 跨月退款：现金流入记入退款所属月，冲减当月净支出（M6）。
+        expenseByCur[v.accountCurrency] =
+            (expenseByCur[v.accountCurrency] ?? 0) - v.row.amount;
       }
       final key = v.localDate.isNotEmpty
           ? v.localDate

@@ -11,6 +11,7 @@ import 'package:treazure/data/local/connection/connection_manager.dart';
 import 'package:treazure/data/local/registry_database.dart';
 import 'package:treazure/data/local/session_storage.dart';
 import 'package:treazure/data/sync/sync_engine.dart';
+import 'package:treazure/domain/ledger/ledger_exceptions.dart';
 import 'package:treazure/domain/ledger/ledger_rules.dart';
 import 'package:treazure/domain/sync/auth_models.dart';
 import 'package:treazure/domain/sync/sync_api.dart';
@@ -438,6 +439,129 @@ void main() {
     expect(fullOrigAmountWidget.minorUnits, 0);
 
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('跨月退款现金口径：原月行保留毛额、退款月计现金流入、收入不含退款（SHARE-30 M6）', () async {
+    final env = await _buildController();
+    addTearDown(() async {
+      env.controller.dispose();
+      await env.manager.closeAll();
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+    final c = env.controller;
+    await c.createBook(
+      name: '跨月口径',
+      currency: 'CNY',
+      defaultAccountName: '现金',
+      initialBalanceMinorUnits: 1000000,
+      autoSync: false,
+    );
+    final acc = c.activeAccounts.first;
+
+    final purchase = await c.createTransaction(
+      accountId: acc.id,
+      txType: TxType.expense,
+      amount: 2850,
+      occurredAtMs: DateTime(2026, 12, 20, 12).millisecondsSinceEpoch,
+    );
+    final refund = await c.createRefundTransaction(
+      originalTxId: purchase,
+      amount: 1000,
+      occurredAtMs: DateTime(2027, 1, 15, 12).millisecondsSinceEpoch,
+    );
+
+    final p = c.transactionViewById(purchase)!;
+    final r = c.transactionViewById(refund)!;
+    // 原月行保留毛额，退款不回溯净额化；徽标与可退余额仍按总额。
+    expect(p.netExpenseAmount, 2850);
+    expect(p.sameMonthRefundedAmount, 0);
+    expect(p.refundedAmount, 1000);
+    expect(p.refundableRemaining, 1850);
+    expect(r.isCrossMonthRefund, isTrue);
+    expect(r.netExpenseAmount, 0);
+
+    // 同月退款仍净额化。
+    final same = await c.createTransaction(
+      accountId: acc.id,
+      txType: TxType.expense,
+      amount: 500,
+      occurredAtMs: DateTime(2026, 12, 5, 12).millisecondsSinceEpoch,
+    );
+    await c.createRefundTransaction(
+      originalTxId: same,
+      amount: 200,
+      occurredAtMs: DateTime(2026, 12, 25, 12).millisecondsSinceEpoch,
+    );
+    expect(c.transactionViewById(same)!.netExpenseAmount, 300);
+    expect(c.transactionViewById(same)!.sameMonthRefundedAmount, 200);
+
+    // 超额退款仍按总可退余额拦截（1850 剩余）。
+    await expectLater(
+      c.createRefundTransaction(
+        originalTxId: purchase,
+        amount: 2000,
+        occurredAtMs: DateTime(2027, 1, 20, 12).millisecondsSinceEpoch,
+      ),
+      throwsA(isA<ArgumentError>()),
+    );
+  });
+
+  test('信用卡额度：CREDIT 可设可空正额度、其余类型拒绝；CREDIT 期初可为负（M5/M8）', () async {
+    final env = await _buildController();
+    addTearDown(() async {
+      env.controller.dispose();
+      await env.manager.closeAll();
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+    final c = env.controller;
+    await c.createBook(
+      name: '额度',
+      currency: 'CNY',
+      defaultAccountName: '现金',
+      autoSync: false,
+    );
+
+    final credit = await c.createAccount(
+      name: '信用卡',
+      accountType: 'CREDIT',
+      currency: 'CNY',
+      initialBalance: -153850,
+      creditLimit: 2000000,
+    );
+    final row = c.accountById(credit)!;
+    expect(row.creditLimit, 2000000);
+    expect(row.initialBalance, -153850);
+
+    await c.updateAccount(credit, creditLimit: 4000000);
+    expect(c.accountById(credit)!.creditLimit, 4000000);
+
+    await expectLater(
+      c.createAccount(
+        name: '借记卡',
+        accountType: 'DEBIT',
+        currency: 'CNY',
+        creditLimit: 100,
+      ),
+      throwsA(isA<LedgerValidationException>()),
+    );
+    await expectLater(
+      c.createAccount(
+        name: '信用卡二',
+        accountType: 'CREDIT',
+        currency: 'CNY',
+        creditLimit: 0,
+      ),
+      throwsA(isA<LedgerValidationException>()),
+    );
+    await expectLater(
+      c.createAccount(
+        name: '借记卡二',
+        accountType: 'DEBIT',
+        currency: 'CNY',
+        initialBalance: -1,
+      ),
+      throwsA(isA<LedgerValidationException>()),
+    );
   });
 
   testWidgets('跨日退款按到账时间倒序排列、不计入收入，且详情共用模板无同步状态并支持同款流水行互跳', (tester) async {

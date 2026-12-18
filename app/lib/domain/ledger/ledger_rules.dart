@@ -109,6 +109,41 @@ void checkNullableAmount(int? amount, {required String field}) {
   if (amount != null) checkAmount(amount, field: field);
 }
 
+/// 账户期初余额：CREDIT 可为负（信用卡欠款），其余类型非负。
+void checkAccountInitialBalance(
+  int initialBalance, {
+  required String accountType,
+  required String field,
+}) {
+  final ok = accountType == 'CREDIT'
+      ? initialBalance >= -kMaxAmount && initialBalance <= kMaxAmount
+      : initialBalance >= 0 && initialBalance <= kMaxAmount;
+  if (!ok) {
+    throw LedgerValidationException(
+      accountType == 'CREDIT'
+          ? '$field 必须在 -$kMaxAmount..$kMaxAmount 之间（最小货币单位），实际为 $initialBalance'
+          : '$field 必须在 0..$kMaxAmount 之间（最小货币单位），实际为 $initialBalance',
+    );
+  }
+}
+
+/// 信用卡额度：可空、正金额，且仅 CREDIT 账户可设置（SHARE-30 资产阶段 1）。
+void checkCreditLimit(
+  int? creditLimit, {
+  required String accountType,
+  required String field,
+}) {
+  if (creditLimit == null) return;
+  if (accountType != 'CREDIT') {
+    throw LedgerValidationException('$field 仅 CREDIT 账户可设置');
+  }
+  if (creditLimit <= 0 || creditLimit > kMaxAmount) {
+    throw LedgerValidationException(
+      '$field 必须为正金额（最小货币单位），实际为 $creditLimit',
+    );
+  }
+}
+
 /// 校验文本长度（按码点）。
 void checkTextLength(String value, int max, {required String field}) {
   final length = codePointLength(value);

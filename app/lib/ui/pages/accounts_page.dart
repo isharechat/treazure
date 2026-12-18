@@ -17,7 +17,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/treazure_controller.dart';
 import '../../data/local/app_database.dart';
+import '../../domain/ledger/ledger_exceptions.dart';
 import '../../domain/ledger/ledger_rules.dart';
+import '../../domain/ledger/money.dart';
 import '../../domain/ledger/shared_assets.dart';
 import '../../domain/sync/app_terminology.dart';
 import '../theme/treazure_theme.dart';
@@ -1020,6 +1022,7 @@ class _AccountsPageState extends State<AccountsPage> {
                                     isMemberView: isMemberView,
                                     badgeBg: _badgeBgForType(t, type),
                                     icon: _iconForType(type),
+                                    controller: widget.controller,
                                     onTapItem: (item) {
                                       if (isMemberView) {
                                         showTreazureToast(
@@ -1266,6 +1269,7 @@ class _AccountTypeGroupCard extends StatelessWidget {
     required this.isMemberView,
     required this.badgeBg,
     required this.icon,
+    required this.controller,
     required this.onTapItem,
   });
 
@@ -1278,6 +1282,7 @@ class _AccountTypeGroupCard extends StatelessWidget {
   final bool isMemberView;
   final Color badgeBg;
   final IconData icon;
+  final TreazureController controller;
   final ValueChanged<_AccountDisplayItem> onTapItem;
 
   @override
@@ -1344,6 +1349,7 @@ class _AccountTypeGroupCard extends StatelessWidget {
               badgeBg: badgeBg,
               icon: icon,
               isCreditGroup: type == 'CREDIT',
+              controller: controller,
               onTap: () => onTapItem(items[i]),
             ),
           ),
@@ -1363,6 +1369,7 @@ class _AccountRow extends StatelessWidget {
     required this.badgeBg,
     required this.icon,
     required this.isCreditGroup,
+    required this.controller,
     required this.onTap,
   });
 
@@ -1374,6 +1381,7 @@ class _AccountRow extends StatelessWidget {
   final Color badgeBg;
   final IconData icon;
   final bool isCreditGroup;
+  final TreazureController controller;
   final VoidCallback onTap;
 
   @override
@@ -1389,114 +1397,132 @@ class _AccountRow extends StatelessWidget {
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: readOnly ? t.readOnlySurface : badgeBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: readOnly ? t.readOnlyInk : t.ink,
-                  width: 1.8,
-                ),
-              ),
-              child: Icon(
-                icon,
-                size: 19,
-                color: readOnly ? t.readOnlyInk : const Color(0xFF3A2416),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        item.name,
-                        style: t.bodyMd.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      if (!item.includeInNet)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: t.butter,
-                            borderRadius: BorderRadius.circular(
-                              TreazureTheme.radiusPill,
-                            ),
-                            border: Border.all(color: t.ink, width: 1.2),
-                          ),
-                          child: Text(
-                            '不计入净资产',
-                            style: t.labelSm.copyWith(
-                              color: const Color(0xFF3A2416),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text('${item.currency} · 期初 ', style: t.bodySm),
-                      if (masked)
-                        Text('****', style: t.bodySm)
-                      else
-                        MoneyText(
-                          minorUnits: item.initialBalance,
-                          currency: item.currency,
-                          size: MoneySize.sm,
-                          color: t.inkSoft,
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 120),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: masked
-                        ? Text(
-                            '****',
-                            style: t.headlineSm.copyWith(color: balanceColor),
-                          )
-                        : MoneyText(
-                            minorUnits: item.balance,
-                            currency: item.currency,
-                            size: MoneySize.md,
-                            color: balanceColor,
-                          ),
-                  ),
-                  if (isMemberView)
-                    Text(
-                      '已共享 · 只读',
-                      style: t.bodySm.copyWith(color: t.readOnlyInk),
-                    )
-                  else if (!canManage && !readOnly)
-                    Text(
-                      '仅所有者可校准',
-                      style: t.bodySm.copyWith(color: t.readOnlyInk),
+            Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: readOnly ? t.readOnlySurface : badgeBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: readOnly ? t.readOnlyInk : t.ink,
+                      width: 1.8,
                     ),
-                ],
-              ),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 19,
+                    color: readOnly ? t.readOnlyInk : const Color(0xFF3A2416),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            item.name,
+                            style: t.bodyMd.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (!item.includeInNet)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.butter,
+                                borderRadius: BorderRadius.circular(
+                                  TreazureTheme.radiusPill,
+                                ),
+                                border: Border.all(color: t.ink, width: 1.2),
+                              ),
+                              child: Text(
+                                '不计入净资产',
+                                style: t.labelSm.copyWith(
+                                  color: const Color(0xFF3A2416),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('${item.currency} · 期初 ', style: t.bodySm),
+                          if (masked)
+                            Text('****', style: t.bodySm)
+                          else
+                            MoneyText(
+                              minorUnits: item.initialBalance,
+                              currency: item.currency,
+                              size: MoneySize.sm,
+                              color: t.inkSoft,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 120),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: masked
+                            ? Text(
+                                '****',
+                                style: t.headlineSm.copyWith(
+                                  color: balanceColor,
+                                ),
+                              )
+                            : MoneyText(
+                                minorUnits: item.balance,
+                                currency: item.currency,
+                                size: MoneySize.md,
+                                color: balanceColor,
+                              ),
+                      ),
+                      if (isMemberView)
+                        Text(
+                          '已共享 · 只读',
+                          style: t.bodySm.copyWith(color: t.readOnlyInk),
+                        )
+                      else if (!canManage && !readOnly)
+                        Text(
+                          '仅所有者可校准',
+                          style: t.bodySm.copyWith(color: t.readOnlyInk),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
+            if (isCreditGroup) ...[
+              const SizedBox(height: 8),
+              _CreditLimitLine(
+                item: item,
+                masked: masked,
+                controller: controller,
+                canSet: canManage && !readOnly && !isMemberView,
+              ),
+            ],
           ],
         ),
       ),
@@ -1618,4 +1644,198 @@ class _HeroFooterPill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 信用卡额度行（对齐 Figma `03 资产 node 3:293` 信用额度卡片区）：
+/// 额度条 + 总额度 / 可用额度；额度缺失时提供「设置额度」入口而非 0% 空条。
+class _CreditLimitLine extends StatelessWidget {
+  const _CreditLimitLine({
+    required this.item,
+    required this.masked,
+    required this.controller,
+    required this.canSet,
+  });
+
+  final _AccountDisplayItem item;
+  final bool masked;
+  final TreazureController controller;
+  final bool canSet;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    final limit = item.ownAccount?.creditLimit;
+    if (limit == null) {
+      if (!canSet) return const SizedBox.shrink();
+      return Row(
+        children: [
+          Text('未设置额度', style: t.bodySm.copyWith(color: t.inkSoft)),
+          const Spacer(),
+          TextButton(
+            key: const Key('credit_limit_set_button'),
+            onPressed: () => _setCreditLimitSheet(
+              context,
+              controller: controller,
+              account: item.ownAccount!,
+            ),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              '设置额度',
+              style: t.labelSm.copyWith(
+                color: t.mintInk,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final used = item.balance < 0 ? -item.balance : 0;
+    final over = used > limit;
+    final available = over ? 0 : limit - used;
+    final fraction = limit <= 0 ? 0.0 : (used / limit).clamp(0.0, 1.0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
+          child: Stack(
+            children: [
+              Container(height: 6, color: t.divider),
+              FractionallySizedBox(
+                widthFactor: fraction,
+                child: Container(
+                  height: 6,
+                  color: over ? t.coralInk : t.mintInk,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                masked
+                    ? '总额度 ****'
+                    : '总额度 ${formatMoney(limit, currency: item.currency)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.bodySm.copyWith(color: t.inkSoft),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                masked
+                    ? '可用 ****'
+                    : over
+                    ? '已用 ${formatMoney(used, currency: item.currency)} · 超出额度'
+                    : '可用 ${formatMoney(available, currency: item.currency)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: t.bodySm.copyWith(color: over ? t.coralInk : t.inkSoft),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// 设置信用卡额度（客户端专用字段，不上传同步）。
+Future<void> _setCreditLimitSheet(
+  BuildContext context, {
+  required TreazureController controller,
+  required Account account,
+}) async {
+  final ctrl = TextEditingController(
+    text: account.creditLimit == null
+        ? ''
+        : minorUnitsToEditableString(
+            account.creditLimit!,
+            currency: account.currency,
+          ),
+  );
+  String? err;
+  await showTreazureDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDlgState) {
+        final theme = TreazureTheme.of(ctx);
+        return AlertDialog(
+          backgroundColor: theme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
+            side: BorderSide(
+              color: theme.ink,
+              width: TreazureTheme.strokeRegular,
+            ),
+          ),
+          title: Text('设置信用卡额度', style: theme.headlineMd),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('额度仅用于本额度展示与可用额度计算，不上传同步。', style: theme.bodySm),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: '额度 (${account.currency})',
+                ),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 6),
+                Text(err!, style: theme.bodySm.copyWith(color: theme.coralInk)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消'),
+            ),
+            TactileButton(
+              label: '保存',
+              compact: true,
+              onPressed: () async {
+                final parsed = parseMinorUnitsInput(
+                  ctrl.text.trim(),
+                  currency: account.currency,
+                );
+                if (parsed == null || parsed <= 0 || parsed > kMaxAmount) {
+                  setDlgState(() => err = '额度需为正金额');
+                  return;
+                }
+                Navigator.of(ctx).pop();
+                try {
+                  await controller.updateAccount(
+                    account.id,
+                    creditLimit: parsed,
+                  );
+                } on LedgerValidationException catch (e) {
+                  if (context.mounted) {
+                    showTreazureToast(context, e.message);
+                  }
+                }
+              },
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }

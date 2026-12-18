@@ -39,6 +39,7 @@ class AccountEditorPage extends StatefulWidget {
 class _AccountEditorPageState extends State<AccountEditorPage> {
   late TextEditingController _nameCtrl;
   late TextEditingController _balCtrl;
+  late TextEditingController _limitCtrl;
   late String _accountType;
   late String _currency;
   late bool _includeInNet;
@@ -61,12 +62,18 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
           ? '0'
           : minorUnitsToEditableString(ex.initialBalance, currency: _currency),
     );
+    _limitCtrl = TextEditingController(
+      text: ex == null || ex.creditLimit == null
+          ? ''
+          : minorUnitsToEditableString(ex.creditLimit!, currency: _currency),
+    );
   }
 
   @override
   void dispose() {
     _nameCtrl.dispose();
     _balCtrl.dispose();
+    _limitCtrl.dispose();
     super.dispose();
   }
 
@@ -285,6 +292,23 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
       return;
     }
     final signedInitial = _isNegativeInitial ? -parsed : parsed;
+    int? creditLimit;
+    if (_accountType == 'CREDIT') {
+      final limitText = _limitCtrl.text.trim();
+      if (limitText.isNotEmpty) {
+        final parsedLimit = parseMinorUnitsInput(
+          limitText,
+          currency: _currency,
+        );
+        if (parsedLimit == null ||
+            parsedLimit <= 0 ||
+            parsedLimit > kMaxAmount) {
+          setState(() => _error = '信用卡额度需为正金额（留空表示不设置）');
+          return;
+        }
+        creditLimit = parsedLimit;
+      }
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -298,6 +322,7 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
           currency: _currency,
           initialBalance: signedInitial,
           includeInNet: _includeInNet,
+          creditLimit: creditLimit,
         );
       } else {
         await c.updateAccount(
@@ -307,6 +332,7 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
           currency: _currency,
           initialBalance: signedInitial,
           includeInNet: _includeInNet,
+          creditLimit: creditLimit,
         );
       }
       if (mounted) {
@@ -531,6 +557,40 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                           ],
                         ),
                       ),
+                      if (_accountType == 'CREDIT') ...[
+                        Divider(height: 1, thickness: 1.2, color: t.divider),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('信用卡额度（$_currency）', style: t.bodySm),
+                              const SizedBox(height: 6),
+                              TextField(
+                                key: const Key('account_credit_limit_field'),
+                                controller: _limitCtrl,
+                                enabled: canManage,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                decoration: const InputDecoration(
+                                  prefixIcon: Icon(
+                                    Icons.credit_score_outlined,
+                                    size: 20,
+                                  ),
+                                  hintText: '例如：20000（留空表示不设置）',
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '额度仅用于本额度展示与可用额度计算，不上传同步。',
+                                style: t.bodySm.copyWith(color: t.inkSoft),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

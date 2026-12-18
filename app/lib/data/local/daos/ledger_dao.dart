@@ -254,6 +254,7 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
     bool includeInNet = true,
     int sortOrder = 0,
     String? id,
+    int? creditLimit,
   }) {
     return transaction(() async {
       await _assertOwner('accounts.insert');
@@ -271,7 +272,16 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
         FieldLength.currency,
         field: 'accounts.currency',
       );
-      checkAmount(initialBalance, field: 'accounts.initialBalance');
+      checkAccountInitialBalance(
+        initialBalance,
+        accountType: accountType,
+        field: 'accounts.initialBalance',
+      );
+      checkCreditLimit(
+        creditLimit,
+        accountType: accountType,
+        field: 'accounts.creditLimit',
+      );
 
       final now = _now;
       final rowId = id ?? newUuidV7();
@@ -287,6 +297,7 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
           sortOrder: Value(sortOrder),
           createdAtMs: now,
           updatedAtMs: now,
+          creditLimit: Value(creditLimit),
         ),
       );
 
@@ -304,6 +315,7 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
     int? initialBalance,
     bool? includeInNet,
     int? sortOrder,
+    int? creditLimit,
   }) {
     return transaction(() async {
       await _assertOwner('accounts.update');
@@ -328,7 +340,18 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
         );
       }
       if (initialBalance != null) {
-        checkAmount(initialBalance, field: 'accounts.initialBalance');
+        checkAccountInitialBalance(
+          initialBalance,
+          accountType: accountType ?? row.accountType,
+          field: 'accounts.initialBalance',
+        );
+      }
+      if (creditLimit != null) {
+        checkCreditLimit(
+          creditLimit,
+          accountType: accountType ?? row.accountType,
+          field: 'accounts.creditLimit',
+        );
       }
 
       await (update(accounts)..where((t) => t.id.equals(id))).write(
@@ -347,6 +370,9 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
           sortOrder: sortOrder == null
               ? const Value.absent()
               : Value(sortOrder),
+          creditLimit: creditLimit == null
+              ? const Value.absent()
+              : Value(creditLimit),
           updatedAtMs: Value(_now),
           localRev: Value(row.localRev + 1),
           syncStatus: const Value(SyncStatus.pending),

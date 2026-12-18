@@ -51,7 +51,11 @@ void main() {
     );
     expect(c.buildTransactionViews(searchQuery: '小票未分类'), isEmpty);
     expect(c.buildTransactionViews(filterTxType: TxType.income), isEmpty);
-    expect(c.transactionViewById(purchase)!.netExpenseAmount, 904);
+    // M6 现金口径：跨月退款不回溯净额化原月行，原行保留毛额，
+    // 退款作为独立行计入退款月现金流入，且不计入收入。
+    expect(c.transactionViewById(purchase)!.netExpenseAmount, 1005);
+    expect(c.transactionViewById(purchase)!.refundedAmount, 101);
+    expect(c.transactionViewById(refund)!.isCrossMonthRefund, isTrue);
   });
 
   testWidgets('搜索保留传入账户，草稿确认之前不要替换结果，退款单独筛选', (tester) async {

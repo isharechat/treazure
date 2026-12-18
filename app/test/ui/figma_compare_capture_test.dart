@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:treazure/app/treazure_controller.dart';
@@ -56,6 +55,7 @@ void main() {
       name: '招商银行信用卡',
       accountType: 'CREDIT',
       currency: 'CNY',
+      creditLimit: 2000000,
     );
     final debit = await c.createAccount(
       name: '招商储蓄卡',
@@ -119,8 +119,6 @@ void main() {
       parentId: cJob,
     );
     final cSalary = await cat('工资', 2, 'payments', '#9EE093');
-    // 抑制未使用告警：二级分类仅用于归属。
-    assert(cStationery != null && cSubway != null && cDesign != null);
 
     int at(int day, [int hour = 12, int minute = 0]) =>
         DateTime(2026, 12, day, hour, minute).millisecondsSinceEpoch;
@@ -390,7 +388,7 @@ void main() {
         fontStatus: fontStatus,
         home: TransactionDetailPage(
           controller: env.controller,
-          transactionId: t3!,
+          transactionId: t3,
         ),
       ),
     );

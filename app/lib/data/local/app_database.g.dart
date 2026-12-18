@@ -4512,6 +4512,17 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _creditLimitMeta = const VerificationMeta(
+    'creditLimit',
+  );
+  @override
+  late final GeneratedColumn<int> creditLimit = GeneratedColumn<int>(
+    'credit_limit',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _includeInNetMeta = const VerificationMeta(
     'includeInNet',
   );
@@ -4560,6 +4571,7 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     accountType,
     currency,
     initialBalance,
+    creditLimit,
     includeInNet,
     sortOrder,
   ];
@@ -4725,6 +4737,15 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
         ),
       );
     }
+    if (data.containsKey('credit_limit')) {
+      context.handle(
+        _creditLimitMeta,
+        creditLimit.isAcceptableOrUnknown(
+          data['credit_limit']!,
+          _creditLimitMeta,
+        ),
+      );
+    }
     if (data.containsKey('include_in_net')) {
       context.handle(
         _includeInNetMeta,
@@ -4825,6 +4846,10 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
         DriftSqlType.int,
         data['${effectivePrefix}initial_balance'],
       )!,
+      creditLimit: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}credit_limit'],
+      ),
       includeInNet: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}include_in_net'],
@@ -4882,6 +4907,10 @@ class Account extends DataClass implements Insertable<Account> {
 
   /// 最小货币单位，可为负（如信用卡初始欠款）。
   final int initialBalance;
+
+  /// 信用卡额度（最小货币单位，可空；仅 CREDIT 有意义）。
+  /// 客户端专用字段：不进同步 schema，同步协议随阶段 2 一并评估。
+  final int? creditLimit;
   final bool includeInNet;
   final int sortOrder;
   const Account({
@@ -4904,6 +4933,7 @@ class Account extends DataClass implements Insertable<Account> {
     required this.accountType,
     required this.currency,
     required this.initialBalance,
+    this.creditLimit,
     required this.includeInNet,
     required this.sortOrder,
   });
@@ -4941,6 +4971,9 @@ class Account extends DataClass implements Insertable<Account> {
     map['account_type'] = Variable<String>(accountType);
     map['currency'] = Variable<String>(currency);
     map['initial_balance'] = Variable<int>(initialBalance);
+    if (!nullToAbsent || creditLimit != null) {
+      map['credit_limit'] = Variable<int>(creditLimit);
+    }
     map['include_in_net'] = Variable<bool>(includeInNet);
     map['sort_order'] = Variable<int>(sortOrder);
     return map;
@@ -4979,6 +5012,9 @@ class Account extends DataClass implements Insertable<Account> {
       accountType: Value(accountType),
       currency: Value(currency),
       initialBalance: Value(initialBalance),
+      creditLimit: creditLimit == null && nullToAbsent
+          ? const Value.absent()
+          : Value(creditLimit),
       includeInNet: Value(includeInNet),
       sortOrder: Value(sortOrder),
     );
@@ -5011,6 +5047,7 @@ class Account extends DataClass implements Insertable<Account> {
       accountType: serializer.fromJson<String>(json['accountType']),
       currency: serializer.fromJson<String>(json['currency']),
       initialBalance: serializer.fromJson<int>(json['initialBalance']),
+      creditLimit: serializer.fromJson<int?>(json['creditLimit']),
       includeInNet: serializer.fromJson<bool>(json['includeInNet']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
     );
@@ -5038,6 +5075,7 @@ class Account extends DataClass implements Insertable<Account> {
       'accountType': serializer.toJson<String>(accountType),
       'currency': serializer.toJson<String>(currency),
       'initialBalance': serializer.toJson<int>(initialBalance),
+      'creditLimit': serializer.toJson<int?>(creditLimit),
       'includeInNet': serializer.toJson<bool>(includeInNet),
       'sortOrder': serializer.toJson<int>(sortOrder),
     };
@@ -5063,6 +5101,7 @@ class Account extends DataClass implements Insertable<Account> {
     String? accountType,
     String? currency,
     int? initialBalance,
+    Value<int?> creditLimit = const Value.absent(),
     bool? includeInNet,
     int? sortOrder,
   }) => Account(
@@ -5089,6 +5128,7 @@ class Account extends DataClass implements Insertable<Account> {
     accountType: accountType ?? this.accountType,
     currency: currency ?? this.currency,
     initialBalance: initialBalance ?? this.initialBalance,
+    creditLimit: creditLimit.present ? creditLimit.value : this.creditLimit,
     includeInNet: includeInNet ?? this.includeInNet,
     sortOrder: sortOrder ?? this.sortOrder,
   );
@@ -5133,6 +5173,9 @@ class Account extends DataClass implements Insertable<Account> {
       initialBalance: data.initialBalance.present
           ? data.initialBalance.value
           : this.initialBalance,
+      creditLimit: data.creditLimit.present
+          ? data.creditLimit.value
+          : this.creditLimit,
       includeInNet: data.includeInNet.present
           ? data.includeInNet.value
           : this.includeInNet,
@@ -5162,6 +5205,7 @@ class Account extends DataClass implements Insertable<Account> {
           ..write('accountType: $accountType, ')
           ..write('currency: $currency, ')
           ..write('initialBalance: $initialBalance, ')
+          ..write('creditLimit: $creditLimit, ')
           ..write('includeInNet: $includeInNet, ')
           ..write('sortOrder: $sortOrder')
           ..write(')'))
@@ -5189,6 +5233,7 @@ class Account extends DataClass implements Insertable<Account> {
     accountType,
     currency,
     initialBalance,
+    creditLimit,
     includeInNet,
     sortOrder,
   ]);
@@ -5215,6 +5260,7 @@ class Account extends DataClass implements Insertable<Account> {
           other.accountType == this.accountType &&
           other.currency == this.currency &&
           other.initialBalance == this.initialBalance &&
+          other.creditLimit == this.creditLimit &&
           other.includeInNet == this.includeInNet &&
           other.sortOrder == this.sortOrder);
 }
@@ -5239,6 +5285,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
   final Value<String> accountType;
   final Value<String> currency;
   final Value<int> initialBalance;
+  final Value<int?> creditLimit;
   final Value<bool> includeInNet;
   final Value<int> sortOrder;
   final Value<int> rowid;
@@ -5262,6 +5309,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     this.accountType = const Value.absent(),
     this.currency = const Value.absent(),
     this.initialBalance = const Value.absent(),
+    this.creditLimit = const Value.absent(),
     this.includeInNet = const Value.absent(),
     this.sortOrder = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -5286,6 +5334,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     required String accountType,
     this.currency = const Value.absent(),
     this.initialBalance = const Value.absent(),
+    this.creditLimit = const Value.absent(),
     this.includeInNet = const Value.absent(),
     this.sortOrder = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -5315,6 +5364,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     Expression<String>? accountType,
     Expression<String>? currency,
     Expression<int>? initialBalance,
+    Expression<int>? creditLimit,
     Expression<bool>? includeInNet,
     Expression<int>? sortOrder,
     Expression<int>? rowid,
@@ -5340,6 +5390,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
       if (accountType != null) 'account_type': accountType,
       if (currency != null) 'currency': currency,
       if (initialBalance != null) 'initial_balance': initialBalance,
+      if (creditLimit != null) 'credit_limit': creditLimit,
       if (includeInNet != null) 'include_in_net': includeInNet,
       if (sortOrder != null) 'sort_order': sortOrder,
       if (rowid != null) 'rowid': rowid,
@@ -5366,6 +5417,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     Value<String>? accountType,
     Value<String>? currency,
     Value<int>? initialBalance,
+    Value<int?>? creditLimit,
     Value<bool>? includeInNet,
     Value<int>? sortOrder,
     Value<int>? rowid,
@@ -5391,6 +5443,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
       accountType: accountType ?? this.accountType,
       currency: currency ?? this.currency,
       initialBalance: initialBalance ?? this.initialBalance,
+      creditLimit: creditLimit ?? this.creditLimit,
       includeInNet: includeInNet ?? this.includeInNet,
       sortOrder: sortOrder ?? this.sortOrder,
       rowid: rowid ?? this.rowid,
@@ -5459,6 +5512,9 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     if (initialBalance.present) {
       map['initial_balance'] = Variable<int>(initialBalance.value);
     }
+    if (creditLimit.present) {
+      map['credit_limit'] = Variable<int>(creditLimit.value);
+    }
     if (includeInNet.present) {
       map['include_in_net'] = Variable<bool>(includeInNet.value);
     }
@@ -5493,6 +5549,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
           ..write('accountType: $accountType, ')
           ..write('currency: $currency, ')
           ..write('initialBalance: $initialBalance, ')
+          ..write('creditLimit: $creditLimit, ')
           ..write('includeInNet: $includeInNet, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('rowid: $rowid')
@@ -10776,6 +10833,7 @@ typedef $$AccountsTableCreateCompanionBuilder = AccountsCompanion Function({
   required String accountType,
   Value<String> currency,
   Value<int> initialBalance,
+  Value<int?> creditLimit,
   Value<bool> includeInNet,
   Value<int> sortOrder,
   Value<int> rowid,
@@ -10800,6 +10858,7 @@ typedef $$AccountsTableUpdateCompanionBuilder = AccountsCompanion Function({
   Value<String> accountType,
   Value<String> currency,
   Value<int> initialBalance,
+  Value<int?> creditLimit,
   Value<bool> includeInNet,
   Value<int> sortOrder,
   Value<int> rowid,
@@ -10987,6 +11046,11 @@ class $$AccountsTableFilterComposer
 
   ColumnFilters<int> get initialBalance => $composableBuilder(
     column: $table.initialBalance,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get creditLimit => $composableBuilder(
+    column: $table.creditLimit,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -11198,6 +11262,11 @@ class $$AccountsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get creditLimit => $composableBuilder(
+    column: $table.creditLimit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get includeInNet => $composableBuilder(
     column: $table.includeInNet,
     builder: (column) => ColumnOrderings(column),
@@ -11312,6 +11381,11 @@ class $$AccountsTableAnnotationComposer
 
   GeneratedColumn<int> get initialBalance => $composableBuilder(
     column: $table.initialBalance,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get creditLimit => $composableBuilder(
+    column: $table.creditLimit,
     builder: (column) => column,
   );
 
@@ -11475,6 +11549,7 @@ class $$AccountsTableTableManager
                 Value<String> accountType = const Value.absent(),
                 Value<String> currency = const Value.absent(),
                 Value<int> initialBalance = const Value.absent(),
+                Value<int?> creditLimit = const Value.absent(),
                 Value<bool> includeInNet = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -11498,6 +11573,7 @@ class $$AccountsTableTableManager
                 accountType: accountType,
                 currency: currency,
                 initialBalance: initialBalance,
+                creditLimit: creditLimit,
                 includeInNet: includeInNet,
                 sortOrder: sortOrder,
                 rowid: rowid,
@@ -11523,6 +11599,7 @@ class $$AccountsTableTableManager
                 required String accountType,
                 Value<String> currency = const Value.absent(),
                 Value<int> initialBalance = const Value.absent(),
+                Value<int?> creditLimit = const Value.absent(),
                 Value<bool> includeInNet = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -11546,6 +11623,7 @@ class $$AccountsTableTableManager
                 accountType: accountType,
                 currency: currency,
                 initialBalance: initialBalance,
+                creditLimit: creditLimit,
                 includeInNet: includeInNet,
                 sortOrder: sortOrder,
                 rowid: rowid,

@@ -42,7 +42,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   /// 连接层在打开数据库前读取它，用于判断是否需要迁移前备份。
-  static const int latestSchemaVersion = 2;
+  static const int latestSchemaVersion = 3;
 
   /// 迁移完成后的外键异常钩子（由应用层注入）。
   ///
@@ -93,6 +93,14 @@ class AppDatabase extends _$AppDatabase {
               await m.addColumn(
                 schema.syncStates,
                 schema.syncStates.registeredAtMs,
+              );
+            },
+            from2To3: (m, schema) async {
+              // v3：信用卡额度（SHARE-30 资产阶段 1）。
+              // 客户端专用字段：不进同步 schema，同步协议随阶段 2 评估。
+              await m.addColumn(
+                schema.accounts,
+                schema.accounts.creditLimit,
               );
             },
           ),
