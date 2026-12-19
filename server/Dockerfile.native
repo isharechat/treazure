@@ -1,0 +1,38 @@
+# SHARE-33: GraalVM native-image 构建（compose 部署架构 linux/arm64 小样）。
+# 与默认 JVM Dockerfile 完全隔离；切回 JVM = 不使用 docker-compose.native.yml 覆盖。
+#
+# ---------- build ----------
+FROM ghcr.io/graalvm/native-image-community:21 AS build
+WORKDIR /build
+
+# Spring AOT 在构建期求值 @ConditionalOnProperty：compose 生产默认启用 ops
+# （docker-compose.yml 的 TREAZURE_OPS_ENABLED:-true），故此处以构建期 env
+# 把 MaintenanceJobs 烘焙进镜像。代价：本 native 镜像恒运行运维任务，
+# 无法运行时关闭（JVM 路径保留完整运行时开关）。详见交付说明。
+ENV TREAZURE_OPS_ENABLED=true
+
+# GraalVM 镜像不含 Maven；固定 3.9.9（与默认 Dockerfile 的 maven:3.9 同线）。
+RUN curl -fsSL https://archive.apache.org/dist/maven/maven-3/3.9.9/binaries/apache-maven-3.9.9-bin.tar.gz \
+      | tar xz -C /opt \
+  && ln -s /opt/apache-maven-3.9.9/bin/mvn /usr/local/bin/mvn
+
+COPY pom.xml ./
+RUN mvn -B -q dependency:go-offline
+COPY src ./src
+RUN mvn -B package -DskipTests -Pnative
+
+# ---------- runtime ----------
+# glibc 运行时（builder 为 OL9/glibc 2.34，bookworm glibc 2.36 向前兼容）；
+# curl 供 compose healthcheck 使用；非 root 用户与快照目录对齐默认 Dockerfile。
+FROM debian:bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd -r -u 10001 treazure \
+ && mkdir -p /var/lib/treazure/snapshots \
+ && chown -R treazure:treazure /var/lib/treazure
+WORKDIR /app
+COPY --from=build /build/target/treazure-server /app/treazure-server
+USER treazure
+EXPOSE 8080
+ENTRYPOINT ["/app/treazure-server"]

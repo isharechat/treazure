@@ -1,0 +1,9 @@
+# SHARE-33: native-image 变体（可选覆盖，隔离于默认部署）。
+# 启用：COMPOSE_FILE=docker-compose.yml:docker-compose.native.yml docker compose up -d --build
+# 切回 JVM：不带此覆盖文件运行 docker compose（默认 Dockerfile，JVM 构建与默认值不变）。
+services:
+  server:
+    image: treazure-server:native
+    build:
+      context: ./server
+      dockerfile: Dockerfile.native
