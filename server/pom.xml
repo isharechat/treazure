@@ -98,4 +98,29 @@
       </plugin>
     </plugins>
   </build>
+
+  <!-- SHARE-33: isolated GraalVM native-image profile (opt-in via -Pnative).
+       The default JVM build and production defaults are untouched; the plugin
+       version is managed by spring-boot-dependencies 3.4.1. -->
+  <profiles>
+    <profile>
+      <id>native</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.graalvm.buildtools</groupId>
+            <artifactId>native-maven-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>build-native</id>
+                <goals>
+                  <goal>compile-no-fork</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
