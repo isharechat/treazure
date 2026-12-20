@@ -1259,9 +1259,6 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
-    );
-    expect(tester.takeException(), isNull);
-  });
 
   testWidgets('7) F11 同步中心三项指标热区点击直达空间同步、冲突与无法同步页', (tester) async {
     tester.view.physicalSize = const Size(390, 869);
@@ -1370,6 +1367,7 @@ void main() {
     await tester.enterText(
       find.byKey(const Key('mine_server_url_field')),
       'abc',
+    );
     await tester.tap(find.byKey(const Key('mine_test_server_button')));
     await tester.pumpAndSettle();
     expect(find.text('请输入包含有效协议与主机的服务器地址'), findsOneWidget);
@@ -1419,6 +1417,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('未登录'), findsOneWidget);
     expect(find.text('本地账户'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('9) F11 游客态在「隐私与账号」组显式展示主题切换入口并可切换外观', (tester) async {
     tester.view.physicalSize = const Size(390, 869);
