@@ -401,7 +401,11 @@ class TreazureController extends ChangeNotifier {
   String get apiBaseUrl =>
       _apiBaseUrl ?? _session.apiBaseUrl ?? defaultPlatformApiBaseUrl();
   bool get privacyMasked => _session.privacyMasked;
-  int? monthlyBudgetFor(String bookId) => _session.monthlyBudgets[bookId];
+  int? monthlyBudgetFor(String bookId, {String? yearMonth}) {
+    if (yearMonth == null) return _session.monthlyBudgets[bookId];
+    return _session.monthlyBudgets['$bookId:$yearMonth'] ??
+        _session.monthlyBudgets[bookId];
+  }
 
   static ThemeMode _parseThemeMode(String raw) {
     switch (raw) {
@@ -651,12 +655,17 @@ class TreazureController extends ChangeNotifier {
     _notifyUiPreferenceChanged();
   }
 
-  Future<void> setMonthlyBudget(String bookId, int? minorUnits) async {
+  Future<void> setMonthlyBudget(
+    String bookId,
+    int? minorUnits, {
+    String? yearMonth,
+  }) async {
     final next = Map<String, int>.from(_session.monthlyBudgets);
+    final key = yearMonth == null ? bookId : '$bookId:$yearMonth';
     if (minorUnits == null || minorUnits <= 0) {
-      next.remove(bookId);
+      next.remove(key);
     } else {
-      next[bookId] = minorUnits;
+      next[key] = minorUnits;
     }
     _session = _session.copyWith(monthlyBudgets: next);
     await tokenStore.updateSnapshot(_session);
@@ -1734,6 +1743,12 @@ class TreazureController extends ChangeNotifier {
     required String fromAccountId,
     required String toAccountId,
   }) async {
+    if (fromAccountId == toAccountId ||
+        !_accounts.any(
+          (account) => account.id == toAccountId && !account.isDeleted,
+        )) {
+      throw const LedgerValidationException('请选择一个未删除的目标账户');
+    }
     final dao = activeLedgerDao;
     if (dao == null) return 0;
     final migrated = await dao.migrateAccountTransactions(
