@@ -34,11 +34,50 @@ class SnapshotsPage extends StatefulWidget {
 
 class _SnapshotsPageState extends State<SnapshotsPage> {
   String? _error;
+  bool _creating = false;
+  bool _refreshing = false;
 
   @override
   void initState() {
     super.initState();
     widget.controller.loadSnapshots();
+  }
+
+  Future<void> _createSnapshot() async {
+    if (_creating) return;
+    setState(() => _creating = true);
+    try {
+      await widget.controller.createManualSnapshot();
+      if (mounted) showTreazureToast(context, '已创建云端备份');
+    } on SyncApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = humanizeApiError(e.code, e.message));
+      }
+    } on Object {
+      if (mounted) {
+        setState(() => _error = '创建云端备份失败，请稍后重试');
+      }
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  Future<void> _refreshSnapshots() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      await widget.controller.loadSnapshots();
+    } on SyncApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = humanizeApiError(e.code, e.message));
+      }
+    } on Object {
+      if (mounted) {
+        setState(() => _error = '刷新备份列表失败，请稍后重试');
+      }
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
   }
 
   Future<void> _enterPreview(RemoteSnapshot snap) async {
@@ -57,14 +96,17 @@ class _SnapshotsPageState extends State<SnapshotsPage> {
       if (mounted) {
         setState(() => _error = humanizeApiError(e.code, e.message));
       }
-    } on Object catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+    } on Object {
+      if (mounted) {
+        setState(() => _error = '打开预览失败，请稍后重试');
+      }
     }
   }
 
   Future<void> _uploadJsonDialog() async {
     final jsonCtrl = TextEditingController();
     String? err;
+    var uploading = false;
     await showTreazureDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -107,25 +149,41 @@ class _SnapshotsPageState extends State<SnapshotsPage> {
                 child: const Text('取消'),
               ),
               TactileButton(
-                label: '上传备份',
+                label: uploading ? '上传中…' : '上传备份',
                 compact: true,
-                onPressed: () async {
-                  final raw = jsonCtrl.text.trim();
-                  if (raw.isEmpty) {
-                    setState(() => err = '请先粘贴快照 JSON');
-                    return;
-                  }
-                  try {
-                    await widget.controller.uploadSnapshotJson(raw);
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                  } on SyncApiException catch (e) {
-                    if (ctx.mounted) {
-                      setState(() => err = humanizeApiError(e.code, e.message));
-                    }
-                  } on Object catch (e) {
-                    if (ctx.mounted) setState(() => err = e.toString());
-                  }
-                },
+                onPressed: uploading
+                    ? null
+                    : () async {
+                        final raw = jsonCtrl.text.trim();
+                        if (raw.isEmpty) {
+                          setState(() => err = '请先粘贴快照 JSON');
+                          return;
+                        }
+                        setState(() {
+                          uploading = true;
+                          err = null;
+                        });
+                        try {
+                          await widget.controller.uploadSnapshotJson(raw);
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                        } on SyncApiException catch (e) {
+                          if (ctx.mounted) {
+                            setState(
+                              () => err = humanizeApiError(e.code, e.message),
+                            );
+                          }
+                        } on Object {
+                          if (ctx.mounted) {
+                            setState(
+                              () => err = '上传失败，请检查快照 JSON 后重试',
+                            );
+                          }
+                        } finally {
+                          if (ctx.mounted) {
+                            setState(() => uploading = false);
+                          }
+                        }
+                      },
               ),
             ],
           );
@@ -155,7 +213,7 @@ class _SnapshotsPageState extends State<SnapshotsPage> {
                   children: [
                     _SquareHeaderButton(
                       icon: Icons.arrow_back_rounded,
-                      tooltip: 'Back',
+                      tooltip: '返回',
                       onTap: () => Navigator.of(context).maybePop(),
                     ),
                     const SizedBox(width: 12),
@@ -163,7 +221,7 @@ class _SnapshotsPageState extends State<SnapshotsPage> {
                     _SquareHeaderButton(
                       icon: Icons.refresh_rounded,
                       tooltip: '刷新备份列表',
-                      onTap: c.loadSnapshots,
+                      onTap: _refreshSnapshots,
                     ),
                   ],
                 ),
@@ -223,10 +281,11 @@ class _SnapshotsPageState extends State<SnapshotsPage> {
                       Expanded(
                         child: TactileButton(
                           key: const Key('snapshots_create_button'),
-                          label: '立即创建云端备份',
+                          label: _creating ? '备份创建中…' : '立即创建云端备份',
                           icon: Icons.backup_outlined,
                           expanded: true,
-                          onPressed: isOwner ? c.createManualSnapshot : null,
+                          onPressed:
+                              (isOwner && !_creating) ? _createSnapshot : null,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -368,11 +427,11 @@ class _SnapshotPreviewPageState extends State<SnapshotPreviewPage> {
         });
       }
       return;
-    } on Object catch (e) {
+    } on Object {
       if (mounted) {
         setState(() {
           _loadingImpact = false;
-          _error = e.toString();
+          _error = '计算还原影响失败，请稍后重试';
         });
       }
       return;
@@ -491,7 +550,13 @@ class _SnapshotPreviewPageState extends State<SnapshotPreviewPage> {
       builder: (context, _) {
         final c = widget.controller;
         final preview = c.previewData;
+        final masked = c.privacyMasked;
         final isOwner = c.isOwner && !c.isReadOnlyBook;
+        final snapAccountCurrency = preview == null
+            ? const <String, String>{}
+            : {
+                for (final a in preview.accounts) a.id: a.currency,
+              };
         final bookName = c.currentBook?.name ?? '当前账本';
         final memberCount = c.activeBookEntry?.memberCount ?? 1;
         final snapTime = formatDateTimeShort(widget.snapshot.createdAtMs);
@@ -528,7 +593,7 @@ class _SnapshotPreviewPageState extends State<SnapshotPreviewPage> {
                             children: [
                               _SquareHeaderButton(
                                 icon: Icons.arrow_back_rounded,
-                                tooltip: 'Back',
+                                tooltip: '返回',
                                 onTap: () => Navigator.of(context).maybePop(),
                               ),
                               const SizedBox(width: 12),
@@ -761,13 +826,21 @@ class _SnapshotPreviewPageState extends State<SnapshotPreviewPage> {
                                       Expanded(
                                         child: Text(acc.name, style: t.labelLg),
                                       ),
-                                      MoneyText(
-                                        minorUnits:
-                                            preview.balances[acc.id] ??
-                                            acc.initialBalance,
-                                        currency: acc.currency,
-                                        size: MoneySize.md,
-                                      ),
+                                      masked
+                                          ? Text(
+                                              '****',
+                                              key: Key(
+                                                'preview_balance_masked_${acc.id}',
+                                              ),
+                                              style: t.amountMd,
+                                            )
+                                          : MoneyText(
+                                              minorUnits:
+                                                  preview.balances[acc.id] ??
+                                                  acc.initialBalance,
+                                              currency: acc.currency,
+                                              size: MoneySize.md,
+                                            ),
                                     ],
                                   ),
                                 ),
@@ -788,9 +861,22 @@ class _SnapshotPreviewPageState extends State<SnapshotPreviewPage> {
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
                       sliver: SliverList.builder(
                         itemCount: activeSnapTxs.length > 50
-                            ? 50
+                            ? 51
                             : activeSnapTxs.length,
                         itemBuilder: (context, index) {
+                          if (index >= 50) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Text(
+                                key: const Key(
+                                  'snapshot_preview_truncation_hint',
+                                ),
+                                '仅预览前 50 笔，共 ${activeSnapTxs.length} 笔',
+                                style: t.labelSm.copyWith(color: t.inkSoft),
+                                textAlign: TextAlign.center,
+                              ),
+                            );
+                          }
                           final tx = activeSnapTxs[index];
                           return RepaintBoundary(
                             child: Padding(
@@ -824,13 +910,27 @@ class _SnapshotPreviewPageState extends State<SnapshotPreviewPage> {
                                         ],
                                       ),
                                     ),
-                                    MoneyText(
-                                      minorUnits: tx.txType == TxType.expense
-                                          ? -tx.amount
-                                          : tx.amount,
-                                      currency: preview.book?.currency ?? 'CNY',
-                                      size: MoneySize.md,
-                                    ),
+                                    masked
+                                        ? Text(
+                                            '****',
+                                            key: Key(
+                                              'preview_tx_masked_${tx.id}',
+                                            ),
+                                            style: t.amountMd,
+                                          )
+                                        : MoneyText(
+                                            minorUnits:
+                                                tx.txType == TxType.expense
+                                                ? -tx.amount
+                                                : tx.amount,
+                                            currency:
+                                                snapAccountCurrency[
+                                                  tx.accountId
+                                                ] ??
+                                                preview.book?.currency ??
+                                                'CNY',
+                                            size: MoneySize.md,
+                                          ),
                                   ],
                                 ),
                               ),

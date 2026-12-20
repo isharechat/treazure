@@ -55,6 +55,10 @@ class _SyncResetPageState extends State<SyncResetPage> {
       if (mounted) {
         setState(() => _error = humanizeApiError(e.code, e.message));
       }
+    } on Object {
+      if (mounted) {
+        setState(() => _error = '校准失败，请稍后重试');
+      }
     } finally {
       if (mounted) setState(() => _running = false);
     }
@@ -87,33 +91,23 @@ class _SyncResetPageState extends State<SyncResetPage> {
                 label: '先导出 JSON 备份',
                 compact: true,
                 variant: TactileButtonVariant.secondary,
-                onPressed: () async {
-                  final json = await widget.controller.exportRescueJson();
-                  if (mounted) {
-                    await showExportPreviewSheet(
-                      context,
-                      title: 'JSON 备份（含冲突两版）',
-                      subtitle: '包含未上传账单与待确认冲突两版快照',
-                      content: json,
-                    );
-                  }
-                },
+                onPressed: () => _exportSafely(
+                  context,
+                  buildContent: widget.controller.exportRescueJson,
+                  title: 'JSON 备份（含冲突两版）',
+                  subtitle: '包含未上传账单与待确认冲突两版快照',
+                ),
               ),
               TactileButton(
                 label: '先导出 CSV 备份',
                 compact: true,
                 variant: TactileButtonVariant.secondary,
-                onPressed: () async {
-                  final csv = await widget.controller.exportBookCsv();
-                  if (mounted) {
-                    await showExportPreviewSheet(
-                      context,
-                      title: 'CSV 备份（含冲突两版）',
-                      subtitle: '可用表格软件直接打开',
-                      content: csv,
-                    );
-                  }
-                },
+                onPressed: () => _exportSafely(
+                  context,
+                  buildContent: widget.controller.exportBookCsv,
+                  title: 'CSV 备份（含冲突两版）',
+                  subtitle: '可用表格软件直接打开',
+                ),
               ),
             ],
           ),
@@ -134,13 +128,47 @@ class _SyncResetPageState extends State<SyncResetPage> {
       if (mounted) {
         setState(() => _error = humanizeApiError(e.code, e.message));
       }
+    } on Object {
+      if (mounted) {
+        setState(() => _error = '清空重拉失败，请稍后重试');
+      }
     } finally {
       if (mounted) setState(() => _running = false);
     }
   }
 
+  /// 导出备份 / 日志统一兜底：异常不外泄技术细节，失败时 Toast 提示。
+  Future<void> _exportSafely(
+    BuildContext context, {
+    required Future<String> Function() buildContent,
+    required String title,
+    required String subtitle,
+  }) async {
+    try {
+      final text = await buildContent();
+      if (!context.mounted) return;
+      await showExportPreviewSheet(
+        context,
+        title: title,
+        subtitle: subtitle,
+        content: text,
+      );
+    } on Object {
+      if (context.mounted) {
+        showTreazureToast(context, '导出失败，请稍后重试');
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) => _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     final t = TreazureTheme.of(context);
     final c = widget.controller;
     final heroButterBg = t.isDark ? t.surface : const Color(0xFFFBF0B2);
@@ -348,17 +376,12 @@ class _SyncResetPageState extends State<SyncResetPage> {
                                 compact: true,
                                 variant: TactileButtonVariant.secondary,
                                 expanded: true,
-                                onPressed: () async {
-                                  final json = await c.exportRescueJson();
-                                  if (context.mounted) {
-                                    await showExportPreviewSheet(
-                                      context,
-                                      title: '导出账本 JSON 备份',
-                                      subtitle: '含本机未上传记录与待确认冲突两版',
-                                      content: json,
-                                    );
-                                  }
-                                },
+                                onPressed: () => _exportSafely(
+                                  context,
+                                  buildContent: c.exportRescueJson,
+                                  title: '导出账本 JSON 备份',
+                                  subtitle: '含本机未上传记录与待确认冲突两版',
+                                ),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -370,17 +393,12 @@ class _SyncResetPageState extends State<SyncResetPage> {
                                 compact: true,
                                 variant: TactileButtonVariant.secondary,
                                 expanded: true,
-                                onPressed: () async {
-                                  final csv = await c.exportBookCsv();
-                                  if (context.mounted) {
-                                    await showExportPreviewSheet(
-                                      context,
-                                      title: '导出账本 CSV',
-                                      subtitle: '包含正常流水与冲突双方版本',
-                                      content: csv,
-                                    );
-                                  }
-                                },
+                                onPressed: () => _exportSafely(
+                                  context,
+                                  buildContent: c.exportBookCsv,
+                                  title: '导出账本 CSV',
+                                  subtitle: '包含正常流水与冲突双方版本',
+                                ),
                               ),
                             ),
                           ],
@@ -394,17 +412,12 @@ class _SyncResetPageState extends State<SyncResetPage> {
                     borderRadius: const BorderRadius.vertical(
                       bottom: Radius.circular(TreazureTheme.radiusXl),
                     ),
-                    onTap: () async {
-                      final logs = await c.exportSyncLogs();
-                      if (context.mounted) {
-                        await showExportPreviewSheet(
-                          context,
-                          title: '近 7 天同步日志',
-                          subtitle: '仅存本机，可用于问题定位',
-                          content: logs,
-                        );
-                      }
-                    },
+                    onTap: () => _exportSafely(
+                      context,
+                      buildContent: c.exportSyncLogs,
+                      title: '近 7 天同步日志',
+                      subtitle: '仅存本机，可用于问题定位',
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -486,7 +499,7 @@ class _SyncResetPageState extends State<SyncResetPage> {
     return Row(
       children: [
         Tooltip(
-          message: 'Back',
+          message: '返回',
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => Navigator.of(context).maybePop(),

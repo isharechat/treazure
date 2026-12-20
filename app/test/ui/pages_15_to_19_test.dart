@@ -26,6 +26,7 @@ import 'package:treazure/ui/pages/rejected_rows_page.dart';
 import 'package:treazure/ui/pages/snapshots_page.dart';
 import 'package:treazure/ui/pages/sync_reset_page.dart';
 import 'package:treazure/ui/theme/treazure_theme.dart';
+import 'package:treazure/ui/widgets/tactile_components.dart';
 
 class _IsolatedFileDbManager extends LocalDatabaseManager {
   _IsolatedFileDbManager(this.dir);
@@ -389,6 +390,66 @@ Widget _wrapPage(Widget child) {
     theme: buildTreazureMaterialTheme(TreazureTheme.light),
     home: child,
   );
+}
+
+/// 构造含 N 笔流水的快照文档 JSON（账户币种 CNY）。
+String _snapshotDocWithTxs({
+  required String bookId,
+  required String accId,
+  required int txCount,
+}) {
+  return jsonEncode({
+    'format_version': 1,
+    'book_id': bookId,
+    'epoch': 1,
+    'snapshot_seq': 8,
+    'tables': {
+      'books': [
+        {
+          'id': bookId,
+          'version': 1,
+          'name': '小黑手账',
+          'currency': 'CNY',
+          'sort_order': 0,
+          'is_deleted': false,
+          'created_at': '2026-12-16T00:00:00Z',
+          'updated_at': '2026-12-16T00:00:00Z',
+        },
+      ],
+      'accounts': [
+        {
+          'id': accId,
+          'book_id': bookId,
+          'version': 1,
+          'name': '微信钱包',
+          'account_type': 'DEBIT',
+          'currency': 'CNY',
+          'initial_balance': 100000,
+          'include_in_net': true,
+          'sort_order': 0,
+          'is_deleted': false,
+          'created_at': '2026-12-16T00:00:00Z',
+          'updated_at': '2026-12-16T00:00:00Z',
+        },
+      ],
+      'categories': const [],
+      'transactions': [
+        for (var i = 0; i < txCount; i++)
+          {
+            'id': 'tx-p-$i',
+            'book_id': bookId,
+            'account_id': accId,
+            'tx_type': i.isEven ? 1 : 2,
+            'amount': 1234 + i,
+            'occurred_at': '2026-01-02T00:00:00Z',
+            'note': '预览账单 $i',
+            'is_deleted': false,
+            'created_at': '2026-01-02T00:00:00Z',
+            'updated_at': '2026-01-02T00:00:00Z',
+          },
+      ],
+    },
+  });
 }
 
 void _assertZeroForbiddenTerms(WidgetTester tester) {
@@ -772,5 +833,361 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('只读副本已停止同步，不提供重置功能'), findsOneWidget);
     expect(find.byKey(const Key('reset_hard_clear_button')), findsNothing);
+  });
+
+  testWidgets('F16 快照预览：开启隐私掩码后金额全部脱敏，不泄露明文金额', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final env = await _buildFixture(tester);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+        if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+      });
+    });
+
+    final bookId = env.controller.activeBookId!;
+    final accId = env.controller.activeAccounts.first.id;
+    const snap = RemoteSnapshot(
+      id: 'snap-mask-1',
+      triggerType: 'DAILY_AUTO',
+      status: 'READY',
+      createdAtMs: 1734300000000,
+      snapshotSeq: 8,
+      formatVersion: 1,
+      rowCounts: {'accounts': 1, 'transactions': 2},
+    );
+    env.syncApi.snapshots = const [snap];
+    env.syncApi.snapshotDocJson = _snapshotDocWithTxs(
+      bookId: bookId,
+      accId: accId,
+      txCount: 2,
+    );
+
+    await tester.runAsync(() async {
+      await env.controller.togglePrivacyMasked();
+      await env.controller.startRestorePreview(snap.id);
+    });
+    expect(env.controller.privacyMasked, isTrue);
+
+    await tester.pumpWidget(
+      _wrapPage(
+        SnapshotPreviewPage(controller: env.controller, snapshot: snap),
+      ),
+    );
+    await _pumpUntil(
+      tester,
+      () => find.text('备份中的流水（共 2 笔）').evaluate().isNotEmpty,
+    );
+
+    // 账户余额与流水金额全部脱敏，页面不出现明文货币金额
+    expect(find.text('****'), findsWidgets);
+    expect(find.textContaining('¥'), findsNothing);
+    _assertZeroForbiddenTerms(tester);
+  });
+
+  testWidgets('F16 快照预览：超 50 笔流水截断展示并提示总笔数', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final env = await _buildFixture(tester);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+        if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+      });
+    });
+
+    final bookId = env.controller.activeBookId!;
+    final accId = env.controller.activeAccounts.first.id;
+    const snap = RemoteSnapshot(
+      id: 'snap-trunc-1',
+      triggerType: 'DAILY_AUTO',
+      status: 'READY',
+      createdAtMs: 1734300000000,
+      snapshotSeq: 8,
+      formatVersion: 1,
+      rowCounts: {'accounts': 1, 'transactions': 51},
+    );
+    env.syncApi.snapshots = const [snap];
+    env.syncApi.snapshotDocJson = _snapshotDocWithTxs(
+      bookId: bookId,
+      accId: accId,
+      txCount: 51,
+    );
+
+    await tester.runAsync(() => env.controller.startRestorePreview(snap.id));
+    await tester.pumpWidget(
+      _wrapPage(
+        SnapshotPreviewPage(controller: env.controller, snapshot: snap),
+      ),
+    );
+    await _pumpUntil(
+      tester,
+      () => find.text('备份中的流水（共 51 笔）').evaluate().isNotEmpty,
+    );
+    expect(find.text('备份中的流水（共 51 笔）'), findsOneWidget);
+
+    // 滑到底部出现截断提示，且只预览前 50 笔
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('snapshot_preview_truncation_hint')),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(
+      find.text('仅预览前 50 笔，共 51 笔'),
+      findsOneWidget,
+      reason: '超 50 笔时底部应提示截断',
+    );
+    _assertZeroForbiddenTerms(tester);
+  });
+
+  testWidgets('F17 冲突 GONE 重建：先弹确认弹窗，取消不重建，确认后处理中禁用', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final env = await _buildFixture(tester);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+        if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+      });
+    });
+
+    final bookId = env.controller.activeBookId!;
+    final accId = env.controller.activeAccounts.first.id;
+    late String txId;
+    await tester.runAsync(() async {
+      txId = await env.controller.createTransaction(
+        accountId: accId,
+        txType: TxType.expense,
+        amount: 1500,
+        occurredAtMs: 1734300000000,
+        note: 'GONE 午餐',
+      );
+      final db = await env.manager.openBook('user-luo', bookId);
+      await db.into(db.syncConflicts).insert(
+        SyncConflictsCompanion.insert(
+          id: 'ticket-gone-1',
+          serverConflictId: const Value('sc-gone-1'),
+          entity: 'transactions',
+          rowId: txId,
+          kind: ConflictKind.gone,
+          state: ConflictState.open,
+          baseVersion: 1,
+          serverVersion: const Value(2),
+          localRowJson: jsonEncode({
+            'account_id': accId,
+            'amount': 1500,
+            'note': 'GONE 午餐',
+          }),
+          openedAtMs: 1734300000000,
+          serverUpdatedAtMs: 1734300000000,
+        ),
+      );
+      await env.controller.reloadActiveBook();
+    });
+
+    await tester.pumpWidget(_wrapPage(ConflictsPage(controller: env.controller)));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('待确认 (1)'), findsOneWidget);
+
+    final recreateFinder = find.byKey(
+      const Key('conflict_recreate_ticket-gone-1'),
+    );
+    await tester.scrollUntilVisible(
+      recreateFinder,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+
+    // 1) 点重建先弹强确认；取消后工单保留、账单不动
+    await tester.tap(recreateFinder);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('将这条修改重建为新账单？'), findsOneWidget);
+    await tester.tap(find.text('先不操作'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('待确认 (1)'), findsOneWidget);
+    expect(env.controller.activeTransactions, hasLength(1));
+
+    // 2) 再次点击并确认：重建为微任务级同步完成，确认后按钮要么已移除、
+    //    要么处于禁用态（_resolvingTicketId 锁），用户无法再次触发重建。
+    await tester.tap(recreateFinder);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.text('确认重建为新账单'));
+    await tester.pump();
+    if (recreateFinder.evaluate().isNotEmpty) {
+      expect(
+        tester.widget<TactileButton>(recreateFinder).onPressed,
+        isNull,
+        reason: '重建处理中按钮应禁用防连点',
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 120));
+
+    // 3) 工单关闭，原行重建为新账单（仅执行一次，不重复）
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(env.controller.openConflicts, isEmpty);
+    expect(env.controller.activeTransactions, hasLength(1));
+    expect(env.controller.activeTransactions.single.id, isNot(txId));
+    _assertZeroForbiddenTerms(tester);
+  });
+
+  testWidgets('F19 无法同步转账：转入账户已删时提供重选下拉，重选后可保存', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final env = await _buildFixture(tester, loggedIn: false);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+        if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+      });
+    });
+
+    final bookId = env.controller.activeBookId!;
+    late String fromAccId;
+    late String toAccId;
+    late String txId;
+    await tester.runAsync(() async {
+      fromAccId = await env.controller.createAccount(
+        name: '支付宝',
+        accountType: 'DEBIT',
+        currency: 'CNY',
+        initialBalance: 0,
+      );
+      toAccId = await env.controller.createAccount(
+        name: '银行卡',
+        accountType: 'DEBIT',
+        currency: 'CNY',
+        initialBalance: 0,
+      );
+      txId = await env.controller.createTransaction(
+        accountId: fromAccId,
+        txType: TxType.transfer,
+        amount: 5000,
+        occurredAtMs: 1734300000000,
+        toAccountId: toAccId,
+        note: '转账到银行卡',
+      );
+      await env.controller.softDeleteAccount(toAccId);
+      final db = await env.manager.openBook(
+        env.controller.currentUserId,
+        bookId,
+      );
+      await (db.update(db.transactions)
+            ..where((t) => t.id.equals(txId)))
+          .write(const TransactionsCompanion(syncStatus: Value(SyncStatus.rejected)));
+      await env.controller.reloadActiveBook();
+    });
+
+    await tester.pumpWidget(
+      _wrapPage(RejectedRowsPage(controller: env.controller)),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+
+    // 转入账户已删：展示重选下拉框且未预选
+    expect(find.text('重新选择转入账户'), findsOneWidget);
+    expect(
+      find.text('请选择'),
+      findsOneWidget,
+      reason: '转入账户下拉应处于未选择状态',
+    );
+
+    // 打开下拉并选择转出账户作为新转入账户
+    await tester.ensureVisible(
+      find.byKey(const Key('rejected_fix_to_account_dropdown')),
+    );
+    await tester.pump();
+    await tester.tap(find.text('请选择'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('选择转入账户'), findsOneWidget);
+    // 可选转入账户 = 除转出账户（支付宝）外的有效账户（微信钱包）
+    await tester.tap(find.text('微信钱包 (CNY)'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    // 保存修改并重新同步
+    await tester.ensureVisible(
+      find.byKey(const Key('rejected_fix_save_button')),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('rejected_fix_save_button')));
+    await _pumpUntil(
+      tester,
+      () => env.controller.rejectedTransactions.isEmpty,
+    );
+
+    expect(env.controller.rejectedTransactions, isEmpty);
+    final fixed = env.controller.activeTransactions
+        .where((t) => t.id == txId)
+        .single;
+    expect(fixed.syncStatus, SyncStatus.pending);
+    final wechatAccId = env.controller.activeAccounts
+        .firstWhere((a) => a.name == '微信钱包')
+        .id;
+    expect(fixed.toAccountId, wechatAccId);
+    _assertZeroForbiddenTerms(tester);
+  });
+
+  testWidgets('F20 校准与重置：页面打开期间切为只读副本即时切换只读提示态', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final env = await _buildFixture(tester);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+        if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+      });
+    });
+
+    // 不重新 pumpWidget，验证同一页面实例响应式刷新
+    await tester.pumpWidget(_wrapPage(SyncResetPage(controller: env.controller)));
+    await _pumpUntil(
+      tester,
+      () => find.textContaining('笔未上传改动').evaluate().isNotEmpty,
+    );
+    expect(find.byKey(const Key('reset_hard_clear_button')), findsOneWidget);
+
+    await tester.runAsync(() async {
+      final bookId = env.controller.activeBookId!;
+      final reg = await env.manager.openRegistry('user-luo');
+      await (reg.update(reg.bookRegistry)
+            ..where((t) => t.bookId.equals(bookId)))
+          .write(const BookRegistryCompanion(readOnly: Value(true)));
+      await env.controller.initialize(autoSync: false);
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('只读副本已停止同步，不提供重置功能'), findsOneWidget);
+    expect(find.byKey(const Key('reset_hard_clear_button')), findsNothing);
+    expect(find.byKey(const Key('reset_safe_calibration_button')), findsNothing);
+    _assertZeroForbiddenTerms(tester);
   });
 }
