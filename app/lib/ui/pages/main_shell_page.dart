@@ -274,17 +274,11 @@ class _MainShellPageState extends State<MainShellPage> {
                                 ),
                                 SizedBox(
                                   width: slotW,
-                                  child: OverflowBox(
-                                    minHeight: 0,
-                                    maxHeight: 54,
-                                    child: Center(
-                                      child: ListenableBuilder(
-                                        listenable: c,
-                                        builder: (_, _) => _CenterCatFab(
-                                          readOnly: c.isReadOnlyBook,
-                                          onTap: _openRecordTransaction,
-                                        ),
-                                      ),
+                                  child: ListenableBuilder(
+                                    listenable: c,
+                                    builder: (_, _) => _CenterCatFab(
+                                      readOnly: c.isReadOnlyBook,
+                                      onTap: _openRecordTransaction,
                                     ),
                                   ),
                                 ),
@@ -602,22 +596,34 @@ class _CenterCatFabState extends State<_CenterCatFab> {
         onTapUp: (_) => setState(() => _pressed = false),
         onTapCancel: () => setState(() => _pressed = false),
         onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : TreazureMotion.pressDuration,
-          curve: TreazureMotion.pressCurve,
-          transform: Matrix4.translationValues(
-            _pressed ? 2.0 : 0.0,
-            _pressed ? 3.0 : 0.0,
-            0.0,
-          ),
-          child: Opacity(
-            opacity: widget.readOnly ? 0.55 : 1.0,
-            child: const LuoIllustration(
-              asset: LuoAsset.luoXiaoheiFab,
-              width: 50,
-              height: 50,
+        child: SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: OverflowBox(
+            minWidth: 0,
+            maxWidth: 54,
+            minHeight: 0,
+            maxHeight: 54,
+            child: Center(
+              child: AnimatedContainer(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : TreazureMotion.pressDuration,
+                curve: TreazureMotion.pressCurve,
+                transform: Matrix4.translationValues(
+                  _pressed ? 2.0 : 0.0,
+                  _pressed ? 3.0 : 0.0,
+                  0.0,
+                ),
+                child: Opacity(
+                  opacity: widget.readOnly ? 0.55 : 1.0,
+                  child: const LuoIllustration(
+                    asset: LuoAsset.luoXiaoheiFab,
+                    width: 50,
+                    height: 50,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
