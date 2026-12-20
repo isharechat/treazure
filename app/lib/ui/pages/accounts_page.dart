@@ -113,12 +113,17 @@ class _AccountsPageState extends State<AccountsPage> {
     );
   }
 
-  Future<void> _openEditor(BuildContext context, {Account? existing}) async {
+  Future<void> _openEditor(
+    BuildContext context, {
+    Account? existing,
+    String? initialAccountType,
+  }) async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => AccountEditorPage(
           controller: widget.controller,
           existing: existing,
+          initialAccountType: initialAccountType,
         ),
       ),
     );
@@ -131,6 +136,205 @@ class _AccountsPageState extends State<AccountsPage> {
     }
   }
 
+  /// E5 · 选择账户类型（资金账户 / 信用卡）两步分流抽屉（对齐原型 38:2409）。
+  Future<void> _openCreateAccountTypeSheet(BuildContext context) async {
+    final picked = await showTreazureModalSheet<String>(
+      context: context,
+      builder: (sheetCtx) {
+        final t = TreazureTheme.of(sheetCtx);
+        return TreazureBottomSheetShell(
+          containerKey: const Key('accounts_create_type_sheet'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('选择账户类型', style: t.headlineMd),
+              const SizedBox(height: 4),
+              Text(
+                '选择要创建的账户类别，进入后可继续设置币种与期初余额。',
+                style: t.bodySm.copyWith(color: t.inkSoft),
+              ),
+              const SizedBox(height: 12),
+              _ScopeOptionTile(
+                key: const Key('accounts_create_type_funds'),
+                title: '资金账户',
+                subtitle: '现金、储蓄卡、钱包',
+                selected: false,
+                icon: Icons.account_balance_wallet_rounded,
+                badgeBg: t.mint,
+                onTap: () => Navigator.of(sheetCtx).pop('DEBIT'),
+              ),
+              const SizedBox(height: 8),
+              _ScopeOptionTile(
+                key: const Key('accounts_create_type_credit'),
+                title: '信用卡',
+                subtitle: '额度与还款日',
+                selected: false,
+                icon: Icons.credit_card_rounded,
+                badgeBg: t.coralSoft,
+                onTap: () => Navigator.of(sheetCtx).pop('CREDIT'),
+              ),
+              const SizedBox(height: 12),
+              TactileButton(
+                key: const Key('accounts_create_type_cancel'),
+                label: '取消',
+                variant: TactileButtonVariant.secondary,
+                expanded: true,
+                onPressed: () => Navigator.of(sheetCtx).pop(),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (picked != null && context.mounted) {
+      await _openEditor(context, initialAccountType: picked);
+    }
+  }
+
+  /// 已删除账户离线账单迁移抽屉：选择有效目标账户直接执行迁移，杜绝自迁移死循环。
+  Future<void> _openDeletedAccountMigrationSheet(
+    BuildContext context,
+    List<({Account account, int txCount})> deletedItems,
+    List<Account> ownAccounts,
+  ) async {
+    final controller = widget.controller;
+    if (!controller.isOwner || controller.isReadOnlyBook) {
+      showTreazureToast(
+        context,
+        controller.isReadOnlyBook ? '只读副本不能迁移账户账单' : kOwnerOnlyReasonText,
+      );
+      return;
+    }
+    if (deletedItems.isEmpty) return;
+
+    var selectedDeletedId = deletedItems.first.account.id;
+    var migrating = false;
+
+    await showTreazureModalSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: false,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          final t = TreazureTheme.of(sheetCtx);
+          final selectedItem = deletedItems.firstWhere(
+            (e) => e.account.id == selectedDeletedId,
+            orElse: () => deletedItems.first,
+          );
+          final maxHeight = MediaQuery.sizeOf(sheetCtx).height * 0.78;
+          return TreazureBottomSheetShell(
+            containerKey: const Key('accounts_deleted_migration_sheet'),
+            maxHeight: maxHeight,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('迁移已删除账户的历史账单', style: t.headlineMd),
+                  const SizedBox(height: 6),
+                  Text(
+                    '已删除账户「${selectedItem.account.name}」名下仍有 ${selectedItem.txCount} 笔账单，请选择一个可用账户接收这些账单。',
+                    style: t.bodySm.copyWith(color: t.inkSoft),
+                  ),
+                  if (deletedItems.length > 1) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final item in deletedItems)
+                          ChoiceChip(
+                            label: Text(
+                              '${item.account.name} (${item.txCount}笔)',
+                            ),
+                            selected: item.account.id == selectedItem.account.id,
+                            onSelected: migrating
+                                ? null
+                                : (_) => setSheetState(
+                                    () => selectedDeletedId = item.account.id,
+                                  ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  if (ownAccounts.isEmpty) ...[
+                    Text(
+                      '当前没有可用的目标账户，请先新建一个账户后再执行迁移。',
+                      style: t.bodyMd.copyWith(color: t.coralInk),
+                    ),
+                    const SizedBox(height: 12),
+                    TactileButton(
+                      label: '去新建账户',
+                      expanded: true,
+                      onPressed: () {
+                        Navigator.of(sheetCtx).pop();
+                        _openCreateAccountTypeSheet(context);
+                      },
+                    ),
+                  ] else ...[
+                    for (var i = 0; i < ownAccounts.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      () {
+                        final acc = ownAccounts[i];
+                        return _ScopeOptionTile(
+                          key: Key('migrate_target_account_${acc.id}'),
+                          title: acc.name,
+                          subtitle:
+                              '${accountTypeLabel(acc.accountType)} · ${acc.currency}',
+                          selected: false,
+                          icon: _iconForType(acc.accountType),
+                          badgeBg: _badgeBgForType(t, acc.accountType),
+                          onTap: () async {
+                            if (migrating) return;
+                            setSheetState(() => migrating = true);
+                            try {
+                              final count = await controller
+                                  .migrateDeletedAccountTransactions(
+                                    fromAccountId: selectedItem.account.id,
+                                    toAccountId: acc.id,
+                                  );
+                              if (sheetCtx.mounted) {
+                                Navigator.of(sheetCtx).pop();
+                              }
+                              if (context.mounted) {
+                                showTreazureToast(
+                                  context,
+                                  '已迁移 $count 笔账单至「${acc.name}」',
+                                );
+                              }
+                            } on LedgerValidationException catch (e) {
+                              if (sheetCtx.mounted) {
+                                setSheetState(() => migrating = false);
+                              }
+                              if (context.mounted) {
+                                showTreazureToast(context, e.message);
+                              }
+                            }
+                          },
+                        );
+                      }(),
+                    ],
+                  ],
+                  const SizedBox(height: 12),
+                  TactileButton(
+                    label: '取消',
+                    variant: TactileButtonVariant.secondary,
+                    expanded: true,
+                    onPressed: migrating
+                        ? null
+                        : () => Navigator.of(sheetCtx).pop(),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _openMemberAndSharingSheet(BuildContext context) async {
     final t = TreazureTheme.of(context);
     final members = widget.sharedAssetsFeed.members;
@@ -138,123 +342,97 @@ class _AccountsPageState extends State<AccountsPage> {
 
     await showTreazureModalSheet<void>(
       context: context,
-      builder: (sheetCtx) => Container(
-        key: const Key('accounts_sharing_sheet'),
-        margin: const EdgeInsets.all(TreazureTheme.spaceMd),
-        padding: const EdgeInsets.fromLTRB(
-          TreazureTheme.spaceLg,
-          TreazureTheme.spaceSm,
-          TreazureTheme.spaceLg,
-          TreazureTheme.spaceLg,
-        ),
-        decoration: BoxDecoration(
-          color: t.surface,
-          borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
-          border: Border.all(color: t.ink, width: TreazureTheme.strokeRegular),
-          boxShadow: t.hardLg,
-        ),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: t.ink.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-                Text('资产共享与成员视角', style: t.headlineSm),
-                const SizedBox(height: 6),
-                Text(
-                  '选择成员后仅展示对方显式共享的账户与该人汇总；私有账户绝不暴露，点「+」始终只新增到我的账户。',
-                  style: t.bodySm.copyWith(color: t.inkSoft),
-                ),
-                const SizedBox(height: 12),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 320),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
+      isScrollControlled: true,
+      useSafeArea: false,
+      builder: (sheetCtx) => TreazureBottomSheetShell(
+        containerKey: const Key('accounts_sharing_sheet'),
+        maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.8,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('资产共享与成员视角', style: t.headlineSm),
+              const SizedBox(height: 6),
+              Text(
+                '选择成员后仅展示对方显式共享的账户与该人汇总；私有账户绝不暴露，点「+」始终只新增到我的账户。',
+                style: t.bodySm.copyWith(color: t.inkSoft),
+              ),
+              const SizedBox(height: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 320),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _ScopeOptionTile(
+                        key: const Key('accounts_scope_self'),
+                        title: '我的账户',
+                        subtitle: '当前账本自有账户（$ownCount 个）',
+                        selected: _selectedMemberId == null,
+                        icon: Icons.account_balance_wallet_rounded,
+                        badgeBg: t.mint,
+                        onTap: () {
+                          Navigator.of(sheetCtx).pop();
+                          _selectScope(null);
+                        },
+                      ),
+                      for (final member in members) ...[
+                        const SizedBox(height: 8),
                         _ScopeOptionTile(
-                          key: const Key('accounts_scope_self'),
-                          title: '我的账户',
-                          subtitle: '当前账本自有账户（$ownCount 个）',
-                          selected: _selectedMemberId == null,
-                          icon: Icons.account_balance_wallet_rounded,
-                          badgeBg: t.mint,
+                          key: Key('accounts_scope_member_${member.userId}'),
+                          title: member.displayName,
+                          subtitle:
+                              '已共享 ${member.sharedAccounts.length} 个账户 · 私有账户已隐藏',
+                          selected: _selectedMemberId == member.userId,
+                          icon: Icons.person_rounded,
+                          badgeBg: t.butter,
                           onTap: () {
                             Navigator.of(sheetCtx).pop();
-                            _selectScope(null);
+                            _selectScope(member.userId);
                           },
                         ),
-                        for (final member in members) ...[
-                          const SizedBox(height: 8),
-                          _ScopeOptionTile(
-                            key: Key('accounts_scope_member_${member.userId}'),
-                            title: member.displayName,
-                            subtitle:
-                                '已共享 ${member.sharedAccounts.length} 个账户 · 私有账户已隐藏',
-                            selected: _selectedMemberId == member.userId,
-                            icon: Icons.person_rounded,
-                            badgeBg: t.butter,
-                            onTap: () {
-                              Navigator.of(sheetCtx).pop();
-                              _selectScope(member.userId);
-                            },
-                          ),
-                        ],
                       ],
-                    ),
+                    ],
                   ),
                 ),
-                if (members.isEmpty ||
-                    !widget.sharedAssetsFeed.isBackendAuthorized) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    key: const Key('accounts_sharing_boundary_notice'),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: t.surfaceSunken,
-                      borderRadius: BorderRadius.circular(
-                        TreazureTheme.radiusMd,
-                      ),
-                      border: Border.all(
-                        color: t.ink.withValues(alpha: 0.25),
-                        width: 1.2,
-                      ),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.verified_user_outlined,
-                          size: 18,
-                          color: t.inkSoft,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            members.isEmpty
-                                ? '当前暂无成员向你显式共享账户。为保护隐私，共享账本与账单记录不会自动推断为公开账户。'
-                                : '当前为只读显式共享视图：仅读取对方已授权共享的账户，私有账户已严格隔离。',
-                            style: t.bodySm.copyWith(color: t.inkSoft),
-                          ),
-                        ),
-                      ],
+              ),
+              if (members.isEmpty ||
+                  !widget.sharedAssetsFeed.isBackendAuthorized) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const Key('accounts_sharing_boundary_notice'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: t.surfaceSunken,
+                    borderRadius: BorderRadius.circular(TreazureTheme.radiusMd),
+                    border: Border.all(
+                      color: t.ink.withValues(alpha: 0.25),
+                      width: 1.2,
                     ),
                   ),
-                ],
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.verified_user_outlined,
+                        size: 18,
+                        color: t.inkSoft,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          members.isEmpty
+                              ? '当前暂无成员向你显式共享账户。为保护隐私，共享账本与账单记录不会自动推断为公开账户。'
+                              : '当前为只读显式共享视图：仅读取对方已授权共享的账户，私有账户已严格隔离。',
+                          style: t.bodySm.copyWith(color: t.inkSoft),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ),
@@ -275,7 +453,7 @@ class _AccountsPageState extends State<AccountsPage> {
       return;
     }
     if (accounts.isEmpty) {
-      await _openEditor(context);
+      await _openCreateAccountTypeSheet(context);
       return;
     }
     if (accounts.length == 1) {
@@ -286,76 +464,68 @@ class _AccountsPageState extends State<AccountsPage> {
     final t = TreazureTheme.of(context);
     final picked = await showTreazureModalSheet<Account>(
       context: context,
-      builder: (sheetCtx) => Container(
-        margin: const EdgeInsets.all(TreazureTheme.spaceMd),
-        padding: const EdgeInsets.all(TreazureTheme.spaceLg),
-        decoration: BoxDecoration(
-          color: t.surface,
-          borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
-          border: Border.all(color: t.ink, width: TreazureTheme.strokeRegular),
-          boxShadow: t.hardLg,
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const LuoIllustration(
-                    asset: LuoAsset.accountWalletHeixiu,
-                    width: 40,
-                    height: 36,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text('选择要校准余额的账户', style: t.headlineSm)),
-                ],
-              ),
-              const SizedBox(height: 12),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 300),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: accounts.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (_, index) {
-                    final acc = accounts[index];
-                    final bal = balances[acc.id] ?? acc.initialBalance;
-                    return TactileCard(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      showShadow: false,
-                      onTap: () => Navigator.of(sheetCtx).pop(acc),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(acc.name, style: t.labelLg),
-                                Text(
-                                  '${accountTypeLabel(acc.accountType)} · ${acc.currency}',
-                                  style: t.bodySm,
-                                ),
-                              ],
-                            ),
-                          ),
-                          MoneyText(
-                            minorUnits: bal,
-                            currency: acc.currency,
-                            size: MoneySize.sm,
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+      isScrollControlled: true,
+      useSafeArea: false,
+      builder: (sheetCtx) => TreazureBottomSheetShell(
+        maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.72,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const LuoIllustration(
+                  asset: LuoAsset.accountWalletHeixiu,
+                  width: 40,
+                  height: 36,
                 ),
+                const SizedBox(width: 10),
+                Expanded(child: Text('选择要校准余额的账户', style: t.headlineSm)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 300),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: accounts.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (_, index) {
+                  final acc = accounts[index];
+                  final bal = balances[acc.id] ?? acc.initialBalance;
+                  return TactileCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    showShadow: false,
+                    onTap: () => Navigator.of(sheetCtx).pop(acc),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(acc.name, style: t.labelLg),
+                              Text(
+                                '${accountTypeLabel(acc.accountType)} · ${acc.currency}',
+                                style: t.bodySm,
+                              ),
+                            ],
+                          ),
+                        ),
+                        MoneyText(
+                          minorUnits: bal,
+                          currency: acc.currency,
+                          size: MoneySize.sm,
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -543,9 +713,7 @@ class _AccountsPageState extends State<AccountsPage> {
                         backgroundColor: canManageOwn
                             ? t.surface
                             : t.readOnlySurface,
-                        foregroundColor: canManageOwn
-                            ? const Color(0xFF3A2416)
-                            : t.readOnlyInk,
+                        foregroundColor: canManageOwn ? t.ink : t.readOnlyInk,
                         borderColor: canManageOwn ? t.ink : t.readOnlyInk,
                         showShadow: canManageOwn,
                         onTap: () {
@@ -558,7 +726,7 @@ class _AccountsPageState extends State<AccountsPage> {
                             );
                             return;
                           }
-                          _openEditor(context);
+                          _openCreateAccountTypeSheet(context);
                         },
                       ),
                       const SizedBox(width: 8),
@@ -566,6 +734,9 @@ class _AccountsPageState extends State<AccountsPage> {
                         key: const Key('accounts_profile_button'),
                         tooltip: '个人',
                         icon: Icons.person_outline_rounded,
+                        badgeCount:
+                            controller.openConflicts.length +
+                            controller.totalRejectedCount,
                         onTap: () => _openProfile(context),
                       ),
                     ],
@@ -769,7 +940,9 @@ class _AccountsPageState extends State<AccountsPage> {
                                           icon: Icons.currency_exchange_rounded,
                                           backgroundColor: t.mint,
                                           foregroundColor: t.onAccentInk,
-                                          label: '跨币种转账',
+                                          label: otherCurrencies.isNotEmpty
+                                              ? '跨币种转账'
+                                              : '转账',
                                           onTap: () {
                                             if (ownReadOnly) {
                                               showTreazureToast(
@@ -949,10 +1122,12 @@ class _AccountsPageState extends State<AccountsPage> {
                         if (deletedNeedMigrate.isNotEmpty) ...[
                           const SizedBox(height: TreazureTheme.spaceMd),
                           TactileCard(
+                            key: const Key('accounts_deleted_migration_banner'),
                             backgroundColor: t.coralSoft,
-                            onTap: () => _openEditor(
+                            onTap: () => _openDeletedAccountMigrationSheet(
                               context,
-                              existing: deletedNeedMigrate.first.account,
+                              deletedNeedMigrate,
+                              ownAccounts,
                             ),
                             child: Row(
                               children: [
@@ -1144,7 +1319,7 @@ class _ScopeSwitcherPill extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: t.labelLg.copyWith(
                       fontWeight: FontWeight.w800,
-                      color: isMemberView ? const Color(0xFF3A2416) : t.ink,
+                      color: isMemberView ? t.onAccentInk : t.ink,
                     ),
                   ),
                 ),
@@ -1152,7 +1327,7 @@ class _ScopeSwitcherPill extends StatelessWidget {
                 Icon(
                   Icons.keyboard_arrow_down_rounded,
                   size: 18,
-                  color: isMemberView ? const Color(0xFF3A2416) : t.ink,
+                  color: isMemberView ? t.onAccentInk : t.ink,
                 ),
               ],
             ),
@@ -1199,7 +1374,7 @@ class _ScopeOptionTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: t.ink, width: 1.5),
             ),
-            child: Icon(icon, size: 18, color: const Color(0xFF3A2416)),
+            child: Icon(icon, size: 18, color: t.onAccentInk),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -1315,7 +1490,8 @@ class _AccountTypeGroupCard extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 112),
               child: Text(
                 title,
                 maxLines: 1,
@@ -1324,40 +1500,43 @@ class _AccountTypeGroupCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            if (masked)
-              Text('****', style: t.labelMd.copyWith(color: t.inkSoft))
-            else
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    alignment: WrapAlignment.end,
-                    children: [
-                      for (final entry in subtotalsByCurrency.entries)
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '合计 ',
-                              style: t.labelSm.copyWith(
-                                color: t.ink,
-                                fontWeight: FontWeight.w700,
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: masked
+                    ? Text('****', style: t.labelMd.copyWith(color: t.inkSoft))
+                    : Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        alignment: WrapAlignment.end,
+                        children: [
+                          for (final entry in subtotalsByCurrency.entries)
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '合计 ',
+                                    style: t.labelSm.copyWith(
+                                      color: t.ink,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  MoneyText(
+                                    minorUnits: entry.value,
+                                    currency: entry.key,
+                                    size: MoneySize.sm,
+                                    color: t.ink,
+                                  ),
+                                ],
                               ),
                             ),
-                            MoneyText(
-                              minorUnits: entry.value,
-                              currency: entry.key,
-                              size: MoneySize.sm,
-                              color: t.ink,
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
+                        ],
+                      ),
               ),
+            ),
           ],
         ),
         const SizedBox(height: 10),
@@ -1429,8 +1608,8 @@ class _AccountRow extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  width: 52,
-                  height: 52,
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
                     color: readOnly ? t.readOnlySurface : badgeBg,
                     borderRadius: BorderRadius.circular(12),
@@ -1441,8 +1620,8 @@ class _AccountRow extends StatelessWidget {
                   ),
                   child: Icon(
                     icon,
-                    size: 19,
-                    color: readOnly ? t.readOnlyInk : const Color(0xFF3A2416),
+                    size: 20,
+                    color: readOnly ? t.readOnlyInk : t.onAccentInk,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1477,7 +1656,7 @@ class _AccountRow extends StatelessWidget {
                               child: Text(
                                 '不计入净资产',
                                 style: t.labelSm.copyWith(
-                                  color: const Color(0xFF3A2416),
+                                  color: t.onAccentInk,
                                 ),
                               ),
                             ),
@@ -1550,6 +1729,7 @@ class _CircleIconAction extends StatelessWidget {
     this.foregroundColor,
     this.borderColor,
     this.showShadow = true,
+    this.badgeCount = 0,
   });
 
   final String tooltip;
@@ -1559,10 +1739,12 @@ class _CircleIconAction extends StatelessWidget {
   final Color? foregroundColor;
   final Color? borderColor;
   final bool showShadow;
+  final int badgeCount;
 
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
+    final iconWidget = Icon(icon, size: 19, color: foregroundColor ?? t.ink);
     return Semantics(
       label: tooltip,
       button: true,
@@ -1584,7 +1766,11 @@ class _CircleIconAction extends StatelessWidget {
                   width: TreazureTheme.strokeHairline,
                 ),
               ),
-              child: Icon(icon, size: 19, color: foregroundColor ?? t.ink),
+              child: Center(
+                child: badgeCount > 0
+                    ? Badge.count(count: badgeCount, child: iconWidget)
+                    : iconWidget,
+              ),
             ),
           ),
         ),
@@ -1674,32 +1860,44 @@ class _CreditLimitLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
     final limit = item.ownAccount?.creditLimit;
+    final repaymentDay = item.ownAccount?.repaymentDay;
     if (limit == null) {
-      if (!canSet) return const SizedBox.shrink();
+      if (!canSet && repaymentDay == null) return const SizedBox.shrink();
       return Row(
         children: [
-          Text('未设置额度', style: t.bodySm.copyWith(color: t.inkSoft)),
-          const Spacer(),
-          TextButton(
-            key: const Key('credit_limit_set_button'),
-            onPressed: () => _setCreditLimitSheet(
-              context,
-              controller: controller,
-              account: item.ownAccount!,
-            ),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
+          Flexible(
             child: Text(
-              '设置额度',
-              style: t.labelSm.copyWith(
-                color: t.mintInk,
-                fontWeight: FontWeight.w800,
-              ),
+              repaymentDay != null
+                  ? '未设置额度 · 每月 $repaymentDay 日还款'
+                  : '未设置额度',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.bodySm.copyWith(color: t.inkSoft),
             ),
           ),
+          if (canSet) ...[
+            const Spacer(),
+            TextButton(
+              key: const Key('credit_limit_set_button'),
+              onPressed: () => _setCreditLimitSheet(
+                context,
+                controller: controller,
+                account: item.ownAccount!,
+              ),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                '设置额度',
+                style: t.labelSm.copyWith(
+                  color: t.mintInk,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
         ],
       );
     }
@@ -1715,12 +1913,8 @@ class _CreditLimitLine extends StatelessWidget {
         Container(
           height: 8,
           decoration: BoxDecoration(
-            color: t.surfaceSunken,
+            color: t.progressTrack,
             borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-            border: Border.all(
-              color: t.ink.withValues(alpha: 0.65),
-              width: 1.0,
-            ),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
@@ -1728,9 +1922,7 @@ class _CreditLimitLine extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
                 widthFactor: fraction,
-                child: Container(
-                  color: over ? t.coralInk : t.coral,
-                ),
+                child: Container(color: over ? t.progressOver : t.coral),
               ),
             ),
           ),
@@ -1738,7 +1930,7 @@ class _CreditLimitLine extends StatelessWidget {
         const SizedBox(height: 5),
         Row(
           children: [
-            Flexible(
+            Expanded(
               child: Text(
                 masked
                     ? '总额度 ****'
@@ -1749,7 +1941,7 @@ class _CreditLimitLine extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Flexible(
+            Expanded(
               child: Text(
                 masked
                     ? '可用：****'
@@ -1764,95 +1956,184 @@ class _CreditLimitLine extends StatelessWidget {
             ),
           ],
         ),
+        if (repaymentDay != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            '每月 $repaymentDay 日还款',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.labelSm.copyWith(color: t.inkSoft),
+          ),
+        ],
       ],
     );
   }
 }
 
-/// 设置信用卡额度（客户端专用字段，不上传同步）。
+/// 设置信用卡额度（已纳入端云同步）。
 Future<void> _setCreditLimitSheet(
   BuildContext context, {
   required TreazureController controller,
   required Account account,
 }) async {
-  final ctrl = TextEditingController(
-    text: account.creditLimit == null
-        ? ''
-        : minorUnitsToEditableString(
-            account.creditLimit!,
-            currency: account.currency,
-          ),
-  );
-  String? err;
-  await showTreazureDialog<void>(
+  await showTreazureModalSheet<void>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDlgState) {
-        final theme = TreazureTheme.of(ctx);
-        return AlertDialog(
-          backgroundColor: theme.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
-            side: BorderSide(
-              color: theme.ink,
-              width: TreazureTheme.strokeRegular,
+    isScrollControlled: true,
+    useSafeArea: false,
+    builder: (ctx) => _CreditLimitSheet(
+      controller: controller,
+      account: account,
+      hostContext: context,
+    ),
+  );
+}
+
+class _CreditLimitSheet extends StatefulWidget {
+  const _CreditLimitSheet({
+    required this.controller,
+    required this.account,
+    required this.hostContext,
+  });
+
+  final TreazureController controller;
+  final Account account;
+  final BuildContext hostContext;
+
+  @override
+  State<_CreditLimitSheet> createState() => _CreditLimitSheetState();
+}
+
+class _CreditLimitSheetState extends State<_CreditLimitSheet> {
+  late final TextEditingController _ctrl;
+  String? _err;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(
+      text: widget.account.creditLimit == null
+          ? ''
+          : minorUnitsToEditableString(
+              widget.account.creditLimit!,
+              currency: widget.account.currency,
             ),
-          ),
-          title: Text('设置信用卡额度', style: theme.headlineMd),
-          content: Column(
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final parsed = parseMinorUnitsInput(
+      _ctrl.text.trim(),
+      currency: widget.account.currency,
+    );
+    if (parsed == null || parsed <= 0 || parsed > kMaxAmount) {
+      setState(() => _err = '额度需为正金额');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _err = null;
+    });
+    try {
+      await widget.controller.updateAccount(
+        widget.account.id,
+        creditLimit: parsed,
+      );
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+      if (widget.hostContext.mounted) {
+        showTreazureToast(widget.hostContext, '已保存信用卡额度');
+      }
+    } on LedgerValidationException catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _err = e.message;
+        });
+      }
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _err = '保存失败，请稍后重试';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = TreazureTheme.of(context);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: TreazureBottomSheetShell(
+        containerKey: const Key('credit_limit_sheet'),
+        child: SingleChildScrollView(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('额度仅用于本额度展示与可用额度计算，不上传同步。', style: theme.bodySm),
+              Text('设置信用卡额度', style: theme.headlineMd),
+              const SizedBox(height: 6),
+              Text(
+                '用于展示信用额度与计算可用额度，已纳入端云同步。',
+                style: theme.bodySm.copyWith(color: theme.inkSoft),
+              ),
               const SizedBox(height: 12),
               TextField(
-                controller: ctrl,
+                key: const Key('credit_limit_sheet_field'),
+                controller: _ctrl,
+                enabled: !_saving,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
                 decoration: InputDecoration(
-                  labelText: '额度 (${account.currency})',
+                  labelText: '额度 (${widget.account.currency})',
                 ),
               ),
-              if (err != null) ...[
+              if (_err != null) ...[
                 const SizedBox(height: 6),
-                Text(err!, style: theme.bodySm.copyWith(color: theme.coralInk)),
+                Text(
+                  _err!,
+                  style: theme.bodySm.copyWith(color: theme.coralInk),
+                ),
               ],
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: TactileButton(
+                      label: '取消',
+                      variant: TactileButtonVariant.secondary,
+                      expanded: true,
+                      onPressed: _saving
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TactileButton(
+                      key: const Key('credit_limit_sheet_save_button'),
+                      label: _saving ? '保存中…' : '保存',
+                      expanded: true,
+                      onPressed: _saving ? null : _submit,
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('取消'),
-            ),
-            TactileButton(
-              label: '保存',
-              compact: true,
-              onPressed: () async {
-                final parsed = parseMinorUnitsInput(
-                  ctrl.text.trim(),
-                  currency: account.currency,
-                );
-                if (parsed == null || parsed <= 0 || parsed > kMaxAmount) {
-                  setDlgState(() => err = '额度需为正金额');
-                  return;
-                }
-                Navigator.of(ctx).pop();
-                try {
-                  await controller.updateAccount(
-                    account.id,
-                    creditLimit: parsed,
-                  );
-                } on LedgerValidationException catch (e) {
-                  if (context.mounted) {
-                    showTreazureToast(context, e.message);
-                  }
-                }
-              },
-            ),
-          ],
-        );
-      },
-    ),
-  );
+        ),
+      ),
+    );
+  }
 }

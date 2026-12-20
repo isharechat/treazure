@@ -569,8 +569,12 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 200));
 
-    // 在成员 A 视角下点击顶栏「+」：始终新增到「我的账户」，保存后自动回到我的账户
+    // 在成员 A 视角下点击顶栏「+」：先弹 E5 账户类型抽屉，选资金账户后新增到「我的账户」，保存后自动回到我的账户
     await tester.tap(find.byKey(const Key('accounts_add_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('accounts_create_type_sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('accounts_create_type_funds')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(AccountEditorPage), findsOneWidget);

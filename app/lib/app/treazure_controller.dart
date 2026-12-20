@@ -1590,6 +1590,7 @@ class TreazureController extends ChangeNotifier {
     int initialBalance = 0,
     bool includeInNet = true,
     int? creditLimit,
+    int? repaymentDay,
   }) async {
     final dao = activeLedgerDao;
     if (dao == null) throw StateError('未打开账本');
@@ -1601,6 +1602,7 @@ class TreazureController extends ChangeNotifier {
       includeInNet: includeInNet,
       sortOrder: _accounts.length,
       creditLimit: creditLimit,
+      repaymentDay: repaymentDay,
     );
     await reloadActiveBook();
     _scheduleLocalWriteSync();
@@ -1615,6 +1617,9 @@ class TreazureController extends ChangeNotifier {
     int? initialBalance,
     bool? includeInNet,
     int? creditLimit,
+    int? repaymentDay,
+    bool clearCreditLimit = false,
+    bool clearRepaymentDay = false,
   }) async {
     final dao = activeLedgerDao;
     if (dao == null) throw StateError('未打开账本');
@@ -1626,6 +1631,9 @@ class TreazureController extends ChangeNotifier {
       initialBalance: initialBalance,
       includeInNet: includeInNet,
       creditLimit: creditLimit,
+      repaymentDay: repaymentDay,
+      clearCreditLimit: clearCreditLimit,
+      clearRepaymentDay: clearRepaymentDay,
     );
     await reloadActiveBook();
     _scheduleLocalWriteSync();
