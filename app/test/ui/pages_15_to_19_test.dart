@@ -19,6 +19,7 @@ import 'package:treazure/domain/sync/app_terminology.dart';
 import 'package:treazure/domain/sync/auth_models.dart';
 import 'package:treazure/domain/sync/pause_reason.dart';
 import 'package:treazure/domain/sync/sync_api.dart';
+import 'package:treazure/domain/sync/sync_entity.dart';
 import 'package:treazure/domain/sync/sync_models.dart';
 import 'package:treazure/ui/pages/conflicts_page.dart';
 import 'package:treazure/ui/pages/epoch_align_wizard_page.dart';
@@ -26,6 +27,8 @@ import 'package:treazure/ui/pages/rejected_rows_page.dart';
 import 'package:treazure/ui/pages/snapshots_page.dart';
 import 'package:treazure/ui/pages/sync_reset_page.dart';
 import 'package:treazure/ui/theme/treazure_theme.dart';
+import 'package:treazure/ui/widgets/money_widgets.dart';
+import 'package:treazure/ui/widgets/tactile_components.dart';
 
 class _IsolatedFileDbManager extends LocalDatabaseManager {
   _IsolatedFileDbManager(this.dir);
@@ -89,22 +92,27 @@ class _FakeSyncApi implements SyncApi {
   int pullCalls = 0;
   int pushCalls = 0;
   List<RemoteSnapshot> snapshots = [];
+  List<RemoteRow> snapshotRows = [];
   String snapshotDocJson = '{}';
+  Object? fetchStateError;
 
   @override
-  Future<ServerSyncState> fetchState(String bookId) async => ServerSyncState(
-    bookId: bookId,
-    epoch: 2,
-    currentSeq: 12,
-    minValidSeq: 0,
-    role: 'OWNER',
-    memberCount: 2,
-    lastEpochChange: const EpochChange(
-      reason: 'RESTORE',
-      changedByDisplayName: '小满',
-      changedAtMs: 1734300000000,
-    ),
-  );
+  Future<ServerSyncState> fetchState(String bookId) async {
+    if (fetchStateError != null) throw fetchStateError!;
+    return ServerSyncState(
+      bookId: bookId,
+      epoch: 2,
+      currentSeq: 12,
+      minValidSeq: 0,
+      role: 'OWNER',
+      memberCount: 2,
+      lastEpochChange: const EpochChange(
+        reason: 'RESTORE',
+        changedByDisplayName: '小满',
+        changedAtMs: 1734300000000,
+      ),
+    );
+  }
 
   @override
   Future<BookRegistrationResult> registerBook({
@@ -161,7 +169,7 @@ class _FakeSyncApi implements SyncApi {
   }) async => SnapshotPage(
     epoch: epoch,
     snapshotWatermark: 12,
-    rows: const [],
+    rows: snapshotRows,
     hasMore: false,
   );
 
@@ -772,5 +780,263 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('只读副本已停止同步，不提供重置功能'), findsOneWidget);
     expect(find.byKey(const Key('reset_hard_clear_button')), findsNothing);
+  });
+
+  testWidgets('17-F18 重连对齐向导：缺失分类支持重选有效分类或未分类并成功带入，金额按原账户币种格式化', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final env = await _buildFixture(tester);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+        if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+      });
+    });
+
+    final bookId = env.controller.activeBookId!;
+    late String usdAccId;
+    late String keptCatId;
+    late String deletedCatId;
+    late String txPickCatId;
+    late String txPickUncatId;
+
+    await tester.runAsync(() async {
+      usdAccId = await env.controller.createAccount(
+        name: '美元旅行卡',
+        accountType: 'DEBIT',
+        currency: 'USD',
+        initialBalance: 0,
+      );
+      keptCatId = await env.controller.createCategory(
+        name: '保留餐饮',
+        txType: CategoryTxType.expense,
+        icon: 'utensils',
+      );
+      deletedCatId = await env.controller.createCategory(
+        name: '临时被删分类',
+        txType: CategoryTxType.expense,
+        icon: 'utensils',
+      );
+      txPickCatId = await env.controller.createTransaction(
+        accountId: usdAccId,
+        categoryId: deletedCatId,
+        txType: TxType.expense,
+        amount: 2500,
+        occurredAtMs: 1734300000000,
+        note: '离线美元午餐',
+      );
+      txPickUncatId = await env.controller.createTransaction(
+        accountId: usdAccId,
+        categoryId: deletedCatId,
+        txType: TxType.expense,
+        amount: 1200,
+        occurredAtMs: 1734303600000,
+        note: '离线咖啡',
+      );
+      await env.controller.softDeleteCategory(deletedCatId);
+
+      // 服务端新纪元快照：仅含账本、美元账户与保留分类（不包含已删分类）
+      env.syncApi.snapshotRows = [
+        RemoteRow(
+          entity: SyncEntity.books,
+          id: bookId,
+          version: 1,
+          fields: const {
+            'name': '小黑手账',
+            'currency': 'CNY',
+            'sort_order': 0,
+            'is_deleted': false,
+            'created_at': '2026-12-13T00:00:00Z',
+            'updated_at': '2026-12-13T00:00:00Z',
+          },
+        ),
+        RemoteRow(
+          entity: SyncEntity.accounts,
+          id: usdAccId,
+          version: 1,
+          fields: {
+            'book_id': bookId,
+            'name': '美元旅行卡',
+            'account_type': 'DEBIT',
+            'currency': 'USD',
+            'initial_balance': 0,
+            'include_in_net': true,
+            'sort_order': 0,
+            'is_deleted': false,
+            'created_at': '2026-12-13T00:00:00Z',
+            'updated_at': '2026-12-13T00:00:00Z',
+          },
+        ),
+        RemoteRow(
+          entity: SyncEntity.categories,
+          id: keptCatId,
+          version: 1,
+          fields: {
+            'book_id': bookId,
+            'parent_id': null,
+            'name': '保留餐饮',
+            'tx_type': CategoryTxType.expense,
+            'icon': 'utensils',
+            'color_hex': '#9EE093',
+            'sort_order': 0,
+            'is_deleted': false,
+            'created_at': '2026-12-13T00:00:00Z',
+            'updated_at': '2026-12-13T00:00:00Z',
+          },
+        ),
+      ];
+
+      final db = await env.manager.openBook('user-luo', bookId);
+      await SyncDao(db).pause(PauseReason.epochMismatch);
+      await env.controller.reloadActiveBook();
+    });
+
+    await tester.pumpWidget(
+      _wrapPage(EpochAlignWizardPage(controller: env.controller)),
+    );
+    await _pumpUntil(
+      tester,
+      () => find.byKey(Key('align_remap_category_$txPickCatId')).evaluate().isNotEmpty,
+    );
+
+    // 复用 TreazureBackButton 且中文 Tooltip 为「返回」
+    final backBtn = tester.widget<TreazureBackButton>(
+      find.byType(TreazureBackButton),
+    );
+    expect(backBtn.tooltip, '返回');
+
+    // 金额按原账户币种（USD）格式化而非账本 CNY
+    final moneyWidgets = tester.widgetList<MoneyText>(find.byType(MoneyText));
+    expect(
+      moneyWidgets.any((m) => m.minorUnits == 2500 && m.currency == 'USD'),
+      isTrue,
+    );
+    expect(moneyWidgets.every((m) => m.currency == 'USD'), isTrue);
+    expect(find.text('原关联分类已不存在，请重选分类：'), findsNWidgets(2));
+    _assertZeroForbiddenTerms(tester);
+
+    // 第一笔：重选为有效分类「保留餐饮」
+    await tester.scrollUntilVisible(
+      find.byKey(Key('align_remap_category_$txPickCatId')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(Key('align_remap_category_$txPickCatId')));
+    await tester.pumpAndSettle();
+    expect(find.text('未分类'), findsOneWidget);
+    expect(find.text('保留餐饮'), findsOneWidget);
+    await tester.ensureVisible(find.text('保留餐饮'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保留餐饮'));
+    await tester.pumpAndSettle();
+
+    // 第二笔：重选为「未分类」
+    await tester.scrollUntilVisible(
+      find.byKey(Key('align_remap_category_$txPickUncatId')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(Key('align_remap_category_$txPickUncatId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('未分类'));
+    await tester.pumpAndSettle();
+
+    // 执行「仅带入选中新建并同步」应全部成功带入
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('align_keep_new_only_button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('align_keep_new_only_button')));
+    await _pumpUntil(
+      tester,
+      () => env.controller.currentSyncState?.pauseReason == null,
+    );
+
+    final carried = env.controller.activeTransactions;
+    expect(carried.length, 2);
+    final lunch = carried.firstWhere((t) => t.note == '离线美元午餐');
+    final coffee = carried.firstWhere((t) => t.note == '离线咖啡');
+    expect(lunch.categoryId, keptCatId);
+    expect(coffee.categoryId, isNull);
+  });
+
+  testWidgets('17-F18 重连对齐向导：无可用账户时展示引导提示且非 API 异常脱敏', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final env = await _buildFixture(tester);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+        if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+      });
+    });
+
+    final bookId = env.controller.activeBookId!;
+    late String txId;
+    await tester.runAsync(() async {
+      final accId = env.controller.activeAccounts.first.id;
+      txId = await env.controller.createTransaction(
+        accountId: accId,
+        txType: TxType.expense,
+        amount: 9900,
+        occurredAtMs: 1734300000000,
+        note: '无账户场景账单',
+      );
+      // 软删全部账户以模拟 activeAccs.isEmpty
+      for (final a in env.controller.activeAccounts.toList()) {
+        await env.controller.softDeleteAccount(a.id);
+      }
+      env.syncApi.fetchStateError = StateError('INTERNAL_DB_LEAK_XYZ');
+      final db = await env.manager.openBook('user-luo', bookId);
+      await SyncDao(db).pause(PauseReason.epochMismatch);
+      await env.controller.reloadActiveBook();
+    });
+
+    await tester.pumpWidget(
+      _wrapPage(EpochAlignWizardPage(controller: env.controller)),
+    );
+    await _pumpUntil(
+      tester,
+      () => find.byKey(Key('align_no_active_accounts_hint_$txId')).evaluate().isNotEmpty,
+    );
+
+    expect(
+      find.byKey(Key('align_no_active_accounts_hint_$txId')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('当前账本暂无可用账户'), findsOneWidget);
+
+    // 触发对齐并验证底层非 SyncApiException 错误已脱敏
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('align_export_and_sync_button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('align_export_and_sync_button')));
+    await _pumpUntil(
+      tester,
+      () => find.text('重新连接账本失败，本机数据已安全保留，请稍后重试').evaluate().isNotEmpty,
+    );
+
+    expect(find.text('重新连接账本失败，本机数据已安全保留，请稍后重试'), findsOneWidget);
+    expect(find.textContaining('INTERNAL_DB_LEAK_XYZ'), findsNothing);
+    _assertZeroForbiddenTerms(tester);
   });
 }

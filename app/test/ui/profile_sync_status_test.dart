@@ -15,6 +15,7 @@ import 'package:treazure/data/local/session_storage.dart';
 import 'package:treazure/data/sync/sync_engine.dart';
 import 'package:treazure/domain/ledger/ledger_rules.dart';
 import 'package:treazure/domain/sync/auth_models.dart';
+import 'package:treazure/domain/sync/pause_reason.dart';
 import 'package:treazure/domain/sync/sync_api.dart';
 import 'package:treazure/domain/sync/sync_entity.dart';
 import 'package:treazure/domain/sync/sync_models.dart';
@@ -24,6 +25,7 @@ import 'package:treazure/ui/pages/profile_mine_page.dart';
 import 'package:treazure/ui/pages/rejected_rows_page.dart';
 import 'package:treazure/ui/pages/sync_center_page.dart';
 import 'package:treazure/ui/theme/treazure_theme.dart';
+import 'package:treazure/ui/widgets/tactile_components.dart';
 
 class _MemDbManager extends LocalDatabaseManager {
   final Map<String, AppDatabase> _books = {};
@@ -263,6 +265,8 @@ class _ControllableSyncApi implements SyncApi {
 
 class _FakeAuthApi implements AuthBookApi {
   int totalCalls = 0;
+  int createSnapshotCalls = 0;
+  Future<RemoteSnapshot> Function(String bookId, int epoch)? onCreateSnapshot;
 
   @override
   Future<AuthSession> login({
@@ -350,7 +354,22 @@ class _FakeAuthApi implements AuthBookApi {
   Future<RemoteSnapshot> createSnapshot({
     required String bookId,
     required int epoch,
-  }) => throw UnimplementedError();
+  }) async {
+    totalCalls++;
+    createSnapshotCalls++;
+    if (onCreateSnapshot != null) {
+      return onCreateSnapshot!(bookId, epoch);
+    }
+    return const RemoteSnapshot(
+      id: 'snap-manual-1',
+      triggerType: 'MANUAL',
+      status: 'READY',
+      createdAtMs: 1766052000000,
+      snapshotSeq: 1,
+      formatVersion: 1,
+      rowCounts: {'accounts': 1, 'transactions': 0},
+    );
+  }
 
   @override
   Future<TransferRequestInfo> createTransfer({
@@ -1038,6 +1057,212 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('7) F15 空间同步页状态机与我的页对齐：登录过期与网络失败一致且主按钮导流重新登录', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final env = await tester.runAsync(() => _buildEnv(loggedIn: true));
+    if (env == null) fail('init failed');
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+      });
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+
+    // A) 网络错误态：SyncCenterPage 与 ProfileMinePage 状态文案一致
+    await tester.runAsync(() async {
+      final acc = env.controller.activeAccounts.first;
+      await env.controller.createTransaction(
+        accountId: acc.id,
+        txType: TxType.expense,
+        amount: 2500,
+        occurredAtMs: DateTime(2026, 12, 18, 9, 45).millisecondsSinceEpoch,
+        note: '网络错误测试',
+      );
+      env.syncApi.rejectPullWhileOffline = true;
+      env.syncApi.onPush = (bookId, epoch, payload) async {
+        throw const SyncApiException(
+          code: 'NETWORK_ERROR',
+          message: 'network unreachable',
+        );
+      };
+      await env.controller.syncNow();
+    });
+
+    await tester.pumpWidget(
+      _wrapApp(SyncCenterPage(controller: env.controller)),
+    );
+    await tester.pump();
+
+    expect(find.text('同步未完成 · 网络或服务暂不可达'), findsOneWidget);
+    expect(find.text('重试同步'), findsOneWidget);
+
+    // B) 登录过期态（authRequired == true）：两页均显示「登录已过期，请重新登录」，主按钮导流 AuthPage(isReauth: true)
+    await tester.runAsync(() async {
+      env.advanceClock(60000);
+      env.syncApi.rejectPullWhileOffline = false;
+      env.syncApi.onPush = (bookId, epoch, payload) async {
+        throw const SyncApiException(
+          code: SyncErrorCode.authRequired,
+          message: 'token expired',
+          statusCode: 401,
+        );
+      };
+      await env.controller.syncNow();
+    });
+    expect(env.controller.authRequired, isTrue);
+
+    await tester.pumpWidget(
+      _wrapApp(ProfileMinePage(controller: env.controller)),
+    );
+    await tester.pump();
+    expect(find.text('登录已过期，请重新登录'), findsOneWidget);
+
+    await tester.pumpWidget(
+      _wrapApp(SyncCenterPage(controller: env.controller)),
+    );
+    await tester.pump();
+    expect(find.text('登录已过期，请重新登录'), findsOneWidget);
+    expect(find.text('重新登录'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sync_center_sync_now_button')));
+    await tester.pumpAndSettle();
+    final authPage = tester.widget<AuthPage>(find.byType(AuthPage));
+    expect(authPage.isReauth, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('8) F15 空间同步页指标直达、手动备份 B7 确认与异常脱敏、深色只读态对比度修复', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final env = await tester.runAsync(() => _buildEnv(loggedIn: true));
+    if (env == null) fail('init failed');
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+      });
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(ctx).push(
+                  MaterialPageRoute(
+                    builder: (_) => SyncCenterPage(controller: env.controller),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    // 返回按钮复用 TreazureBackButton 且中文 Tooltip 为「返回」
+    final backBtn = tester.widget<TreazureBackButton>(
+      find.byType(TreazureBackButton),
+    );
+    expect(backBtn.tooltip, '返回');
+
+    // A) 三列指标直达：点击「待确认冲突」进入 ConflictsPage
+    await tester.tap(find.byKey(const Key('sync_center_metric_conflicts')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ConflictsPage), findsOneWidget);
+    Navigator.of(tester.element(find.byType(ConflictsPage))).pop();
+    await tester.pumpAndSettle();
+
+    // 点击「无法同步」进入 RejectedRowsPage
+    await tester.tap(find.byKey(const Key('sync_center_metric_rejected')));
+    await tester.pumpAndSettle();
+    expect(find.byType(RejectedRowsPage), findsOneWidget);
+    Navigator.of(tester.element(find.byType(RejectedRowsPage))).pop();
+    await tester.pumpAndSettle();
+
+    // B) 手动备份前弹 B7 说明确认；点取消不触发接口
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('sync_center_manual_backup_button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('sync_center_manual_backup_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('创建云端备份'), findsOneWidget);
+    expect(
+      find.text('这份备份会保留当前云端的账户、分类和流水，不包含本机尚未上传的修改。'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(env.authApi.createSnapshotCalls, 0);
+
+    // 确认后遇到底层异常：脱敏展示中文提示，绝不透出原始异常字符串
+    env.authApi.onCreateSnapshot = (_, _) async {
+      throw Exception('RAW_INTERNAL_PG_TIMEOUT_500');
+    };
+    await tester.tap(find.byKey(const Key('sync_center_manual_backup_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('立即备份'));
+    await tester.pumpAndSettle();
+    expect(env.authApi.createSnapshotCalls, 1);
+    expect(find.text('暂时无法创建备份'), findsOneWidget);
+    expect(find.text('创建云端备份失败，请稍后重试'), findsOneWidget);
+    expect(find.textContaining('RAW_INTERNAL_PG_TIMEOUT_500'), findsNothing);
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
+
+    // C) 深色模式 + 只读副本：三列指标标签使用 readOnlyInk（不再误用深色 onAccentInk）
+    final roEnv = await tester.runAsync(
+      () => _buildEnv(loggedIn: true, readOnlyBook: true),
+    );
+    if (roEnv == null) fail('roEnv init failed');
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        roEnv.controller.dispose();
+        await roEnv.manager.closeAll();
+      });
+      if (roEnv.dir.existsSync()) roEnv.dir.deleteSync(recursive: true);
+    });
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTreazureMaterialTheme(TreazureTheme.dark),
+        home: SyncCenterPage(controller: roEnv.controller),
+      ),
+    );
+    await tester.pump();
+
+    final pendingLabel = tester.widget<Text>(find.text('待上传'));
+    expect(pendingLabel.style?.color, TreazureTheme.dark.readOnlyInk);
+    expect(
+      pendingLabel.style?.color,
+      isNot(TreazureTheme.dark.onAccentInk.withValues(alpha: 0.78)),
+    );
+    expect(tester.takeException(), isNull);
+  });
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('7) F11 同步中心三项指标热区点击直达空间同步、冲突与无法同步页', (tester) async {
     tester.view.physicalSize = const Size(390, 869);
     tester.view.devicePixelRatio = 1.0;
@@ -1145,7 +1370,6 @@ void main() {
     await tester.enterText(
       find.byKey(const Key('mine_server_url_field')),
       'abc',
-    );
     await tester.tap(find.byKey(const Key('mine_test_server_button')));
     await tester.pumpAndSettle();
     expect(find.text('请输入包含有效协议与主机的服务器地址'), findsOneWidget);
@@ -1195,8 +1419,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('未登录'), findsOneWidget);
     expect(find.text('本地账户'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
 
   testWidgets('9) F11 游客态在「隐私与账号」组显式展示主题切换入口并可切换外观', (tester) async {
     tester.view.physicalSize = const Size(390, 869);
