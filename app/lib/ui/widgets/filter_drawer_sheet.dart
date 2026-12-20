@@ -329,60 +329,18 @@ class _TreazureFilterDrawerSheetState
       includeTime: widget.showTimeFilter,
     );
 
-    return Align(
-      alignment: Alignment.bottomCenter,
-      heightFactor: 1.0,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxHeight),
-        child: Container(
-          key: const Key('treazure_filter_drawer_sheet'),
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: t.surface,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(TreazureTheme.radiusXl),
-            ),
-            border: Border(
-              top: BorderSide(color: t.ink, width: TreazureTheme.strokeRegular),
-              left: BorderSide(
-                color: t.ink,
-                width: TreazureTheme.strokeRegular,
-              ),
-              right: BorderSide(
-                color: t.ink,
-                width: TreazureTheme.strokeRegular,
-              ),
-            ),
-          ),
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // 顶部拖动把手
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: t.divider,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  if (_editingDimension == null)
-                    ..._buildSummaryView(context, t, totalSelected)
-                  else
-                    ..._buildDimensionEditor(context, t, _editingDimension!),
-                ],
-              ),
-            ),
-          ),
-        ),
+    return TreazureBottomSheetShell(
+      maxHeight: maxHeight,
+      containerKey: const Key('treazure_filter_drawer_sheet'),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_editingDimension == null)
+            ..._buildSummaryView(context, t, totalSelected)
+          else
+            ..._buildDimensionEditor(context, t, _editingDimension!),
+        ],
       ),
     );
   }
