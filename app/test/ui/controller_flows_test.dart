@@ -10,6 +10,7 @@ import 'package:treazure/data/local/registry_database.dart';
 import 'package:treazure/data/local/safe_database_opener.dart';
 import 'package:treazure/data/local/session_storage.dart';
 import 'package:treazure/data/sync/sync_engine.dart';
+import 'package:treazure/domain/ledger/ledger_exceptions.dart';
 import 'package:treazure/domain/ledger/ledger_rules.dart';
 import 'package:treazure/domain/sync/auth_models.dart';
 import 'package:treazure/domain/sync/sync_api.dart';
@@ -302,7 +303,294 @@ class _FakeAuthBookApi implements AuthBookApi {
   }) => throw UnimplementedError();
 }
 
+/// F25 直测环境：内存友好的文件库 manager + 假同步 API + 游客控制器。
+typedef _F25Env =
+    ({
+      TreazureController controller,
+      _FileDbManager manager,
+      InMemorySessionStorage storage,
+      Directory dir,
+    });
+
+Future<_F25Env> _buildF25Env({String deviceId = 'dev-f25'}) async {
+  final dir = await Directory.systemTemp.createTemp('treazure_f25_');
+  final manager = _FileDbManager(dir);
+  final storage = InMemorySessionStorage();
+  final tokenStore = PersistentSyncTokenStore(storage);
+  final log = LocalStructuredLog(Directory('${dir.path}/logs'));
+  final api = _FakeSyncApi();
+  final engine = SyncEngine(
+    api: api,
+    databases: LocalDatabaseProvider(manager),
+    openRegistry: manager.openRegistry,
+    log: log,
+    deviceId: deviceId,
+  );
+  final controller = TreazureController(
+    sessionStorage: storage,
+    tokenStore: tokenStore,
+    dbManager: manager,
+    syncApi: api,
+    authBookApi: _FakeAuthBookApi(),
+    syncEngine: engine,
+    log: log,
+    bookFileProvider: (u, b) async => manager.bookFile(u, b),
+    previewFileProvider: (u, b) async => File('${dir.path}/${u}_$b-preview.sqlite'),
+  );
+  await controller.initialize(autoSync: false);
+  return (controller: controller, manager: manager, storage: storage, dir: dir);
+}
+
+void _tearDownF25(_F25Env env) {
+  addTearDown(() async {
+    env.controller.dispose();
+    await env.manager.closeAll();
+    if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+  });
+}
+
+Future<({String bookId, String cash, String bank, String credit})>
+_seedF25Accounts(TreazureController controller) async {
+  final bookId = await controller.createBook(
+    name: 'F25 直测账本',
+    currency: 'CNY',
+    defaultAccountName: '现金',
+    initialBalanceMinorUnits: 100000,
+    autoSync: false,
+  );
+  final cash = controller.activeAccounts.single.id;
+  final bank = await controller.createAccount(
+    name: '银行卡',
+    accountType: 'DEBIT',
+    currency: 'CNY',
+    initialBalance: 50000,
+  );
+  final credit = await controller.createAccount(
+    name: '信用卡',
+    accountType: 'CREDIT',
+    currency: 'CNY',
+    creditLimit: 5000000,
+    repaymentDay: 15,
+  );
+  return (bookId: bookId, cash: cash, bank: bank, credit: credit);
+}
+
 void main() {
+  group('F25: monthlyBudgetFor / setMonthlyBudget 直测', () {
+    test('跨月隔离：2026-11 与 2026-12 预算互不影响，清除单月不波及其他月', () async {
+      final env = await _buildF25Env();
+      _tearDownF25(env);
+      final c = env.controller;
+
+      await c.setMonthlyBudget('book-a', 500000, yearMonth: '2026-11');
+      await c.setMonthlyBudget('book-a', 300000, yearMonth: '2026-12');
+
+      expect(c.monthlyBudgetFor('book-a', yearMonth: '2026-11'), 500000);
+      expect(c.monthlyBudgetFor('book-a', yearMonth: '2026-12'), 300000);
+
+      // 不同账本同月也互相隔离。
+      await c.setMonthlyBudget('book-b', 120000, yearMonth: '2026-11');
+      expect(c.monthlyBudgetFor('book-b', yearMonth: '2026-11'), 120000);
+      expect(c.monthlyBudgetFor('book-a', yearMonth: '2026-11'), 500000);
+
+      // 覆盖写只影响目标月。
+      await c.setMonthlyBudget('book-a', 420000, yearMonth: '2026-11');
+      expect(c.monthlyBudgetFor('book-a', yearMonth: '2026-11'), 420000);
+      expect(c.monthlyBudgetFor('book-a', yearMonth: '2026-12'), 300000);
+
+      // 清除（null / 非正数）单月预算不波及其他月。
+      await c.setMonthlyBudget('book-a', null, yearMonth: '2026-11');
+      expect(c.monthlyBudgetFor('book-a', yearMonth: '2026-11'), isNull);
+      expect(c.monthlyBudgetFor('book-a', yearMonth: '2026-12'), 300000);
+      await c.setMonthlyBudget('book-a', 0, yearMonth: '2026-12');
+      expect(c.monthlyBudgetFor('book-a', yearMonth: '2026-12'), isNull);
+    });
+
+    test('旧 bookId 键兼容：无月份键时按月读取回退，且月份键优先于旧键', () async {
+      final env = await _buildF25Env();
+      _tearDownF25(env);
+
+      // 模拟旧版本会话：快照里只有 bookId 键，没有 `$bookId:$yearMonth` 键。
+      await env.storage.save(
+        const SessionSnapshot(
+          deviceId: 'dev-f25',
+          monthlyBudgets: {'book-old': 200000},
+        ),
+      );
+
+      final restarted = TreazureController(
+        sessionStorage: env.storage,
+        tokenStore: PersistentSyncTokenStore(env.storage),
+        dbManager: env.manager,
+        syncApi: _FakeSyncApi(),
+        authBookApi: _FakeAuthBookApi(),
+        syncEngine: SyncEngine(
+          api: _FakeSyncApi(),
+          databases: LocalDatabaseProvider(env.manager),
+          openRegistry: env.manager.openRegistry,
+          log: LocalStructuredLog(Directory('${env.dir.path}/logs2')),
+          deviceId: 'dev-f25',
+        ),
+        log: LocalStructuredLog(Directory('${env.dir.path}/logs2')),
+        bookFileProvider: (u, b) async => env.manager.bookFile(u, b),
+      );
+      addTearDown(() => restarted.dispose());
+      await restarted.initialize(autoSync: false);
+
+      // 旧键回退：任意月份都读到旧 bookId 键的值；无月份参数也读到同一值。
+      expect(restarted.monthlyBudgetFor('book-old'), 200000);
+      expect(
+        restarted.monthlyBudgetFor('book-old', yearMonth: '2026-11'),
+        200000,
+      );
+      expect(
+        restarted.monthlyBudgetFor('book-old', yearMonth: '2026-12'),
+        200000,
+      );
+
+      // 写入月份键后：月份键优先，旧键仍保留供其他月份回退。
+      await restarted.setMonthlyBudget('book-old', 350000, yearMonth: '2026-12');
+      expect(restarted.monthlyBudgetFor('book-old', yearMonth: '2026-12'), 350000);
+      expect(
+        restarted.monthlyBudgetFor('book-old', yearMonth: '2026-11'),
+        200000,
+        reason: '2026-11 无月份键，应回退旧 bookId 键',
+      );
+      expect(restarted.monthlyBudgetFor('book-old'), 200000);
+    });
+
+    test('预算持久化：setMonthlyBudget 写入会话快照，重启后可读回', () async {
+      final env = await _buildF25Env();
+      _tearDownF25(env);
+
+      await env.controller.setMonthlyBudget('book-p', 260000, yearMonth: '2026-11');
+
+      final snapshot = await env.storage.load();
+      expect(snapshot.monthlyBudgets['book-p:2026-11'], 260000);
+
+      final restarted = TreazureController(
+        sessionStorage: env.storage,
+        tokenStore: PersistentSyncTokenStore(env.storage),
+        dbManager: env.manager,
+        syncApi: _FakeSyncApi(),
+        authBookApi: _FakeAuthBookApi(),
+        syncEngine: SyncEngine(
+          api: _FakeSyncApi(),
+          databases: LocalDatabaseProvider(env.manager),
+          openRegistry: env.manager.openRegistry,
+          log: LocalStructuredLog(Directory('${env.dir.path}/logs2')),
+          deviceId: 'dev-f25',
+        ),
+        log: LocalStructuredLog(Directory('${env.dir.path}/logs2')),
+        bookFileProvider: (u, b) async => env.manager.bookFile(u, b),
+      );
+      addTearDown(() => restarted.dispose());
+      await restarted.initialize(autoSync: false);
+      expect(restarted.monthlyBudgetFor('book-p', yearMonth: '2026-11'), 260000);
+    });
+  });
+
+  group('F25: migrateDeletedAccountTransactions 直测', () {
+    test('自迁移（from==to）抛 LedgerValidationException', () async {
+      final env = await _buildF25Env();
+      _tearDownF25(env);
+      final ids = await _seedF25Accounts(env.controller);
+
+      await expectLater(
+        env.controller.migrateDeletedAccountTransactions(
+          fromAccountId: ids.bank,
+          toAccountId: ids.bank,
+        ),
+        throwsA(isA<LedgerValidationException>()),
+      );
+    });
+
+    test('迁移至不存在账户抛 LedgerValidationException', () async {
+      final env = await _buildF25Env();
+      _tearDownF25(env);
+      final ids = await _seedF25Accounts(env.controller);
+
+      await expectLater(
+        env.controller.migrateDeletedAccountTransactions(
+          fromAccountId: ids.cash,
+          toAccountId: 'acc-ghost-does-not-exist',
+        ),
+        throwsA(isA<LedgerValidationException>()),
+      );
+    });
+
+    test('迁移至已删除账户抛 LedgerValidationException', () async {
+      final env = await _buildF25Env();
+      _tearDownF25(env);
+      final ids = await _seedF25Accounts(env.controller);
+
+      final temp = await env.controller.createAccount(
+        name: '待删账户',
+        accountType: 'DEBIT',
+        currency: 'CNY',
+      );
+      await env.controller.softDeleteAccount(temp);
+
+      await expectLater(
+        env.controller.migrateDeletedAccountTransactions(
+          fromAccountId: ids.cash,
+          toAccountId: temp,
+        ),
+        throwsA(isA<LedgerValidationException>()),
+      );
+    });
+
+    test('合法迁移：已删账户流水改挂目标账户并计入迁移数', () async {
+      final env = await _buildF25Env();
+      _tearDownF25(env);
+      final ids = await _seedF25Accounts(env.controller);
+      final c = env.controller;
+
+      // 在银行卡上记两笔（一支出、一转账目标），随后删除银行卡。
+      final category = c.activeCategories.firstWhere(
+        (cat) => cat.txType == TxType.expense,
+      );
+      final now = DateTime.now();
+      final txId = await c.createTransaction(
+        accountId: ids.bank,
+        txType: TxType.expense,
+        amount: 6600,
+        categoryId: category.id,
+        occurredAtMs: now.millisecondsSinceEpoch,
+        note: '迁移前支出',
+      );
+      await c.createTransaction(
+        accountId: ids.cash,
+        txType: TxType.transfer,
+        amount: 1000,
+        toAccountId: ids.bank,
+        occurredAtMs: now.add(const Duration(hours: 1)).millisecondsSinceEpoch,
+        note: '充值到银行卡',
+      );
+      await c.softDeleteAccount(ids.bank);
+
+      // 删除后控制器应能看到该账户仍有 2 笔流水待迁移。
+      final pending = c.deletedAccountsWithTransactions();
+      expect(pending, hasLength(1));
+      expect(pending.single.account.id, ids.bank);
+      expect(pending.single.txCount, 2);
+
+      final migrated = await c.migrateDeletedAccountTransactions(
+        fromAccountId: ids.bank,
+        toAccountId: ids.credit,
+      );
+      expect(migrated, 2);
+
+      // 两笔流水（支出行 + 转账目标行）均改挂信用卡。
+      expect(c.transactionViewById(txId)?.row.accountId, ids.credit);
+      final transferView = c.activeTransactions.firstWhere(
+        (t) => t.note == '充值到银行卡',
+      );
+      expect(transferView.toAccountId, ids.credit);
+      expect(transferView.accountId, ids.cash);
+    });
+  });
+
   test('SQLITE_CORRUPT 启动自愈：.corrupt 改名救援 + 自动 Hard Reset 从云端恢复', () async {
     final dir = await Directory.systemTemp.createTemp('treazure_corrupt_');
     addTearDown(() => dir.delete(recursive: true));
