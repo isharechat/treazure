@@ -1838,7 +1838,9 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('统计页与首页同口径回归：跨月退款冲减净支出与结余（SHARE-30 QA 缺陷）', (tester) async {
+  testWidgets('统计页与首页全期原单净额口径：跨月退款不二次扣减退款月、sum(分类排行) == expenseTotal 且永不为负（ADR-0002）', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 869);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -1856,7 +1858,10 @@ void main() {
     final now = DateTime.now();
     final thisMonth = DateTime(now.year, now.month, 1);
     final lastMonth = DateTime(now.year, now.month - 1, 1);
+    final nextMonth = DateTime(now.year, now.month + 1, 1);
     late String accId;
+    late String cat1Name;
+    late String cat2Name;
 
     await tester.runAsync(() async {
       final c = env.controller;
@@ -1868,17 +1873,20 @@ void main() {
         autoSync: false,
       );
       accId = c.activeAccounts.first.id;
-      final catExp = c
-          .topCategoriesForTxType(CategoryTxType.expense)
-          .first;
+      final expCats = c.topCategoriesForTxType(CategoryTxType.expense);
+      final catExp1 = expCats.first;
+      final catExp2 = expCats.length > 1 ? expCats[1] : expCats.first;
+      cat1Name = catExp1.name;
+      cat2Name = catExp2.name;
       final catInc = c.topCategoriesForTxType(CategoryTxType.income).first;
 
-      // 上月支出 ¥50.00，本月 5 日到账跨月退款 ¥20.00。
-      final orig = await c.createTransaction(
+      // 1) 上月支出 ¥50.00，本月 5 日到账跨月退款 ¥20.00：
+      //    按 ADR-0002 扣减上月原单净额（50 -> 30），不得在本月二次扣减。
+      final origLastMonth = await c.createTransaction(
         accountId: accId,
         txType: TxType.expense,
         amount: 5000,
-        categoryId: catExp.id,
+        categoryId: catExp1.id,
         occurredAtMs: DateTime(
           lastMonth.year,
           lastMonth.month,
@@ -1887,7 +1895,7 @@ void main() {
         ).millisecondsSinceEpoch,
       );
       await c.createRefundTransaction(
-        originalTxId: orig,
+        originalTxId: origLastMonth,
         amount: 2000,
         occurredAtMs: DateTime(
           thisMonth.year,
@@ -1897,12 +1905,12 @@ void main() {
         ).millisecondsSinceEpoch,
       );
 
-      // 本月支出 ¥100 + 同月退款 ¥10。
+      // 2) 本月支出 ¥100 + 同月退款 ¥10 -> 净支出 ¥90.00（catExp1）。
       final e2 = await c.createTransaction(
         accountId: accId,
         txType: TxType.expense,
         amount: 10000,
-        categoryId: catExp.id,
+        categoryId: catExp1.id,
         occurredAtMs: DateTime(
           thisMonth.year,
           thisMonth.month,
@@ -1921,12 +1929,12 @@ void main() {
         ).millisecondsSinceEpoch,
       );
 
-      // 本月支出 ¥40 + 同月全额退款 ¥40。
+      // 3) 本月支出 ¥40 + 同月全额退款 ¥40 -> 净支出 ¥0.00（catExp1）。
       final e3 = await c.createTransaction(
         accountId: accId,
         txType: TxType.expense,
         amount: 4000,
-        categoryId: catExp.id,
+        categoryId: catExp1.id,
         occurredAtMs: DateTime(
           thisMonth.year,
           thisMonth.month,
@@ -1941,6 +1949,54 @@ void main() {
           thisMonth.year,
           thisMonth.month,
           9,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+
+      // 4) 本月支出 ¥60 + 下月跨月部分退款 ¥15 -> 本月原单净支出 ¥45.00（catExp2）。
+      final e4 = await c.createTransaction(
+        accountId: accId,
+        txType: TxType.expense,
+        amount: 6000,
+        categoryId: catExp2.id,
+        occurredAtMs: DateTime(
+          thisMonth.year,
+          thisMonth.month,
+          11,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+      await c.createRefundTransaction(
+        originalTxId: e4,
+        amount: 1500,
+        occurredAtMs: DateTime(
+          nextMonth.year,
+          nextMonth.month,
+          3,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+
+      // 5) 本月支出 ¥30 + 下月跨月全额退款 ¥30 -> 本月原单净支出 ¥0.00（catExp2）。
+      final e5 = await c.createTransaction(
+        accountId: accId,
+        txType: TxType.expense,
+        amount: 3000,
+        categoryId: catExp2.id,
+        occurredAtMs: DateTime(
+          thisMonth.year,
+          thisMonth.month,
+          12,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+      await c.createRefundTransaction(
+        originalTxId: e5,
+        amount: 3000,
+        occurredAtMs: DateTime(
+          nextMonth.year,
+          nextMonth.month,
+          4,
           12,
         ).millisecondsSinceEpoch,
       );
@@ -1960,16 +2016,15 @@ void main() {
       );
     });
 
-    // 统计页：净支出 ¥70.00、收入 ¥200.00、本期结余 ¥130.00。
+    // 统计页本月：净支出 = 9000 + 0 + 4500 + 0 = 13500、收入 20000、结余 6500。
     await tester.pumpWidget(_app(StatsPage(controller: env.controller)));
     await tester.pump(const Duration(milliseconds: 250));
 
-    expect(
-      tester
-          .widget<MoneyText>(find.byKey(const Key('stats_expense_amount')))
-          .minorUnits,
-      7000,
-    );
+    final expenseTotal = tester
+        .widget<MoneyText>(find.byKey(const Key('stats_expense_amount')))
+        .minorUnits;
+    expect(expenseTotal, 13500);
+    expect(expenseTotal, greaterThanOrEqualTo(0));
     expect(
       tester
           .widget<MoneyText>(find.byKey(const Key('stats_income_amount')))
@@ -1980,17 +2035,171 @@ void main() {
       tester
           .widget<MoneyText>(find.byKey(const Key('stats_balance_amount')))
           .minorUnits,
-      13000,
+      6500,
     );
 
-    // 首页 Hero 卡同口径：¥130.00，同页不再自相矛盾。
+    // 环图中心总支出 == expenseTotal。
+    final donutMoney = tester.widget<MoneyText>(
+      find.descendant(
+        of: find.byKey(const Key('stats_donut_chart')),
+        matching: find.byType(MoneyText),
+      ),
+    );
+    expect(donutMoney.minorUnits, expenseTotal);
+
+    // 滚动到分类排行卡：sum(分类排行) == expenseTotal 恒成立。
+    final rankingCard = find.byKey(const Key('stats_category_ranking_card'));
+    await tester.scrollUntilVisible(
+      rankingCard,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final rankAmounts = tester
+        .widgetList<MoneyText>(
+          find.descendant(of: rankingCard, matching: find.byType(MoneyText)),
+        )
+        .map((m) => m.minorUnits)
+        .toList();
+    expect(rankAmounts, isNotEmpty);
+    final rankSum = rankAmounts.fold<int>(0, (sum, amt) => sum + amt);
+    expect(rankSum, expenseTotal);
+    if (cat1Name != cat2Name) {
+      expect(
+        tester
+            .widget<MoneyText>(
+              find.descendant(
+                of: find.byKey(Key('stats_rank_row_$cat1Name')),
+                matching: find.byType(MoneyText),
+              ),
+            )
+            .minorUnits,
+        9000,
+      );
+      expect(
+        tester
+            .widget<MoneyText>(
+              find.descendant(
+                of: find.byKey(Key('stats_rank_row_$cat2Name')),
+                matching: find.byType(MoneyText),
+              ),
+            )
+            .minorUnits,
+        4500,
+      );
+    }
+
+    // 首页 Hero 卡同口径：本月结余 ¥65.00，与统计页严格一致。
     await tester.pumpWidget(_app(MainShellPage(controller: env.controller)));
     await tester.pump(const Duration(milliseconds: 300));
     expect(
       tester
           .widget<MoneyText>(find.byKey(const Key('ledger_balance_amount')))
           .minorUnits,
-      13000,
+      6500,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('纯跨月退款到账月：退款月支出恒为 ¥0.00 永不为负，sum(分类排行) == expenseTotal == 0（ADR-0002）', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final env = await tester.runAsync(() => _buildController());
+    if (env == null) fail('init failed');
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+      });
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+
+    final now = DateTime.now();
+    final thisMonth = DateTime(now.year, now.month, 1);
+    final lastMonth = DateTime(now.year, now.month - 1, 1);
+
+    await tester.runAsync(() async {
+      final c = env.controller;
+      await c.createBook(
+        name: '纯跨月退款月',
+        currency: 'CNY',
+        defaultAccountName: '钱包',
+        initialBalanceMinorUnits: 100000,
+        autoSync: false,
+      );
+      final accId = c.activeAccounts.first.id;
+      final catExp = c.topCategoriesForTxType(CategoryTxType.expense).first;
+
+      // 上月支出 ¥50.00，本月全额跨月退款 ¥50.00，本月无任何支出。
+      final orig = await c.createTransaction(
+        accountId: accId,
+        txType: TxType.expense,
+        amount: 5000,
+        categoryId: catExp.id,
+        occurredAtMs: DateTime(
+          lastMonth.year,
+          lastMonth.month,
+          20,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+      await c.createRefundTransaction(
+        originalTxId: orig,
+        amount: 5000,
+        occurredAtMs: DateTime(
+          thisMonth.year,
+          thisMonth.month,
+          5,
+          12,
+        ).millisecondsSinceEpoch,
+      );
+    });
+
+    await tester.pumpWidget(_app(StatsPage(controller: env.controller)));
+    await tester.pump(const Duration(milliseconds: 250));
+
+    final expenseTotal = tester
+        .widget<MoneyText>(find.byKey(const Key('stats_expense_amount')))
+        .minorUnits;
+    expect(expenseTotal, 0);
+    expect(
+      tester
+          .widget<MoneyText>(find.byKey(const Key('stats_income_amount')))
+          .minorUnits,
+      0,
+    );
+    expect(
+      tester
+          .widget<MoneyText>(find.byKey(const Key('stats_balance_amount')))
+          .minorUnits,
+      0,
+    );
+
+    final rankingCard = find.byKey(const Key('stats_category_ranking_card'));
+    await tester.scrollUntilVisible(
+      rankingCard,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final rankSum = tester
+        .widgetList<MoneyText>(
+          find.descendant(of: rankingCard, matching: find.byType(MoneyText)),
+        )
+        .fold<int>(0, (sum, m) => sum + m.minorUnits);
+    expect(rankSum, expenseTotal);
+
+    // 首页本月净支出与结余同样为 0，绝不为负。
+    await tester.pumpWidget(_app(MainShellPage(controller: env.controller)));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      tester
+          .widget<MoneyText>(find.byKey(const Key('ledger_balance_amount')))
+          .minorUnits,
+      0,
     );
 
     await tester.pumpWidget(const SizedBox.shrink());

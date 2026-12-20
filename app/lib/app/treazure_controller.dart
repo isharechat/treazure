@@ -61,8 +61,6 @@ class TransactionViewItem {
     this.refundedAmount = 0,
     this.refundCount = 0,
     this.refundOfTxId,
-    this.sameMonthRefundedAmount = 0,
-    this.isCrossMonthRefund = false,
   });
 
   final LedgerTransaction row;
@@ -86,12 +84,6 @@ class TransactionViewItem {
   final int refundCount;
   final String? refundOfTxId;
 
-  /// 与原支出同月的退款合计（支出行净额化扣减用，SHARE-30 M6）。
-  final int sameMonthRefundedAmount;
-
-  /// 退款行标记：退款所属月与原支出月不同（现金流入记入退款月）。
-  final bool isCrossMonthRefund;
-
   bool get isRefund =>
       metadata[kTxMetadataRecordKind] == TxRecordKind.refund;
 
@@ -106,10 +98,11 @@ class TransactionViewItem {
 
   bool get isPartiallyRefunded => hasRefund && !isFullyRefunded;
 
+  /// 全期原单净支出金额（扣除全期累计退款，最小货币单位整数，下限为 0，ADR-0002）。
   int get netExpenseAmount => row.txType == TxType.expense
       ? computeNetExpenseAmount(
           originalAmount: row.amount,
-          refundedAmount: sameMonthRefundedAmount,
+          refundedAmount: refundedAmount,
         )
       : 0;
 
@@ -1832,30 +1825,16 @@ class TreazureController extends ChangeNotifier {
     return _cachedNetAssets = Map.unmodifiable(totals);
   }
 
-  /// 设备本地月键（与视图 localYear/localMonth 同源），用于判定退款是否跨月。
-  static int _deviceMonthKey(int occurredAtMs) {
-    final d = DateTime.fromMillisecondsSinceEpoch(occurredAtMs);
-    return d.year * 12 + d.month;
-  }
-
-  /// 退款聚合（SHARE-30 M6 现金口径）：
-  /// - refundedSum / refundCount：原支出行已收退款总额与笔数（徽标、可退余额）；
-  /// - sameMonthRefundSum：与原支出同月的退款（支出行净额化与净支出扣减）；
-  /// - crossMonthByRefundId：按退款行标记跨月退款（现金流入记入退款所属月）。
+  /// 退款聚合（ADR-0002 全期原单净额口径）：
+  /// - refundedSum / refundCount：原支出行全期已收退款总额与笔数
+  ///   （用于原单净支出 netExpenseAmount、徽标与可退余额）；
+  /// - 退款行本身仍按实际到账时间计入账户实时余额，不计入收入且不在退款月二次扣减支出。
   ({
     Map<String, int> refundedSum,
     Map<String, int> refundCount,
-    Map<String, int> sameMonthRefundSum,
-    Map<String, bool> crossMonthByRefundId,
   }) _refundAggregates(List<LedgerTransaction> rows) {
-    final rowById = <String, LedgerTransaction>{};
-    for (final r in rows) {
-      if (!r.isDeleted) rowById[r.id] = r;
-    }
     final refundedSum = <String, int>{};
     final refundCount = <String, int>{};
-    final sameMonthRefundSum = <String, int>{};
-    final crossMonthByRefundId = <String, bool>{};
     for (final row in rows) {
       if (row.isDeleted) continue;
       final meta = _decodeJsonMap(row.metadataJson);
@@ -1864,22 +1843,10 @@ class TreazureController extends ChangeNotifier {
       if (originId is! String || originId.isEmpty) continue;
       refundedSum[originId] = (refundedSum[originId] ?? 0) + row.amount;
       refundCount[originId] = (refundCount[originId] ?? 0) + 1;
-      final origin = rowById[originId];
-      final sameMonth =
-          origin != null &&
-          _deviceMonthKey(origin.occurredAtMs) ==
-              _deviceMonthKey(row.occurredAtMs);
-      if (sameMonth) {
-        sameMonthRefundSum[originId] =
-            (sameMonthRefundSum[originId] ?? 0) + row.amount;
-      }
-      crossMonthByRefundId[row.id] = origin == null || !sameMonth;
     }
     return (
       refundedSum: refundedSum,
       refundCount: refundCount,
-      sameMonthRefundSum: sameMonthRefundSum,
-      crossMonthByRefundId: crossMonthByRefundId,
     );
   }
 
@@ -2000,8 +1967,6 @@ class TreazureController extends ChangeNotifier {
         refundedAmount: refundedSumByOriginal[row.id] ?? 0,
         refundCount: refundCountByOriginal[row.id] ?? 0,
         refundOfTxId: refundOfTxId,
-        sameMonthRefundedAmount: refundAgg.sameMonthRefundSum[row.id] ?? 0,
-        isCrossMonthRefund: refundAgg.crossMonthByRefundId[row.id] ?? false,
       );
       items.add(view);
       activeIndex?[row.id] = view;
@@ -2515,8 +2480,6 @@ class TreazureController extends ChangeNotifier {
           refundedAmount: refundedSumByOriginal[row.id] ?? 0,
           refundCount: refundCountByOriginal[row.id] ?? 0,
           refundOfTxId: refundOfTxId,
-          sameMonthRefundedAmount: refundAgg.sameMonthRefundSum[row.id] ?? 0,
-          isCrossMonthRefund: refundAgg.crossMonthByRefundId[row.id] ?? false,
         ),
       );
     }
