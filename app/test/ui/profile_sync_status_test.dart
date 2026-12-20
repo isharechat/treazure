@@ -22,6 +22,7 @@ import 'package:treazure/ui/pages/auth_page.dart';
 import 'package:treazure/ui/pages/conflicts_page.dart';
 import 'package:treazure/ui/pages/profile_mine_page.dart';
 import 'package:treazure/ui/pages/rejected_rows_page.dart';
+import 'package:treazure/ui/pages/sync_center_page.dart';
 import 'package:treazure/ui/theme/treazure_theme.dart';
 
 class _MemDbManager extends LocalDatabaseManager {
@@ -1034,6 +1035,203 @@ void main() {
       find.byKey(const Key('mine_guest_server_config_button')),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('7) F11 同步中心三项指标热区点击直达空间同步、冲突与无法同步页', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final env = await tester.runAsync(() => _buildEnv(loggedIn: true));
+    if (env == null) fail('init failed');
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+      });
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+
+    await tester.pumpWidget(
+      _wrapApp(ProfileMinePage(controller: env.controller)),
+    );
+    await tester.pump();
+
+    // 1) 点「待上传」→ SyncCenterPage
+    await tester.tap(find.byKey(const Key('mine_metric_pending')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SyncCenterPage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileMinePage), findsOneWidget);
+
+    // 2) 点「待确认冲突」→ ConflictsPage
+    await tester.tap(find.byKey(const Key('mine_metric_conflicts')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ConflictsPage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileMinePage), findsOneWidget);
+
+    // 3) 点「无法同步」→ RejectedRowsPage
+    await tester.tap(find.byKey(const Key('mine_metric_rejected')));
+    await tester.pumpAndSettle();
+    expect(find.byType(RejectedRowsPage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileMinePage), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('8) F11 已登录平铺三组信息架构、个人资料抽屉、主题/隐私切换与退出强确认', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final env = await tester.runAsync(() => _buildEnv(loggedIn: true));
+    if (env == null) fail('init failed');
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+      });
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+
+    await tester.pumpWidget(
+      _wrapApp(ProfileMinePage(controller: env.controller)),
+    );
+    await tester.pump();
+
+    // 顶栏身份条展示云账户，点击打开个人资料抽屉（38:4409）
+    expect(find.text('罗小黑'), findsOneWidget);
+    expect(find.text('云账户'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('mine_identity_header')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mine_profile_sheet')), findsOneWidget);
+    expect(find.text('个人资料'), findsOneWidget);
+    expect(find.text('昵称：罗小黑'), findsOneWidget);
+    expect(find.text('头像：默认角色'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mine_profile_sheet')), findsNothing);
+
+    // 三组平铺结构齐全
+    expect(find.text('账本与共享'), findsOneWidget);
+    expect(find.text('账本管理'), findsOneWidget);
+    expect(find.text('分类管理'), findsOneWidget);
+    expect(find.text('成员与共享'), findsOneWidget);
+    expect(find.text('备份与同步'), findsOneWidget);
+    expect(find.text('备份与恢复'), findsOneWidget);
+    expect(find.text('账单导出'), findsOneWidget);
+    expect(find.text('同步服务器'), findsOneWidget);
+    expect(find.text('校准与重置本机同步'), findsOneWidget);
+    expect(find.text('导出同步日志'), findsOneWidget);
+
+    // 账单导出弹窗展示 CSV / JSON 双格式
+    await tester.tap(find.byKey(const Key('mine_export_row')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mine_export_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('mine_export_csv_option')), findsOneWidget);
+    expect(find.byKey(const Key('mine_export_json_option')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    // 同步服务器弹窗校验非法 URL
+    await tester.tap(find.byKey(const Key('mine_server_row')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mine_server_sheet')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('mine_server_url_field')),
+      'abc',
+    );
+    await tester.tap(find.byKey(const Key('mine_test_server_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入包含有效协议与主机的服务器地址'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('mine_logout_row')),
+      200,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('隐私与账号'), findsOneWidget);
+    expect(find.byKey(const Key('mine_theme_row')), findsOneWidget);
+    expect(find.byKey(const Key('mine_privacy_switch')), findsOneWidget);
+    expect(find.byKey(const Key('mine_logout_row')), findsOneWidget);
+
+    // 外观主题切换抽屉
+    await tester.tap(find.byKey(const Key('mine_theme_row')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mine_theme_sheet')), findsOneWidget);
+    await tester.tap(find.text('夜手账'));
+    await tester.pumpAndSettle();
+    expect(env.controller.themeMode, ThemeMode.dark);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    // 默认隐藏金额开关
+    expect(env.controller.privacyMasked, isFalse);
+    await tester.tap(find.byKey(const Key('mine_privacy_switch')));
+    await tester.pumpAndSettle();
+    expect(env.controller.privacyMasked, isTrue);
+
+    // 退出账号强确认：取消保持登录，确认后切回未登录态
+    await tester.tap(find.byKey(const Key('mine_logout_row')));
+    await tester.pumpAndSettle();
+    expect(find.text('退出当前账号？'), findsOneWidget);
+    await tester.tap(find.text('先不操作'));
+    await tester.pumpAndSettle();
+    expect(env.controller.isGuest, isFalse);
+
+    await tester.tap(find.byKey(const Key('mine_logout_row')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => tester.tap(find.text('确认退出')));
+    await tester.pumpAndSettle();
+    expect(env.controller.isGuest, isTrue);
+    await tester.drag(find.byType(ListView), const Offset(0, 600));
+    await tester.pumpAndSettle();
+    expect(find.text('未登录'), findsOneWidget);
+    expect(find.text('本地账户'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('9) F11 游客态在「隐私与账号」组显式展示主题切换入口并可切换外观', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final env = await tester.runAsync(() => _buildEnv(loggedIn: false));
+    if (env == null) fail('init failed');
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+      });
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+
+    await tester.pumpWidget(
+      _wrapApp(ProfileMinePage(controller: env.controller)),
+    );
+    await tester.pump();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('mine_theme_row')),
+      200,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('手账外观主题'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('mine_theme_row')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mine_theme_sheet')), findsOneWidget);
+    await tester.tap(find.text('夜手账'));
+    await tester.pumpAndSettle();
+    expect(env.controller.themeMode, ThemeMode.dark);
+    expect(env.syncApi.totalNetworkCalls, 0);
+    expect(env.authApi.totalCalls, 0);
     expect(tester.takeException(), isNull);
   });
 }
