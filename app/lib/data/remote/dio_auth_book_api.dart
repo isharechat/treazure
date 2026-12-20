@@ -47,7 +47,35 @@ Dio createTreazureDio({
   return dio;
 }
 
-class DioAuthBookApi implements AuthBookApi {
+/// `GET/PATCH /api/v1/auth/me` 的响应资料，两处同构。
+class RemoteProfile {
+  const RemoteProfile({
+    required this.userId,
+    required this.username,
+    required this.displayName,
+    this.avatarKey,
+  });
+
+  final String userId;
+  final String username;
+  final String displayName;
+  final String? avatarKey;
+}
+
+/// 资料更新能力接口：[DioAuthBookApi] 实现。
+///
+/// 控制器通过 `is` 分派，避免为单个端点扩 [AuthBookApi] 接口、
+/// 波及全部既有 fake 实现。
+abstract interface class ProfileUpdateApi {
+  /// `PATCH /api/v1/auth/me`：`displayName` / `avatarKey` 至少提供其一，
+  /// 否则服务端返回 400 `VALIDATION_FAILED`。
+  Future<RemoteProfile> updateProfile({
+    String? displayName,
+    String? avatarKey,
+  });
+}
+
+class DioAuthBookApi implements AuthBookApi, ProfileUpdateApi {
   DioAuthBookApi({
     required this.dio,
     required this.deviceId,
@@ -102,6 +130,29 @@ class DioAuthBookApi implements AuthBookApi {
       body: {'username': username.trim(), 'password': password},
     );
     return _parseTokenResponse(data);
+  }
+
+  @override
+  Future<RemoteProfile> updateProfile({
+    String? displayName,
+    String? avatarKey,
+  }) async {
+    final body = <String, Object?>{};
+    final trimmedName = displayName?.trim();
+    if (trimmedName != null) body['display_name'] = trimmedName;
+    if (avatarKey != null) body['avatar_key'] = avatarKey;
+    final data = await _send(
+      'PATCH',
+      '/api/v1/auth/me',
+      _baseOptions(),
+      body: body,
+    );
+    return RemoteProfile(
+      userId: _str(data['user_id']) ?? '',
+      username: _str(data['username']) ?? '',
+      displayName: _str(data['display_name']) ?? '',
+      avatarKey: _str(data['avatar_key']),
+    );
   }
 
   @override

@@ -17,7 +17,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/treazure_controller.dart';
 import '../../domain/ledger/money.dart';
+import '../../domain/sync/app_terminology.dart';
 import '../../domain/sync/pause_reason.dart';
+import '../../domain/sync/sync_api.dart';
 import '../theme/treazure_theme.dart';
 import '../theme/treazure_transitions.dart';
 import '../widgets/luo_xiaohei_assets.dart';
@@ -594,110 +596,189 @@ Future<void> _openProfileSheet(
   BuildContext context,
   TreazureController c,
 ) async {
-  await showTreazureModalSheet<void>(
+  final saved = await showTreazureModalSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (ctx) {
-      final t = TreazureTheme.of(ctx);
-      final username = c.authSession?.username ?? '';
-      final roleLabel = c.isOwner ? '当前账本所有者' : '当前账本成员';
-      return TreazureBottomSheetShell(
-        containerKey: const Key('mine_profile_sheet'),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('个人资料', style: t.headlineMd),
-            const SizedBox(height: 4),
-            Text('在这里修改昵称与头像', style: t.bodySm),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: t.surface,
-                borderRadius: BorderRadius.circular(TreazureTheme.radiusLg),
-                border: Border.all(
-                  color: t.divider,
-                  width: TreazureTheme.strokeHairline,
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('昵称：${c.currentDisplayName}', style: t.listTitle),
-                  if (username.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text('@$username · $roleLabel', style: t.bodySm),
-                  ],
-                ],
+    builder: (ctx) => _ProfileEditSheet(controller: c),
+  );
+  if (saved == true && context.mounted) {
+    showTreazureToast(context, '昵称已保存到云端');
+  }
+}
+
+/// 个人资料编辑弹层（F27）：昵称可编辑，保存走 `PATCH /api/v1/auth/me`。
+///
+/// 头像选择 UI 尚未实现，avatarKey 仅保留为 API 可选参数；
+/// 失败时在弹层内展示人性化错误，不关闭弹层。
+class _ProfileEditSheet extends StatefulWidget {
+  const _ProfileEditSheet({required this.controller});
+
+  final TreazureController controller;
+
+  @override
+  State<_ProfileEditSheet> createState() => _ProfileEditSheetState();
+}
+
+class _ProfileEditSheetState extends State<_ProfileEditSheet> {
+  late final TextEditingController _nameCtrl;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.controller.currentDisplayName);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  bool get _canSave {
+    final trimmed = _nameCtrl.text.trim();
+    if (trimmed.isEmpty || trimmed.runes.length > 64) return false;
+    return trimmed != widget.controller.currentDisplayName.trim();
+  }
+
+  Future<void> _save() async {
+    if (_saving || !_canSave) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.updateProfile(
+        displayName: _nameCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on SyncApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = humanizeApiError(e.code, e.message);
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = '保存失败，请稍后重试';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    final c = widget.controller;
+    final username = c.authSession?.username ?? '';
+    final roleLabel = c.isOwner ? '当前账本所有者' : '当前账本成员';
+    return TreazureBottomSheetShell(
+      containerKey: const Key('mine_profile_sheet'),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        10,
+        16,
+        14 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('个人资料', style: t.headlineMd),
+          const SizedBox(height: 4),
+          Text('修改昵称后点按保存，将同步到云端。', style: t.bodySm),
+          const SizedBox(height: 14),
+          TextField(
+            key: const Key('mine_profile_display_name_field'),
+            controller: _nameCtrl,
+            enabled: !_saving,
+            maxLength: 64,
+            decoration: const InputDecoration(
+              labelText: '昵称',
+              hintText: '1–64 个字符',
+              counterText: '',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          if (username.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text('@$username · $roleLabel', style: t.bodySm),
+          ],
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(TreazureTheme.radiusLg),
+              border: Border.all(
+                color: t.divider,
+                width: TreazureTheme.strokeHairline,
               ),
             ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: t.surface,
-                borderRadius: BorderRadius.circular(TreazureTheme.radiusLg),
-                border: Border.all(
-                  color: t.divider,
-                  width: TreazureTheme.strokeHairline,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      color: t.softMint,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: t.ink, width: 1.5),
-                    ),
-                    child: const LuoIllustration(
-                      asset: LuoAsset.luoXiaoheiAvatarSync,
-                      width: 28,
-                      height: 28,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text('头像：默认角色', style: t.listTitle)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text('昵称与头像云端编辑即将开放，当前展示账号资料。', style: t.bodySm),
-            const SizedBox(height: 14),
-            Row(
+            child: Row(
               children: [
-                Expanded(
-                  child: TactileButton(
-                    label: '取消',
-                    variant: TactileButtonVariant.secondary,
-                    compact: true,
-                    expanded: true,
-                    onPressed: () => Navigator.of(ctx).pop(),
+                Container(
+                  width: 34,
+                  height: 34,
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: t.softMint,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: t.ink, width: 1.5),
+                  ),
+                  child: const LuoIllustration(
+                    asset: LuoAsset.luoXiaoheiAvatarSync,
+                    width: 28,
+                    height: 28,
                   ),
                 ),
                 const SizedBox(width: 10),
-                const Expanded(
-                  child: TactileButton(
-                    key: Key('mine_profile_save_button'),
-                    label: '保存',
-                    compact: true,
-                    expanded: true,
-                    onPressed: null,
-                  ),
-                ),
+                Expanded(child: Text('头像：默认角色', style: t.listTitle)),
               ],
             ),
-            const SizedBox(height: 4),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: t.bodySm.copyWith(color: t.coralInk),
+            ),
           ],
-        ),
-      );
-    },
-  );
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: TactileButton(
+                  label: '取消',
+                  variant: TactileButtonVariant.secondary,
+                  compact: true,
+                  expanded: true,
+                  onPressed: _saving
+                      ? null
+                      : () => Navigator.of(context).pop(),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TactileButton(
+                  key: const Key('mine_profile_save_button'),
+                  label: _saving ? '保存中…' : '保存',
+                  compact: true,
+                  expanded: true,
+                  onPressed: (_saving || !_canSave) ? null : _save,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+        ],
+      ),
+    );
+  }
 }
 
 Future<void> _openExportSheet(

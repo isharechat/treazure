@@ -773,6 +773,45 @@ class TreazureController extends ChangeNotifier {
     });
   }
 
+  /// F27：更新个人资料（昵称 / 头像）。成功后刷新本地会话缓存并持久化，
+  /// 失败抛 [SyncApiException] 由调用方做人性化提示。
+  Future<RemoteProfile> updateProfile({
+    String? displayName,
+    String? avatarKey,
+  }) async {
+    final api = authBookApi;
+    if (api is! ProfileUpdateApi) {
+      throw const SyncApiException(
+        code: SyncErrorCode.unavailable,
+        message: '当前版本暂不支持修改个人资料',
+      );
+    }
+    // 当前语言版本不做交叉类型提升，守卫后显式转换。
+    final profile = await (api as ProfileUpdateApi).updateProfile(
+      displayName: displayName,
+      avatarKey: avatarKey,
+    );
+    final auth = _session.auth;
+    if (auth != null) {
+      _session = _session.copyWith(
+        auth: AuthSession(
+          userId: profile.userId.isEmpty ? auth.userId : profile.userId,
+          username: profile.username.isEmpty
+              ? auth.username
+              : profile.username,
+          displayName: profile.displayName.isEmpty
+              ? auth.displayName
+              : profile.displayName,
+          accessToken: auth.accessToken,
+          refreshToken: auth.refreshToken,
+        ),
+      );
+      await tokenStore.updateSnapshot(_session);
+    }
+    _notifyUiPreferenceChanged();
+    return profile;
+  }
+
   Future<void> _finishAuthentication(
     AuthSession session, {
     required bool claimGuestBooks,
