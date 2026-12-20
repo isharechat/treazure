@@ -1,7 +1,6 @@
 package com.isharechat.treazure.server.auth;
 
 import com.isharechat.treazure.server.security.AuthContext;
-import com.isharechat.treazure.server.security.AuthPrincipal;
 import jakarta.validation.Valid;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -9,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -49,11 +49,21 @@ public class AuthController {
 
     @GetMapping("/me")
     public Map<String, Object> me() {
-        AuthPrincipal p = authService.me(AuthContext.require());
+        UserProfile p = authService.profile(AuthContext.require());
+        return profileBody(p);
+    }
+
+    @PatchMapping("/me")
+    public Map<String, Object> updateMe(@Valid @RequestBody ProfileUpdateRequest req) {
+        return profileBody(authService.updateProfile(AuthContext.require(), req));
+    }
+
+    private static Map<String, Object> profileBody(UserProfile p) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("user_id", p.userId());
         body.put("username", p.username());
         body.put("display_name", p.displayName());
+        body.put("avatar_key", p.avatarKey());
         return body;
     }
 }

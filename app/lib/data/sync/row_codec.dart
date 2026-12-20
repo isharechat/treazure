@@ -93,6 +93,8 @@ const Map<SyncEntity, SyncEntitySchema> kSyncSchemas = {
     SyncField('account_type', 'account_type', SyncFieldKind.text),
     SyncField('currency', 'currency', SyncFieldKind.text),
     SyncField('initial_balance', 'initial_balance', SyncFieldKind.integer),
+    SyncField('credit_limit', 'credit_limit', SyncFieldKind.integer),
+    SyncField('repayment_day', 'repayment_day', SyncFieldKind.integer),
     SyncField('include_in_net', 'include_in_net', SyncFieldKind.boolean),
     SyncField('sort_order', 'sort_order', SyncFieldKind.integer),
     SyncField('is_deleted', 'is_deleted', SyncFieldKind.boolean),
@@ -136,8 +138,7 @@ const Map<SyncEntity, SyncEntitySchema> kSyncSchemas = {
 class SyncRowCodec {
   const SyncRowCodec._();
 
-  static SyncEntitySchema schemaOf(SyncEntity entity) =>
-      kSyncSchemas[entity]!;
+  static SyncEntitySchema schemaOf(SyncEntity entity) => kSyncSchemas[entity]!;
 
   /// 本地行（列名 → 值）→ 上传用的 `fields`。
   static Map<String, Object?> toWireFields(
@@ -174,7 +175,10 @@ class SyncRowCodec {
   ) {
     for (final field in schemaOf(entity).fields) {
       final local = _canonical(field, localRow[field.localColumn]);
-      final remote = _canonical(field, _decode(field, wireRow[field.wireField]));
+      final remote = _canonical(
+        field,
+        _decode(field, wireRow[field.wireField]),
+      );
       if (local != remote) return false;
     }
     return true;
@@ -189,7 +193,10 @@ class SyncRowCodec {
     final diff = <String>[];
     for (final field in schemaOf(entity).fields) {
       final local = _canonical(field, localRow[field.localColumn]);
-      final remote = _canonical(field, _decode(field, wireRow[field.wireField]));
+      final remote = _canonical(
+        field,
+        _decode(field, wireRow[field.wireField]),
+      );
       if (local != remote) diff.add(field.wireField);
     }
     return diff;
@@ -231,7 +238,9 @@ class SyncRowCodec {
       case SyncFieldKind.text:
         if (wire == null) return null;
         if (wire is String) return wire;
-        throw FormatException('${field.wireField} 必须是字符串，实际 ${wire.runtimeType}');
+        throw FormatException(
+          '${field.wireField} 必须是字符串，实际 ${wire.runtimeType}',
+        );
       case SyncFieldKind.integer:
         if (wire == null) return null;
         return _asInt(wire, field);
@@ -264,7 +273,9 @@ class SyncRowCodec {
       case SyncFieldKind.integer:
       case SyncFieldKind.timestampMs:
         if (value is int) return value;
-        throw FormatException('${field.wireField} 禁止浮点值，实际 ${value.runtimeType}');
+        throw FormatException(
+          '${field.wireField} 禁止浮点值，实际 ${value.runtimeType}',
+        );
       case SyncFieldKind.jsonObject:
         if (value is String) {
           final decoded = jsonDecode(value);
@@ -279,6 +290,8 @@ class SyncRowCodec {
   static int _asInt(Object value, SyncField field) {
     if (value is int) return value;
     if (value is String) return int.parse(value);
-    throw FormatException('${field.wireField} 必须是整数（禁止 double），实际 ${value.runtimeType}');
+    throw FormatException(
+      '${field.wireField} 必须是整数（禁止 double），实际 ${value.runtimeType}',
+    );
   }
 }
