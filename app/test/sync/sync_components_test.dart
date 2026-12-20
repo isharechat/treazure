@@ -140,6 +140,172 @@ void main() {
         ['name'],
       );
     });
+
+    test('accounts credit_limit / repayment_day 编解码往返（含 null）', () {
+      final local = <String, Object?>{
+        'book_id': 'b1',
+        'name': '信用卡',
+        'account_type': 'CREDIT',
+        'currency': 'CNY',
+        'initial_balance': 0,
+        'credit_limit': 5000000,
+        'repayment_day': 15,
+        'include_in_net': 1,
+        'sort_order': 2,
+        'is_deleted': 0,
+        'deleted_at_ms': null,
+        'created_at_ms': 1700000000000,
+        'updated_at_ms': 1700000001000,
+      };
+
+      final wire = SyncRowCodec.toWireFields(SyncEntity.accounts, local);
+      expect(wire['credit_limit'], 5000000);
+      expect(wire['repayment_day'], 15);
+
+      // 往返：wire → 本地列值，新字段无损还原。
+      final decoded = SyncRowCodec.toLocalValues(SyncEntity.accounts, wire);
+      expect(decoded['credit_limit'], 5000000);
+      expect(decoded['repayment_day'], 15);
+      expect(decoded['book_id'], 'b1');
+      expect(decoded['account_type'], 'CREDIT');
+      expect(decoded['is_deleted'], false);
+
+      // null 往返：显式 null 上传为 null，下载仍为 null（清空语义）。
+      final nullWire = SyncRowCodec.toWireFields(SyncEntity.accounts, {
+        ...local,
+        'credit_limit': null,
+        'repayment_day': null,
+      });
+      expect(nullWire.containsKey('credit_limit'), isTrue);
+      expect(nullWire['credit_limit'], isNull);
+      expect(nullWire.containsKey('repayment_day'), isTrue);
+      expect(nullWire['repayment_day'], isNull);
+      final nullDecoded = SyncRowCodec.toLocalValues(
+        SyncEntity.accounts,
+        nullWire,
+      );
+      expect(nullDecoded.containsKey('credit_limit'), isTrue);
+      expect(nullDecoded['credit_limit'], isNull);
+      expect(nullDecoded.containsKey('repayment_day'), isTrue);
+      expect(nullDecoded['repayment_day'], isNull);
+
+      // wire 上的整数字符串也接受（JSON 数字/字符串兼容），解码回 int。
+      final strDecoded = SyncRowCodec.toLocalValues(SyncEntity.accounts, {
+        'credit_limit': '8000000',
+        'repayment_day': '21',
+      });
+      expect(strDecoded['credit_limit'], 8000000);
+      expect(strDecoded['repayment_day'], 21);
+    });
+
+    test('老服务端缺键时不覆盖本地已有 credit_limit / repayment_day', () {
+      // 老服务端只下发旧字段：解码结果中不应出现新键（DAO 据此跳过更新，本地值保留）。
+      final legacyWire = <String, Object?>{
+        'book_id': 'b1',
+        'name': '信用卡（老服务端改名）',
+        'account_type': 'CREDIT',
+        'currency': 'CNY',
+        'initial_balance': 0,
+        'include_in_net': true,
+        'sort_order': 2,
+        'is_deleted': false,
+        'deleted_at': null,
+        'created_at': '2023-11-14T22:13:20.000Z',
+        'updated_at': '2023-11-14T22:13:20.000Z',
+      };
+      final decoded = SyncRowCodec.toLocalValues(SyncEntity.accounts, legacyWire);
+      expect(decoded.containsKey('credit_limit'), isFalse);
+      expect(decoded.containsKey('repayment_day'), isFalse);
+      expect(decoded['name'], '信用卡（老服务端改名）');
+
+      // 对照：新服务端显式下发 null 时键存在且为 null（清空语义，与缺键不同）。
+      final explicitNull = SyncRowCodec.toLocalValues(SyncEntity.accounts, {
+        'credit_limit': null,
+        'repayment_day': null,
+      });
+      expect(explicitNull.keys.toSet(), {'credit_limit', 'repayment_day'});
+      expect(explicitNull['credit_limit'], isNull);
+      expect(explicitNull['repayment_day'], isNull);
+    });
+
+    test('sameSyncFields / diffWireFields 校验 credit_limit 与 repayment_day', () {
+      final local = <String, Object?>{
+        'book_id': 'b1',
+        'name': '信用卡',
+        'account_type': 'CREDIT',
+        'currency': 'CNY',
+        'initial_balance': 0,
+        'credit_limit': 5000000,
+        'repayment_day': 15,
+        'include_in_net': 1,
+        'sort_order': 2,
+        'is_deleted': 0,
+        'deleted_at_ms': null,
+        'created_at_ms': 1700000000000,
+        'updated_at_ms': 1700000001000,
+      };
+      final remoteSame = <String, Object?>{
+        'book_id': 'b1',
+        'name': '信用卡',
+        'account_type': 'CREDIT',
+        'currency': 'CNY',
+        'initial_balance': 0,
+        'credit_limit': 5000000,
+        'repayment_day': 15,
+        'include_in_net': true,
+        'sort_order': 2,
+        'is_deleted': false,
+        'deleted_at': null,
+        'created_at': '2023-11-14T22:13:20.000Z',
+        'updated_at': '2023-11-14T22:13:21.000Z',
+      };
+
+      // 全部同步字段一致（含新字段，布尔/时间归一化）→ 无差异。
+      expect(
+        SyncRowCodec.sameSyncFields(SyncEntity.accounts, local, remoteSame),
+        isTrue,
+      );
+      expect(
+        SyncRowCodec.diffWireFields(SyncEntity.accounts, local, remoteSame),
+        isEmpty,
+      );
+
+      // 新字段单独差异：只报对应 wire 字段名。
+      expect(
+        SyncRowCodec.diffWireFields(SyncEntity.accounts, local, {
+          ...remoteSame,
+          'credit_limit': 3000000,
+        }),
+        ['credit_limit'],
+      );
+      expect(
+        SyncRowCodec.sameSyncFields(SyncEntity.accounts, local, {
+          ...remoteSame,
+          'repayment_day': 21,
+        }),
+        isFalse,
+      );
+      expect(
+        SyncRowCodec.diffWireFields(SyncEntity.accounts, local, {
+          ...remoteSame,
+          'repayment_day': 21,
+        }),
+        ['repayment_day'],
+      );
+
+      // 老服务端缺键按 null 参与比较 → 两个新字段均计为差异。
+      final oldWire = Map<String, Object?>.from(remoteSame)
+        ..remove('credit_limit')
+        ..remove('repayment_day');
+      expect(
+        SyncRowCodec.diffWireFields(SyncEntity.accounts, local, oldWire),
+        ['credit_limit', 'repayment_day'],
+      );
+      expect(
+        SyncRowCodec.sameSyncFields(SyncEntity.accounts, local, oldWire),
+        isFalse,
+      );
+    });
   });
 
   group('DioSyncApi & SyncAuthInterceptor', () {
