@@ -221,7 +221,7 @@ class _MainShellPageState extends State<MainShellPage> {
                   constraints: const BoxConstraints(maxWidth: 312),
                   child: Container(
                     key: const Key('primary_navigation'),
-                    height: 62,
+                    height: 60,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 4,
@@ -274,11 +274,17 @@ class _MainShellPageState extends State<MainShellPage> {
                                 ),
                                 SizedBox(
                                   width: slotW,
-                                  child: ListenableBuilder(
-                                    listenable: c,
-                                    builder: (_, _) => _CenterCatFab(
-                                      readOnly: c.isReadOnlyBook,
-                                      onTap: _openRecordTransaction,
+                                  child: OverflowBox(
+                                    minHeight: 0,
+                                    maxHeight: 54,
+                                    child: Center(
+                                      child: ListenableBuilder(
+                                        listenable: c,
+                                        builder: (_, _) => _CenterCatFab(
+                                          readOnly: c.isReadOnlyBook,
+                                          onTap: _openRecordTransaction,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -556,6 +562,8 @@ class _NavTabButtonState extends State<_NavTabButton> {
                     widget.label,
                     style: t.labelSm.copyWith(
                       color: color,
+                      fontSize: 12,
+                      height: 16 / 12,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -608,8 +616,8 @@ class _CenterCatFabState extends State<_CenterCatFab> {
             opacity: widget.readOnly ? 0.55 : 1.0,
             child: const LuoIllustration(
               asset: LuoAsset.luoXiaoheiFab,
-              width: 46,
-              height: 46,
+              width: 50,
+              height: 50,
             ),
           ),
         ),

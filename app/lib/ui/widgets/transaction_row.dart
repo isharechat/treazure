@@ -99,6 +99,12 @@ class TreazureTransactionRow extends StatelessWidget {
     );
     final trimmedNote = row.note?.trim() ?? '';
     final hasNote = trimmedNote.isNotEmpty;
+    final dateLabel = showFullDate && item.localDate.trim().isNotEmpty
+        ? item.localDate.trim()
+        : null;
+    final actorLabel = isSharedBook && actorName.trim().isNotEmpty
+        ? '记录人 · ${actorName.trim()}'
+        : null;
     final accountLabel = isTransfer
         ? '${item.accountName} → ${item.toAccountName ?? ''}'
         : item.accountName;
@@ -144,7 +150,7 @@ class TreazureTransactionRow extends StatelessWidget {
       amountWidget = Text(
         '****',
         key: Key('tx_row_amount_${row.id}'),
-        style: t.labelLg.copyWith(color: titleColor),
+        style: t.amountList.copyWith(color: titleColor),
       );
     } else if (isTransfer && row.toAmount != null) {
       amountWidget = Column(
@@ -155,7 +161,7 @@ class TreazureTransactionRow extends StatelessWidget {
           MoneyText(
             minorUnits: row.amount,
             currency: item.accountCurrency,
-            size: MoneySize.sm,
+            size: MoneySize.list,
             color: readOnly ? t.readOnlyInk : t.ink,
           ),
           Row(
@@ -165,7 +171,7 @@ class TreazureTransactionRow extends StatelessWidget {
               MoneyText(
                 minorUnits: row.toAmount!,
                 currency: item.toAccountCurrency ?? item.accountCurrency,
-                size: MoneySize.sm,
+                size: MoneySize.list,
                 color: readOnly ? t.readOnlyInk : t.inkSoft,
               ),
             ],
@@ -177,7 +183,7 @@ class TreazureTransactionRow extends StatelessWidget {
         key: Key('tx_row_amount_${row.id}'),
         minorUnits: row.amount,
         currency: item.accountCurrency,
-        size: MoneySize.md,
+        size: MoneySize.list,
         signed: false,
         color: mutedInk,
       );
@@ -187,7 +193,7 @@ class TreazureTransactionRow extends StatelessWidget {
         key: Key('tx_row_amount_${row.id}'),
         minorUnits: netUnits == 0 ? 0 : -netUnits,
         currency: item.accountCurrency,
-        size: MoneySize.md,
+        size: MoneySize.list,
         signed: false,
         color: readOnly
             ? t.readOnlyInk
@@ -198,7 +204,7 @@ class TreazureTransactionRow extends StatelessWidget {
         key: Key('tx_row_amount_${row.id}'),
         minorUnits: row.amount,
         currency: item.accountCurrency,
-        size: MoneySize.md,
+        size: MoneySize.list,
         signed: isIncome,
         color: readOnly ? t.readOnlyInk : (isIncome ? t.income : t.ink),
       );
@@ -209,7 +215,7 @@ class TreazureTransactionRow extends StatelessWidget {
       key: Key('tx_row_title_${row.id}'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: t.labelLg.copyWith(color: titleColor),
+      style: t.listTitle.copyWith(color: titleColor),
     );
     return InkWell(
       onTap: onTap,
@@ -249,7 +255,7 @@ class TreazureTransactionRow extends StatelessWidget {
                                         ? t.readOnlySurface
                                         : (t.isDark
                                               ? t.mint.withValues(alpha: 0.22)
-                                              : const Color(0xFFE0F5DA)),
+                                              : t.softMint),
                                     borderRadius: BorderRadius.circular(999),
                                   ),
                                   child: Padding(
@@ -283,6 +289,41 @@ class TreazureTransactionRow extends StatelessWidget {
                       style: t.bodySm.copyWith(color: noteColor),
                     ),
                   ],
+                  if (dateLabel != null || actorLabel != null) ...[
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        if (dateLabel != null)
+                          Flexible(
+                            child: Text(
+                              dateLabel,
+                              key: Key('tx_row_date_${row.id}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.labelSm.copyWith(color: noteColor),
+                            ),
+                          ),
+                        if (dateLabel != null && actorLabel != null)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(
+                              '·',
+                              style: t.labelSm.copyWith(color: noteColor),
+                            ),
+                          ),
+                        if (actorLabel != null)
+                          Flexible(
+                            child: Text(
+                              actorLabel,
+                              key: Key('tx_row_actor_${row.id}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.labelSm.copyWith(color: noteColor),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -299,13 +340,38 @@ class TreazureTransactionRow extends StatelessWidget {
                     child: amountWidget,
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    accountLabel,
-                    key: Key('tx_row_account_${row.id}'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: t.labelSm.copyWith(color: accountColor),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          accountLabel,
+                          key: Key('tx_row_account_${row.id}'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: t.labelSm.copyWith(color: accountColor),
+                        ),
+                      ),
+                      if (showSyncBadges &&
+                          row.syncStatus != SyncStatus.synced) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          switch (row.syncStatus) {
+                            SyncStatus.conflict => Icons.warning_amber_rounded,
+                            SyncStatus.rejected => Icons.error_outline_rounded,
+                            _ => Icons.cloud_upload_outlined,
+                          },
+                          key: Key('tx_row_sync_badge_${row.id}'),
+                          size: 13,
+                          color:
+                              (row.syncStatus == SyncStatus.rejected ||
+                                  row.syncStatus == SyncStatus.conflict)
+                              ? t.coralInk
+                              : t.inkSoft,
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),

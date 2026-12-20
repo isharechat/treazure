@@ -20,7 +20,9 @@ enum LuoAsset {
   heixiuMiniBadge('assets/theme/luo_xiaohei/heixiu_mini_badge.svg'),
   spatialSyncHero('assets/theme/luo_xiaohei/spatial_sync_hero.svg'),
   loginHeroTrio('assets/theme/luo_xiaohei/login_hero_trio.svg'),
-  ledgerStackLuoXiaohei('assets/theme/luo_xiaohei/ledger_stack_luo_xiaohei.svg'),
+  ledgerStackLuoXiaohei(
+    'assets/theme/luo_xiaohei/ledger_stack_luo_xiaohei.svg',
+  ),
   accountWalletHeixiu('assets/theme/luo_xiaohei/account_wallet_heixiu.svg'),
   categoryCubesTrio('assets/theme/luo_xiaohei/category_cubes_trio.svg'),
   epochMismatchHero('assets/theme/luo_xiaohei/epoch_mismatch_hero.svg'),
@@ -90,53 +92,61 @@ class CatEarHeroCard extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.only(top: earHeight - 8),
         child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned(
-            top: -(earHeight - 7),
-            left: earInset,
-            child: IgnorePointer(
-              child: CustomPaint(
-                size: Size(earWidth, earHeight),
-                painter: _CatEarPainter(
-                  isLeft: true,
-                  outerColor: readOnly ? t.readOnlySurface : const Color(0xFF14100D),
-                  strokeColor: borderColor,
-                  innerColor: readOnly ? t.readOnlyInk.withValues(alpha: 0.35) : const Color(0xFFA3E496),
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              top: -(earHeight - 7),
+              left: earInset,
+              child: IgnorePointer(
+                child: CustomPaint(
+                  size: Size(earWidth, earHeight),
+                  painter: _CatEarPainter(
+                    isLeft: true,
+                    outerColor: readOnly
+                        ? t.readOnlySurface
+                        : const Color(0xFF14100D),
+                    strokeColor: borderColor,
+                    innerColor: readOnly
+                        ? t.readOnlyInk.withValues(alpha: 0.35)
+                        : const Color(0xFFA3E496),
+                  ),
                 ),
               ),
             ),
-          ),
-          Positioned(
-            top: -(earHeight - 7),
-            right: earInset,
-            child: IgnorePointer(
-              child: CustomPaint(
-                size: Size(earWidth, earHeight),
-                painter: _CatEarPainter(
-                  isLeft: false,
-                  outerColor: readOnly ? t.readOnlySurface : const Color(0xFF14100D),
-                  strokeColor: borderColor,
-                  innerColor: readOnly ? t.readOnlyInk.withValues(alpha: 0.35) : const Color(0xFFA3E496),
+            Positioned(
+              top: -(earHeight - 7),
+              right: earInset,
+              child: IgnorePointer(
+                child: CustomPaint(
+                  size: Size(earWidth, earHeight),
+                  painter: _CatEarPainter(
+                    isLeft: false,
+                    outerColor: readOnly
+                        ? t.readOnlySurface
+                        : const Color(0xFF14100D),
+                    strokeColor: borderColor,
+                    innerColor: readOnly
+                        ? t.readOnlyInk.withValues(alpha: 0.35)
+                        : const Color(0xFFA3E496),
+                  ),
                 ),
               ),
             ),
-          ),
-          Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
-              border: Border.all(
-                color: borderColor,
-                width: TreazureTheme.strokeRegular,
+            Container(
+              padding: padding,
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
+                border: Border.all(
+                  color: borderColor,
+                  width: TreazureTheme.strokeRegular,
+                ),
+                boxShadow: readOnly ? const [] : t.hardMd,
               ),
-              boxShadow: readOnly ? const [] : t.hardMd,
+              child: child,
             ),
-            child: child,
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }
@@ -408,7 +418,7 @@ class NotchedMascotHeroCard extends StatelessWidget {
     this.readOnly = false,
     this.padding = const EdgeInsets.fromLTRB(16, 14, 16, 14),
     this.notchWidth = 104,
-    this.notchHeight = 40,
+    this.notchHeight = 0,
     this.radius = 22,
   });
 
@@ -424,9 +434,7 @@ class NotchedMascotHeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
-    final fill = readOnly
-        ? t.readOnlySurface
-        : (backgroundColor ?? t.butter);
+    final fill = readOnly ? t.readOnlySurface : (backgroundColor ?? t.butter);
     final stroke = readOnly ? t.readOnlyInk : t.ink;
     final art = mascot;
 
@@ -443,7 +451,7 @@ class NotchedMascotHeroCard extends StatelessWidget {
                   strokeColor: stroke,
                   shadowColor: readOnly ? Colors.transparent : t.shadowColor,
                   notchWidth: notchWidth,
-                  notchHeight: art == null ? 0 : notchHeight,
+                  notchHeight: 0,
                   radius: radius,
                 ),
               ),

@@ -687,8 +687,10 @@ Future<DateTime?> showTreazureDateTimePicker(
   DateTime? firstDate,
   DateTime? lastDate,
 }) {
-  return showTreazureDialog<DateTime>(
+  return showTreazureModalSheet<DateTime>(
     context: context,
+    isScrollControlled: true,
+    useSafeArea: false,
     builder: (ctx) => _TreazureDateDialog(
       mode: _CalendarMode.singleDateTime,
       initialDateTime: initialDateTime,
@@ -704,8 +706,10 @@ Future<DateTimeRange?> showTreazureDateRangePicker(
   DateTime? firstDate,
   DateTime? lastDate,
 }) {
-  return showTreazureDialog<DateTimeRange>(
+  return showTreazureModalSheet<DateTimeRange>(
     context: context,
+    isScrollControlled: true,
+    useSafeArea: false,
     builder: (ctx) => _TreazureDateDialog(
       mode: _CalendarMode.dateRange,
       initialRange: initialRange,
@@ -751,6 +755,79 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
   late DateTime _rangeEnd;
   bool _awaitingEnd = false;
   String? _activePreset;
+  bool _showDateWheel = false;
+  bool _showTimeWheel = false;
+  FixedExtentScrollController? _yearWheelCtrl;
+  FixedExtentScrollController? _monthWheelCtrl;
+  FixedExtentScrollController? _hourWheelCtrl;
+  FixedExtentScrollController? _minuteWheelCtrl;
+
+  int get _minYear => widget.firstDate.year;
+  int get _maxYear => widget.lastDate.year;
+  int get _yearCount => (_maxYear - _minYear + 1).clamp(1, 300);
+
+  @override
+  void dispose() {
+    _yearWheelCtrl?.dispose();
+    _monthWheelCtrl?.dispose();
+    _hourWheelCtrl?.dispose();
+    _minuteWheelCtrl?.dispose();
+    super.dispose();
+  }
+
+  void _syncDateWheels() {
+    final yearIndex = (_displayYear - _minYear).clamp(0, _yearCount - 1);
+    final monthIndex = (_displayMonth - 1).clamp(0, 11);
+    if (_yearWheelCtrl?.hasClients == true &&
+        _yearWheelCtrl!.selectedItem != yearIndex) {
+      _yearWheelCtrl!.jumpToItem(yearIndex);
+    }
+    if (_monthWheelCtrl?.hasClients == true &&
+        _monthWheelCtrl!.selectedItem != monthIndex) {
+      _monthWheelCtrl!.jumpToItem(monthIndex);
+    }
+  }
+
+  void _syncTimeWheels() {
+    if (_hourWheelCtrl?.hasClients == true &&
+        _hourWheelCtrl!.selectedItem != _hour) {
+      _hourWheelCtrl!.jumpToItem(_hour);
+    }
+    if (_minuteWheelCtrl?.hasClients == true &&
+        _minuteWheelCtrl!.selectedItem != _minute) {
+      _minuteWheelCtrl!.jumpToItem(_minute);
+    }
+  }
+
+  void _toggleDateWheel() {
+    setState(() {
+      _showDateWheel = !_showDateWheel;
+      if (_showDateWheel) {
+        _showTimeWheel = false;
+        _yearWheelCtrl?.dispose();
+        _monthWheelCtrl?.dispose();
+        _yearWheelCtrl = FixedExtentScrollController(
+          initialItem: (_displayYear - _minYear).clamp(0, _yearCount - 1),
+        );
+        _monthWheelCtrl = FixedExtentScrollController(
+          initialItem: (_displayMonth - 1).clamp(0, 11),
+        );
+      }
+    });
+  }
+
+  void _toggleTimeWheel() {
+    setState(() {
+      _showTimeWheel = !_showTimeWheel;
+      if (_showTimeWheel) {
+        _showDateWheel = false;
+        _hourWheelCtrl?.dispose();
+        _minuteWheelCtrl?.dispose();
+        _hourWheelCtrl = FixedExtentScrollController(initialItem: _hour);
+        _minuteWheelCtrl = FixedExtentScrollController(initialItem: _minute);
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -778,11 +855,31 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
 
   void _stepMonth(int delta) {
     final next = DateTime(_displayYear, _displayMonth + delta, 1);
+    if (next.year < _minYear || next.year > _maxYear) return;
     setState(() {
       _monthDir = delta >= 0 ? 1 : -1;
       _displayYear = next.year;
       _displayMonth = next.month;
     });
+    _syncDateWheels();
+  }
+
+  void _applyQuickDate(int offset) {
+    final now = DateTime.now();
+    final day = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(Duration(days: offset));
+    if (day.isBefore(widget.firstDate) || day.isAfter(widget.lastDate)) return;
+    setState(() {
+      _displayYear = day.year;
+      _displayMonth = day.month;
+      if (widget.mode == _CalendarMode.singleDateTime) {
+        _selectedDate = day;
+      }
+    });
+    _syncDateWheels();
   }
 
   void _jumpToday() {
@@ -800,6 +897,7 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
         _activePreset = null;
       }
     });
+    _syncDateWheels();
   }
 
   void _applyPreset(String id) {
@@ -874,6 +972,161 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
   bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
+  Widget _buildWheelFrame(TreazureTheme t, {required Key key, required Widget child}) {
+    return Container(
+      key: key,
+      height: 120,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: t.surface,
+        borderRadius: BorderRadius.circular(TreazureTheme.radiusMd),
+        border: Border.all(
+          color: t.divider,
+          width: TreazureTheme.strokeHairline,
+        ),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          IgnorePointer(
+            child: Container(
+              height: 36,
+              decoration: BoxDecoration(
+                color: t.butter.withValues(alpha: t.isDark ? 0.22 : 0.65),
+                borderRadius: BorderRadius.circular(TreazureTheme.radiusSm),
+              ),
+            ),
+          ),
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDateWheel(TreazureTheme t) {
+    return _buildWheelFrame(
+      t,
+      key: const Key('treazure_date_year_month_wheel'),
+      child: Row(
+        children: [
+          Expanded(
+            child: ListWheelScrollView.useDelegate(
+              controller: _yearWheelCtrl,
+              itemExtent: 36,
+              diameterRatio: 1.5,
+              perspective: 0.002,
+              physics: const FixedExtentScrollPhysics(),
+              onSelectedItemChanged: (index) {
+                final year = _minYear + index;
+                if (year != _displayYear) {
+                  setState(() => _displayYear = year);
+                }
+              },
+              childDelegate: ListWheelChildBuilderDelegate(
+                childCount: _yearCount,
+                builder: (context, index) => Center(
+                  child: Text(
+                    '${_minYear + index}年',
+                    style: t.controlLabel.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListWheelScrollView.useDelegate(
+              controller: _monthWheelCtrl,
+              itemExtent: 36,
+              diameterRatio: 1.5,
+              perspective: 0.002,
+              physics: const FixedExtentScrollPhysics(),
+              onSelectedItemChanged: (index) {
+                final month = index + 1;
+                if (month != _displayMonth) {
+                  setState(() => _displayMonth = month);
+                }
+              },
+              childDelegate: ListWheelChildBuilderDelegate(
+                childCount: 12,
+                builder: (context, index) => Center(
+                  child: Text(
+                    '${index + 1}月',
+                    style: t.controlLabel.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTimeWheel(TreazureTheme t) {
+    return _buildWheelFrame(
+      t,
+      key: const Key('treazure_time_hour_minute_wheel'),
+      child: Row(
+        children: [
+          Expanded(
+            child: ListWheelScrollView.useDelegate(
+              controller: _hourWheelCtrl,
+              itemExtent: 36,
+              diameterRatio: 1.5,
+              perspective: 0.002,
+              physics: const FixedExtentScrollPhysics(),
+              onSelectedItemChanged: (value) {
+                if (value != _hour) {
+                  setState(() => _hour = value);
+                }
+              },
+              childDelegate: ListWheelChildBuilderDelegate(
+                childCount: 24,
+                builder: (context, index) => Center(
+                  child: Text(
+                    '${index.toString().padLeft(2, '0')} 时',
+                    style: t.controlLabel.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListWheelScrollView.useDelegate(
+              controller: _minuteWheelCtrl,
+              itemExtent: 36,
+              diameterRatio: 1.5,
+              perspective: 0.002,
+              physics: const FixedExtentScrollPhysics(),
+              onSelectedItemChanged: (value) {
+                if (value != _minute) {
+                  setState(() => _minute = value);
+                }
+              },
+              childDelegate: ListWheelChildBuilderDelegate(
+                childCount: 60,
+                builder: (context, index) => Center(
+                  child: Text(
+                    '${index.toString().padLeft(2, '0')} 分',
+                    style: t.controlLabel.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
@@ -882,95 +1135,192 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
 
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(TreazureTheme.spaceMd),
-        child: Material(
-          color: Colors.transparent,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 390),
-            child: TactileCard(
-              radius: TreazureTheme.radiusXl,
-              padding: const EdgeInsets.all(TreazureTheme.spaceMd),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+    return TreazureBottomSheetShell(
+      maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+      child: Center(
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 390),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 顶部：年/月切换 + 区间模式的今天按钮
+                Row(
                   children: [
-                    // 顶部：年/月切换 + 今天按钮
-                    Row(
-                      children: [
-                        _SquareNavBtn(
-                          key: const Key('treazure_date_prev_year'),
-                          icon: Icons.keyboard_double_arrow_left_rounded,
-                          onTap: () => _stepMonth(-12),
-                        ),
-                        const SizedBox(width: 4),
-                        _SquareNavBtn(
-                          key: const Key('treazure_date_prev_month'),
-                          icon: Icons.chevron_left_rounded,
-                          onTap: () => _stepMonth(-1),
-                        ),
-                        Expanded(
-                          child: Center(
-                            child: TreazureDirectionalSwitcher(
-                              direction: _monthDir,
-                              duration: const Duration(milliseconds: 160),
-                              child: Text(
-                                '$_displayYear年$_displayMonth月',
-                                key: ValueKey(
-                                  'cal_${_displayYear}_$_displayMonth',
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: t.headlineSm.copyWith(
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        _SquareNavBtn(
-                          key: const Key('treazure_date_next_month'),
-                          icon: Icons.chevron_right_rounded,
-                          onTap: () => _stepMonth(1),
-                        ),
-                        const SizedBox(width: 4),
-                        _SquareNavBtn(
-                          key: const Key('treazure_date_next_year'),
-                          icon: Icons.keyboard_double_arrow_right_rounded,
-                          onTap: () => _stepMonth(12),
-                        ),
-                        const SizedBox(width: 6),
-                        GestureDetector(
-                          onTap: _jumpToday,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: t.butter,
-                              borderRadius: BorderRadius.circular(
-                                TreazureTheme.radiusPill,
-                              ),
-                              border: Border.all(
-                                color: t.ink,
-                                width: TreazureTheme.strokeRegular,
-                              ),
-                              boxShadow: t.hardSm,
-                            ),
-                            child: Text(
-                              '今天',
-                              style: t.labelMd.copyWith(color: t.onAccentInk),
-                            ),
-                          ),
-                        ),
-                      ],
+                    _SquareNavBtn(
+                      key: const Key('treazure_date_prev_year'),
+                      icon: Icons.keyboard_double_arrow_left_rounded,
+                      onTap: () => _stepMonth(-12),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(width: 4),
+                    _SquareNavBtn(
+                      key: const Key('treazure_date_prev_month'),
+                      icon: Icons.chevron_left_rounded,
+                      onTap: () => _stepMonth(-1),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: TreazureDirectionalSwitcher(
+                          direction: _monthDir,
+                          duration: const Duration(milliseconds: 160),
+                          child: GestureDetector(
+                            key: const Key('treazure_date_month_year_toggle'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _toggleDateWheel,
+                            child: Container(
+                              key: ValueKey(
+                                'cal_${_displayYear}_$_displayMonth',
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _showDateWheel
+                                    ? t.butter
+                                    : t.surface,
+                                borderRadius: BorderRadius.circular(
+                                  TreazureTheme.radiusPill,
+                                ),
+                                border: Border.all(
+                                  color: _showDateWheel ? t.ink : t.divider,
+                                  width: TreazureTheme.strokeHairline,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      '$_displayYear年$_displayMonth月',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: t.controlLabel.copyWith(
+                                        color: _showDateWheel
+                                            ? t.onAccentInk
+                                            : t.ink,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    _showDateWheel
+                                        ? Icons.keyboard_arrow_up_rounded
+                                        : Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: _showDateWheel
+                                        ? t.onAccentInk
+                                        : t.inkSoft,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    _SquareNavBtn(
+                      key: const Key('treazure_date_next_month'),
+                      icon: Icons.chevron_right_rounded,
+                      onTap: () => _stepMonth(1),
+                    ),
+                    const SizedBox(width: 4),
+                    _SquareNavBtn(
+                      key: const Key('treazure_date_next_year'),
+                      icon: Icons.keyboard_double_arrow_right_rounded,
+                      onTap: () => _stepMonth(12),
+                    ),
+                    if (widget.mode == _CalendarMode.dateRange) ...[
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: _jumpToday,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: t.butter,
+                            borderRadius: BorderRadius.circular(
+                              TreazureTheme.radiusPill,
+                            ),
+                            border: Border.all(
+                              color: t.ink,
+                              width: TreazureTheme.strokeRegular,
+                            ),
+                            boxShadow: t.hardSm,
+                          ),
+                          child: Text(
+                            '今天',
+                            style: t.labelMd.copyWith(color: t.onAccentInk),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (_showDateWheel) ...[
+                  const SizedBox(height: 10),
+                  _buildDateWheel(t),
+                ],
+                if (widget.mode == _CalendarMode.singleDateTime) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final quick in const [
+                        (offset: 0, label: '今天'),
+                        (offset: 1, label: '昨天'),
+                        (offset: 2, label: '前天'),
+                      ])
+                        Builder(
+                          builder: (_) {
+                            final targetDay = today.subtract(
+                              Duration(days: quick.offset),
+                            );
+                            final selected = _sameDay(_selectedDate, targetDay);
+                            return GestureDetector(
+                              key: Key('treazure_date_quick_${quick.offset}'),
+                              onTap: () => _applyQuickDate(quick.offset),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 13,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected ? t.softMint : t.surface,
+                                  borderRadius: BorderRadius.circular(
+                                    TreazureTheme.radiusPill,
+                                  ),
+                                  border: Border.all(
+                                    color: selected ? t.ink : t.divider,
+                                    width: selected
+                                        ? TreazureTheme.strokeRegular
+                                        : TreazureTheme.strokeHairline,
+                                  ),
+                                ),
+                                child: Text(
+                                  quick.label,
+                                  style: t.controlLabel.copyWith(
+                                    color: selected
+                                        ? (t.isDark ? t.ink : t.mintInk)
+                                        : t.ink,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 14),
 
                     // 星期栏
                     Row(
@@ -1105,16 +1455,42 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
                         ),
                         child: Row(
                           children: [
-                            Text(
-                              '时间',
-                              style: t.labelMd.copyWith(color: t.inkSoft),
+                            GestureDetector(
+                              key: const Key('treazure_date_time_toggle'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: _toggleTimeWheel,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.schedule_rounded,
+                                    size: 15,
+                                    color: _showTimeWheel ? t.ink : t.inkSoft,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '时间',
+                                    style: t.labelMd.copyWith(
+                                      color: _showTimeWheel ? t.ink : t.inkSoft,
+                                    ),
+                                  ),
+                                  Icon(
+                                    _showTimeWheel
+                                        ? Icons.keyboard_arrow_up_rounded
+                                        : Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: _showTimeWheel ? t.ink : t.inkSoft,
+                                  ),
+                                ],
+                              ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 6),
                             _TimeStepButton(
                               label: '-',
-                              onTap: () => setState(
-                                () => _hour = (_hour - 1 + 24) % 24,
-                              ),
+                              onTap: () {
+                                setState(() => _hour = (_hour - 1 + 24) % 24);
+                                _syncTimeWheels();
+                              },
                             ),
                             const SizedBox(width: 4),
                             Text(
@@ -1128,9 +1504,10 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
                             const SizedBox(width: 4),
                             _TimeStepButton(
                               label: '+',
-                              onTap: () => setState(
-                                () => _hour = (_hour + 1) % 24,
-                              ),
+                              onTap: () {
+                                setState(() => _hour = (_hour + 1) % 24);
+                                _syncTimeWheels();
+                              },
                             ),
                             Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 5),
@@ -1138,9 +1515,12 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
                             ),
                             _TimeStepButton(
                               label: '-',
-                              onTap: () => setState(
-                                () => _minute = (_minute - 1 + 60) % 60,
-                              ),
+                              onTap: () {
+                                setState(
+                                  () => _minute = (_minute - 1 + 60) % 60,
+                                );
+                                _syncTimeWheels();
+                              },
                             ),
                             const SizedBox(width: 4),
                             Text(
@@ -1154,9 +1534,10 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
                             const SizedBox(width: 4),
                             _TimeStepButton(
                               label: '+',
-                              onTap: () => setState(
-                                () => _minute = (_minute + 1) % 60,
-                              ),
+                              onTap: () {
+                                setState(() => _minute = (_minute + 1) % 60);
+                                _syncTimeWheels();
+                              },
                             ),
                             const Spacer(),
                             GestureDetector(
@@ -1166,6 +1547,7 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
                                   _hour = current.hour;
                                   _minute = current.minute;
                                 });
+                                _syncTimeWheels();
                               },
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
@@ -1188,6 +1570,10 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
                           ],
                         ),
                       ),
+                      if (_showTimeWheel) ...[
+                        const SizedBox(height: 8),
+                        _buildTimeWheel(t),
+                      ],
                     ],
                     const SizedBox(height: 14),
 
@@ -1237,9 +1623,7 @@ class _TreazureDateDialogState extends State<_TreazureDateDialog> {
               ),
             ),
           ),
-        ),
-      ),
-    );
+        );
   }
 
   Widget _buildDayCell(

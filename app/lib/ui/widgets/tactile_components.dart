@@ -39,18 +39,16 @@ class TactileCard extends StatelessWidget {
     final t = TreazureTheme.of(context);
     final bg =
         backgroundColor ??
-        (readOnly
-            ? t.readOnlySurface
-            : (sunken ? t.surfaceSunken : t.surface));
+        (readOnly ? t.readOnlySurface : (sunken ? t.surfaceSunken : t.surface));
     final border =
         borderColor ??
         (sunken ? t.divider : (readOnly ? t.readOnlyInk : t.ink));
     final strokeWidth =
         borderWidth ??
-        (sunken
-            ? TreazureTheme.strokeHairline
-            : TreazureTheme.strokeRegular);
-    final shadows = (!showShadow || sunken || readOnly) ? const <BoxShadow>[] : t.hardMd;
+        (sunken ? TreazureTheme.strokeHairline : TreazureTheme.strokeRegular);
+    final shadows = (!showShadow || sunken || readOnly)
+        ? const <BoxShadow>[]
+        : t.hardMd;
 
     final box = Container(
       decoration: BoxDecoration(
@@ -73,6 +71,136 @@ class TactileCard extends StatelessWidget {
       hasShadow: shadows.isNotEmpty,
       borderRadius: BorderRadius.circular(radius),
       child: box,
+    );
+  }
+}
+
+/// 统一的手账风顶部返回按钮，供二级页和抽屉标题复用。
+class TreazureBackButton extends StatelessWidget {
+  const TreazureBackButton({
+    super.key,
+    this.onPressed,
+    this.tooltip = '返回',
+    this.icon = Icons.arrow_back_rounded,
+  });
+
+  final VoidCallback? onPressed;
+  final String tooltip;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    final callback = onPressed ?? () => Navigator.of(context).maybePop();
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: GestureDetector(
+          key: const Key('treazure_back_button'),
+          behavior: HitTestBehavior.opaque,
+          onTap: callback,
+          child: Container(
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(TreazureTheme.radiusMd),
+              border: Border.all(
+                color: t.ink,
+                width: TreazureTheme.strokeRegular,
+              ),
+              boxShadow: t.hardSm,
+            ),
+            child: Icon(icon, size: 20, color: t.ink),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 统一贴底抽屉壳，包含规范底板、拖柄和底部安全区。
+class TreazureBottomSheetShell extends StatelessWidget {
+  const TreazureBottomSheetShell({
+    super.key,
+    required this.child,
+    this.maxHeight,
+    this.padding = const EdgeInsets.fromLTRB(16, 10, 16, 14),
+    this.containerKey,
+    this.showHandle = true,
+    this.backgroundColor,
+  });
+
+  final Widget child;
+  final double? maxHeight;
+  final EdgeInsetsGeometry padding;
+  final Key? containerKey;
+  final bool showHandle;
+  final Color? backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return Align(
+      alignment: Alignment.bottomCenter,
+      heightFactor: 1.0,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight ?? double.infinity),
+        child: Container(
+          key: containerKey,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: backgroundColor ?? t.sheetCanvas,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(TreazureTheme.radiusXl),
+            ),
+            border: Border(
+              top: BorderSide(color: t.ink, width: TreazureTheme.strokeRegular),
+              left: BorderSide(
+                color: t.ink,
+                width: TreazureTheme.strokeRegular,
+              ),
+              right: BorderSide(
+                color: t.ink,
+                width: TreazureTheme.strokeRegular,
+              ),
+            ),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: padding,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (showHandle) ...[
+                      Center(
+                        child: Container(
+                          key: const Key('treazure_bottom_sheet_handle'),
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: t.inkFaint.withValues(alpha: 0.48),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    Flexible(child: child),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -129,10 +257,7 @@ class TreazureCardSlice extends StatelessWidget {
           isFirst: isFirst,
           isLast: isLast,
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: child,
-        ),
+        child: Material(type: MaterialType.transparency, child: child),
       ),
     );
   }
@@ -220,11 +345,7 @@ class _TreazureCardSlicePainter extends CustomPainter {
         ..lineTo(size.width - half, 0);
       canvas.drawPath(path, borderPaint);
     } else {
-      canvas.drawLine(
-        Offset(half, 0),
-        Offset(half, size.height),
-        borderPaint,
-      );
+      canvas.drawLine(Offset(half, 0), Offset(half, size.height), borderPaint);
       canvas.drawLine(
         Offset(size.width - half, 0),
         Offset(size.width - half, size.height),
@@ -315,22 +436,33 @@ class TactileButton extends StatelessWidget {
     }
 
     final pad = subtle
-        ? EdgeInsets.symmetric(horizontal: expanded ? 4 : 16, vertical: compact ? 8 : 11)
+        ? EdgeInsets.symmetric(
+            horizontal: expanded ? 4 : 16,
+            vertical: compact ? 8 : 11,
+          )
         : compact
         ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
         : const EdgeInsets.symmetric(horizontal: 16, vertical: 12);
-    final hasShadow = !subtle && enabled && variant != TactileButtonVariant.ghost;
-    final quietDanger = subtle && enabled && variant == TactileButtonVariant.danger;
+    final hasShadow =
+        !subtle && enabled && variant != TactileButtonVariant.ghost;
+    final quietDanger =
+        subtle && enabled && variant == TactileButtonVariant.danger;
 
     final buttonBox = Container(
       width: expanded ? double.infinity : null,
       padding: pad,
       decoration: BoxDecoration(
-        color: enabled ? (backgroundColor ?? (quietDanger ? t.canvas : bg)) : bg,
-        borderRadius: BorderRadius.circular(subtle ? 18 : TreazureTheme.radiusMd),
+        color: enabled
+            ? (backgroundColor ?? (quietDanger ? t.canvas : bg))
+            : bg,
+        borderRadius: BorderRadius.circular(
+          subtle ? 18 : TreazureTheme.radiusMd,
+        ),
         border: Border.all(
           color: subtle ? t.divider : border,
-          width: subtle ? 1 : variant == TactileButtonVariant.ghost
+          width: subtle
+              ? 1
+              : variant == TactileButtonVariant.ghost
               ? TreazureTheme.strokeHairline
               : TreazureTheme.strokeRegular,
         ),
@@ -374,10 +506,7 @@ class TactileButton extends StatelessWidget {
       children: [
         interactive,
         const SizedBox(height: 4),
-        Text(
-          disabledReason!,
-          style: t.bodySm.copyWith(color: t.readOnlyInk),
-        ),
+        Text(disabledReason!, style: t.bodySm.copyWith(color: t.readOnlyInk)),
       ],
     );
   }
@@ -462,10 +591,7 @@ class StatusPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-        border: Border.all(
-          color: border,
-          width: TreazureTheme.strokeHairline,
-        ),
+        border: Border.all(color: border, width: TreazureTheme.strokeHairline),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -474,7 +600,9 @@ class StatusPill extends StatelessWidget {
             Icon(icon, size: 13, color: fg),
             const SizedBox(width: 4),
           ],
-          Flexible(child: Text(label, style: t.labelSm.copyWith(color: fg))),
+          Flexible(
+            child: Text(label, style: t.labelSm.copyWith(color: fg)),
+          ),
         ],
       ),
     );
@@ -500,13 +628,13 @@ class MemberBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
     final trimmed = displayName.trim();
-    final initial = trimmed.isEmpty ? '友' : String.fromCharCode(trimmed.runes.first);
+    final initial = trimmed.isEmpty
+        ? '友'
+        : String.fromCharCode(trimmed.runes.first);
     final avatarBg = isRemoved
         ? t.readOnlySurface
         : (isOwner ? t.butter : t.lavenderSoft);
-    final fg = isRemoved
-        ? t.readOnlyInk
-        : (isOwner ? t.onAccentInk : t.ink);
+    final fg = isRemoved ? t.readOnlyInk : (isOwner ? t.onAccentInk : t.ink);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -670,10 +798,7 @@ class OwnerOnlyGate extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Opacity(
-          opacity: 0.72,
-          child: IgnorePointer(child: child),
-        ),
+        Opacity(opacity: 0.72, child: IgnorePointer(child: child)),
         const SizedBox(height: 4),
         Row(
           children: [
@@ -844,9 +969,7 @@ Future<void> showExportPreviewSheet(
                         label: '复制内容',
                         icon: Icons.copy_rounded,
                         onPressed: () async {
-                          await Clipboard.setData(
-                            ClipboardData(text: content),
-                          );
+                          await Clipboard.setData(ClipboardData(text: content));
                           if (sheetCtx.mounted) {
                             Navigator.of(sheetCtx).pop();
                           }
@@ -894,16 +1017,19 @@ void showTreazureSavedToast(BuildContext context, {String message = '✓ 已保�
   if (overlay == null) return;
   late OverlayEntry entry;
   entry = OverlayEntry(
-    builder: (ctx) => _TreazureToastOverlay(
-      toastKey: const Key('tx_saved_toast'),
-      message: message,
-      backgroundColor: const Color(0xFF3A2416),
-      textColor: TreazureTheme.of(ctx).butterLight,
-      showIcon: false,
-      onDone: () {
-        if (entry.mounted) entry.remove();
-      },
-    ),
+    builder: (ctx) {
+      final t = TreazureTheme.of(ctx);
+      return _TreazureToastOverlay(
+        toastKey: const Key('tx_saved_toast'),
+        message: message,
+        backgroundColor: t.isDark ? t.surfaceSunken : t.ink,
+        textColor: TreazureTheme.of(ctx).butterLight,
+        showIcon: false,
+        onDone: () {
+          if (entry.mounted) entry.remove();
+        },
+      );
+    },
   );
   overlay.insert(entry);
 }
@@ -936,14 +1062,15 @@ class _TreazureToastOverlayState extends State<_TreazureToastOverlay>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2200),
-    )..addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        widget.onDone();
-      }
-    });
+    _controller =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 2200),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed) {
+            widget.onDone();
+          }
+        });
     _controller.forward();
   }
 
@@ -980,11 +1107,7 @@ class _TreazureToastOverlayState extends State<_TreazureToastOverlay>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (widget.showIcon) ...[
-                    Icon(
-                      Icons.check_circle_rounded,
-                      size: 16,
-                      color: t.mint,
-                    ),
+                    Icon(Icons.check_circle_rounded, size: 16, color: t.mint),
                     const SizedBox(width: 8),
                   ],
                   Flexible(

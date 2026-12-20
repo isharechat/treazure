@@ -75,6 +75,9 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # 设计系统字体族：金额使用 Plus Jakarta Sans，中文正文使用 Noto Sans SC。
+  # 两者在各平台通过 fontFamilyFallback 解析系统字体，避免把系统字体复制进应用包。
+
   assets:
     - assets/theme/official/
     - path: assets/theme/luo_xiaohei/

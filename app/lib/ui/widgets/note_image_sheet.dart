@@ -30,20 +30,6 @@ class NoteImageSheet extends StatefulWidget {
   State<NoteImageSheet> createState() => _NoteImageSheetState();
 }
 
-class _NotePanel extends StatelessWidget {
-  const _NotePanel({required this.child});
-  final Widget child;
-  @override
-  Widget build(BuildContext context) => Material(
-    color: TreazureTheme.of(context).canvas,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: child,
-  );
-}
-
 class _NoteImageSheetState extends State<NoteImageSheet> {
   late final _note = TextEditingController(text: widget.initialNote);
   late final _files = List<File>.of(widget.initialImages);
@@ -105,26 +91,25 @@ class _NoteImageSheetState extends State<NoteImageSheet> {
     if (_busy || _files.length >= LocalNoteImages.maxImages) return;
     final source = await showTreazureModalSheet<ImageSource>(
       context: context,
-      builder: (ctx) => _NotePanel(
-        child: SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const ListTile(title: Text('添加图片')),
-              ListTile(
-                key: const Key('note_choose_gallery'),
-                leading: const Icon(Icons.photo_library_outlined),
-                title: const Text('从相册选择'),
-                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-              ),
-              ListTile(
-                key: const Key('note_choose_camera'),
-                leading: const Icon(Icons.photo_camera_outlined),
-                title: const Text('拍照'),
-                onTap: () => Navigator.pop(ctx, ImageSource.camera),
-              ),
-            ],
-          ),
+      builder: (ctx) => TreazureBottomSheetShell(
+        padding: const EdgeInsets.fromLTRB(8, 10, 8, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(title: Text('添加图片')),
+            ListTile(
+              key: const Key('note_choose_gallery'),
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('从相册选择'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+            ListTile(
+              key: const Key('note_choose_camera'),
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('拍照'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+          ],
         ),
       ),
     );
@@ -193,130 +178,136 @@ class _NoteImageSheetState extends State<NoteImageSheet> {
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
-    return _NotePanel(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+    return TreazureBottomSheetShell(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        10,
+        16,
+        16 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
               children: [
-                Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: t.divider,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                Row(
-                  children: [
-                    Expanded(child: Text('添加备注', style: t.headlineMd)),
-                    TactileButton(
-                      key: const Key('note_done'),
-                      compact: true,
-                      label: '完成',
-                      onPressed: _busy ? null : _finish,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: t.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: t.divider),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (var i = 0; i < _files.length; i++)
-                            Stack(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: Image.file(
-                                    _files[i],
-                                    height: 62,
-                                    width: 62,
-                                    cacheWidth: 180,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) =>
-                                        const Icon(Icons.broken_image_outlined),
-                                  ),
-                                ),
-                                Positioned(
-                                  right: 0,
-                                  top: 0,
-                                  child: Semantics(
-                                    button: true,
-                                    label: '移除第 ${i + 1} 张图片',
-                                    child: GestureDetector(
-                                      onTap: _busy
-                                          ? null
-                                          : () => setState(
-                                              () => _files.removeAt(i),
-                                            ),
-                                      child: const CircleAvatar(
-                                        radius: 10,
-                                        child: Icon(Icons.close, size: 15),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          if (_files.length < LocalNoteImages.maxImages)
-                            Semantics(
-                              label: '添加图片',
-                              button: true,
-                              child: InkWell(
-                                key: const Key('note_add_image'),
-                                onTap: _busy ? null : _add,
-                                child: Container(
-                                  width: 62,
-                                  height: 62,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(10),
-                                    color: t.surfaceSunken,
-                                  ),
-                                  child: const Icon(Icons.add),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const Divider(),
-                      TextField(
-                        key: const Key('note_editor_text'),
-                        controller: _note,
-                        minLines: 2,
-                        maxLines: 4,
-                        decoration: const InputDecoration(
-                          hintText: '写点备注…',
-                          border: InputBorder.none,
-                        ),
-                      ),
-                      if (_problem != null)
-                        Text(
-                          _problem!,
-                          style: t.labelMd.copyWith(color: t.coralInk),
-                        ),
-                    ],
-                  ),
+                Expanded(child: Text('添加备注', style: t.headlineMd)),
+                TactileButton(
+                  key: const Key('note_done'),
+                  compact: true,
+                  label: '完成',
+                  onPressed: _busy ? null : _finish,
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: t.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: t.divider),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var i = 0; i < _files.length; i++)
+                        Stack(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.file(
+                                _files[i],
+                                height: 62,
+                                width: 62,
+                                cacheWidth: 180,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) =>
+                                    const Icon(Icons.broken_image_outlined),
+                              ),
+                            ),
+                            Positioned(
+                              right: 0,
+                              top: 0,
+                              child: Semantics(
+                                button: true,
+                                label: '移除第 ${i + 1} 张图片',
+                                child: GestureDetector(
+                                  onTap: _busy
+                                      ? null
+                                      : () => setState(
+                                          () => _files.removeAt(i),
+                                        ),
+                                  child: Container(
+                                    width: 22,
+                                    height: 22,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: t.ink,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: t.ink,
+                                        width: TreazureTheme.strokeHairline,
+                                      ),
+                                    ),
+                                    child: Icon(
+                                      Icons.close_rounded,
+                                      size: 15,
+                                      color: t.surface,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      if (_files.length < LocalNoteImages.maxImages)
+                        Semantics(
+                          label: '添加图片',
+                          button: true,
+                          child: InkWell(
+                            key: const Key('note_add_image'),
+                            onTap: _busy ? null : _add,
+                            child: Container(
+                              width: 62,
+                              height: 62,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                color: t.surfaceSunken,
+                              ),
+                              child: const Icon(Icons.add),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const Divider(),
+                  TextField(
+                    key: const Key('note_editor_text'),
+                    controller: _note,
+                    minLines: 2,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      hintText: '写点备注…',
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      filled: false,
+                    ),
+                  ),
+                  if (_problem != null)
+                    Text(
+                      _problem!,
+                      style: t.labelMd.copyWith(color: t.coralInk),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

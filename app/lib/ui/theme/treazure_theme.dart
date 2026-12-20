@@ -73,6 +73,11 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
     this.teal = const Color(0xFF248EA6),
     this.butterLight = const Color(0xFFFFF8C8),
     this.heroBlack = const Color(0xFF14100D),
+    this.softMint = const Color(0xFFE3F4DF),
+    this.softButter = const Color(0xFFFBF0B2),
+    this.sheetCanvas = const Color(0xFFF8F6EF),
+    this.progressTrack = const Color(0xFFE8DCC6),
+    this.progressOver = const Color(0xFFD66C61),
   });
 
   final bool isDark;
@@ -103,6 +108,11 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   final Color teal;
   final Color butterLight;
   final Color heroBlack;
+  final Color softMint;
+  final Color softButter;
+  final Color sheetCanvas;
+  final Color progressTrack;
+  final Color progressOver;
 
   // —— 间距 ——
   static const double space2xs = 4;
@@ -145,15 +155,20 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
     lavenderSoft: Color(0xFFD0C7FC),
     coral: Color(0xFFF4978E),
     coralSoft: Color(0xFFFDE2DF),
-    coralInk: Color(0xFF8A251E),
+    coralInk: Color(0xFFA63832),
     sky: Color(0xFF84CCE0),
-    income: Color(0xFF3E9E35),
+    income: Color(0xFF2F8A35),
     readOnlySurface: Color(0xFFEFEBE3),
     readOnlyInk: Color(0xFFA39A8E),
     starYellow: Color(0xFFFFC233),
     teal: Color(0xFF248EA6),
     butterLight: Color(0xFFFFF8C8),
     heroBlack: Color(0xFF14100D),
+    softMint: Color(0xFFE3F4DF),
+    softButter: Color(0xFFFBF0B2),
+    sheetCanvas: Color(0xFFF8F6EF),
+    progressTrack: Color(0xFFE8DCC6),
+    progressOver: Color(0xFFD66C61),
   );
 
   static const TreazureTheme dark = TreazureTheme(
@@ -185,19 +200,36 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
     teal: Color(0xFF4FB3C9),
     butterLight: Color(0xFFF7E9A6),
     heroBlack: Color(0xFF0F0C09),
+    softMint: Color(0xFF2C4630),
+    softButter: Color(0xFF493B1D),
+    sheetCanvas: Color(0xFF2A2119),
+    progressTrack: Color(0xFF4A392A),
+    progressOver: Color(0xFFC65A52),
   );
 
   /// 硬阴影（0 模糊）。
   List<BoxShadow> get hardSm => [
-    BoxShadow(color: shadowColor, offset: const Offset(1.5, 2.5), blurRadius: 0),
+    BoxShadow(
+      color: shadowColor,
+      offset: const Offset(1.5, 2.5),
+      blurRadius: 0,
+    ),
   ];
 
   List<BoxShadow> get hardMd => [
-    BoxShadow(color: shadowColor, offset: const Offset(2.0, 3.0), blurRadius: 0),
+    BoxShadow(
+      color: shadowColor,
+      offset: const Offset(2.0, 3.0),
+      blurRadius: 0,
+    ),
   ];
 
   List<BoxShadow> get hardLg => [
-    BoxShadow(color: shadowColor, offset: const Offset(3.0, 4.0), blurRadius: 0),
+    BoxShadow(
+      color: shadowColor,
+      offset: const Offset(3.0, 4.0),
+      blurRadius: 0,
+    ),
   ];
 
   /// 在彩色高亮卡（奶油黄/薄荷绿/淡紫/珊瑚粉）上的墨色，确保深色下也高对比度。
@@ -214,8 +246,66 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
     return ink;
   }
 
+  // —— 字体回退栈（中文优先思源黑体/苹方，金额优先 Plus Jakarta Sans） ——
+  // 未打包本地字体文件前保留 fontFamily 为 null，通过 fontFamilyFallback 声明优先族，
+  // 避免测试环境与未预装字体设备回退到等宽块体（Ahem）并兼容 visual_capture 字体注入。
+  static const List<String> cjkFontFallback = [
+    'Noto Sans SC',
+    'PingFang SC',
+    'sans-serif',
+  ];
+  static const List<String> amountFontFallback = [
+    'Plus Jakarta Sans',
+    'PingFang SC',
+    'Noto Sans SC',
+    'sans-serif',
+  ];
+
   // —— 字阶 ——
+  TextStyle get sectionTitle => TextStyle(
+    fontSize: 17,
+    height: 22 / 17,
+    fontWeight: FontWeight.w700,
+    fontFamilyFallback: cjkFontFallback,
+    color: ink,
+  );
+
+  TextStyle get listTitle => TextStyle(
+    fontSize: 15,
+    height: 20 / 15,
+    fontWeight: FontWeight.w700,
+    fontFamilyFallback: cjkFontFallback,
+    color: ink,
+  );
+
+  TextStyle get controlLabel => TextStyle(
+    fontSize: 13,
+    height: 18 / 13,
+    fontWeight: FontWeight.w700,
+    fontFamilyFallback: cjkFontFallback,
+    color: ink,
+  );
+
+  TextStyle get amountSub => TextStyle(
+    fontSize: 19,
+    height: 25 / 19,
+    fontWeight: FontWeight.w800,
+    fontFamilyFallback: amountFontFallback,
+    color: ink,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
+  TextStyle get amountList => TextStyle(
+    fontSize: 15,
+    height: 21 / 15,
+    fontWeight: FontWeight.w700,
+    fontFamilyFallback: amountFontFallback,
+    color: ink,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
   TextStyle get displayLg => TextStyle(
+    fontFamilyFallback: cjkFontFallback,
     fontSize: 32,
     height: 40 / 32,
     fontWeight: FontWeight.w800,
@@ -224,6 +314,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get headlineLg => TextStyle(
+    fontFamilyFallback: cjkFontFallback,
     fontSize: 24,
     height: 32 / 24,
     fontWeight: FontWeight.w800,
@@ -232,6 +323,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get headlineMd => TextStyle(
+    fontFamilyFallback: cjkFontFallback,
     fontSize: 20,
     height: 28 / 20,
     fontWeight: FontWeight.w800,
@@ -239,6 +331,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get headlineSm => TextStyle(
+    fontFamilyFallback: cjkFontFallback,
     fontSize: 18,
     height: 24 / 18,
     fontWeight: FontWeight.w800,
@@ -246,6 +339,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get bodyLg => TextStyle(
+    fontFamilyFallback: cjkFontFallback,
     fontSize: 16,
     height: 24 / 16,
     fontWeight: FontWeight.w500,
@@ -253,6 +347,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get bodyMd => TextStyle(
+    fontFamilyFallback: cjkFontFallback,
     fontSize: 14,
     height: 20 / 14,
     fontWeight: FontWeight.w500,
@@ -260,6 +355,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get bodySm => TextStyle(
+    fontFamilyFallback: cjkFontFallback,
     fontSize: 12,
     height: 18 / 12,
     fontWeight: FontWeight.w500,
@@ -267,6 +363,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get labelLg => TextStyle(
+    fontFamilyFallback: cjkFontFallback,
     fontSize: 14,
     height: 20 / 14,
     fontWeight: FontWeight.w800,
@@ -274,6 +371,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get labelMd => TextStyle(
+    fontFamilyFallback: cjkFontFallback,
     fontSize: 12,
     height: 16 / 12,
     fontWeight: FontWeight.w800,
@@ -281,6 +379,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get labelSm => TextStyle(
+    fontFamilyFallback: cjkFontFallback,
     fontSize: 11,
     height: 14 / 11,
     fontWeight: FontWeight.w800,
@@ -288,6 +387,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get amountXl => TextStyle(
+    fontFamilyFallback: amountFontFallback,
     fontSize: 34,
     height: 40 / 34,
     fontWeight: FontWeight.w800,
@@ -297,6 +397,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get amountLg => TextStyle(
+    fontFamilyFallback: amountFontFallback,
     fontSize: 26,
     height: 32 / 26,
     fontWeight: FontWeight.w800,
@@ -305,6 +406,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get amountMd => TextStyle(
+    fontFamilyFallback: amountFontFallback,
     fontSize: 18,
     height: 24 / 18,
     fontWeight: FontWeight.w800,
@@ -342,6 +444,11 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
     Color? teal,
     Color? butterLight,
     Color? heroBlack,
+    Color? softMint,
+    Color? softButter,
+    Color? sheetCanvas,
+    Color? progressTrack,
+    Color? progressOver,
   }) {
     return TreazureTheme(
       isDark: isDark ?? this.isDark,
@@ -372,6 +479,11 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
       teal: teal ?? this.teal,
       butterLight: butterLight ?? this.butterLight,
       heroBlack: heroBlack ?? this.heroBlack,
+      softMint: softMint ?? this.softMint,
+      softButter: softButter ?? this.softButter,
+      sheetCanvas: sheetCanvas ?? this.sheetCanvas,
+      progressTrack: progressTrack ?? this.progressTrack,
+      progressOver: progressOver ?? this.progressOver,
     );
   }
 
@@ -407,6 +519,11 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
       teal: Color.lerp(teal, other.teal, t)!,
       butterLight: Color.lerp(butterLight, other.butterLight, t)!,
       heroBlack: Color.lerp(heroBlack, other.heroBlack, t)!,
+      softMint: Color.lerp(softMint, other.softMint, t)!,
+      softButter: Color.lerp(softButter, other.softButter, t)!,
+      sheetCanvas: Color.lerp(sheetCanvas, other.sheetCanvas, t)!,
+      progressTrack: Color.lerp(progressTrack, other.progressTrack, t)!,
+      progressOver: Color.lerp(progressOver, other.progressOver, t)!,
     );
   }
 
@@ -510,7 +627,9 @@ ThemeData buildTreazureMaterialTheme(TreazureTheme tokens) {
         return tokens.surfaceSunken;
       }),
       trackOutlineColor: WidgetStatePropertyAll(tokens.ink),
-      trackOutlineWidth: const WidgetStatePropertyAll(TreazureTheme.strokeRegular),
+      trackOutlineWidth: const WidgetStatePropertyAll(
+        TreazureTheme.strokeRegular,
+      ),
     ),
     checkboxTheme: CheckboxThemeData(
       fillColor: WidgetStateProperty.resolveWith((states) {
@@ -518,22 +637,14 @@ ThemeData buildTreazureMaterialTheme(TreazureTheme tokens) {
         return tokens.surface;
       }),
       checkColor: WidgetStatePropertyAll(tokens.onAccentInk),
-      side: BorderSide(
-        color: tokens.ink,
-        width: TreazureTheme.strokeRegular,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(6),
-      ),
+      side: BorderSide(color: tokens.ink, width: TreazureTheme.strokeRegular),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: tokens.surface,
       selectedColor: tokens.butter,
       secondarySelectedColor: tokens.mint,
-      side: BorderSide(
-        color: tokens.ink,
-        width: TreazureTheme.strokeHairline,
-      ),
+      side: BorderSide(color: tokens.ink, width: TreazureTheme.strokeHairline),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
       ),
@@ -543,10 +654,7 @@ ThemeData buildTreazureMaterialTheme(TreazureTheme tokens) {
       backgroundColor: tokens.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
-        side: BorderSide(
-          color: tokens.ink,
-          width: TreazureTheme.strokeRegular,
-        ),
+        side: BorderSide(color: tokens.ink, width: TreazureTheme.strokeRegular),
       ),
     ),
     bottomSheetTheme: BottomSheetThemeData(

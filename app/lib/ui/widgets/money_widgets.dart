@@ -14,7 +14,7 @@ import '../../domain/ledger/money.dart';
 import '../theme/treazure_theme.dart';
 import 'luo_xiaohei_assets.dart';
 
-enum MoneySize { xl, lg, md, sm }
+enum MoneySize { xl, lg, md, list, sm }
 
 class MoneyText extends StatelessWidget {
   const MoneyText({
@@ -50,7 +50,9 @@ class MoneyText extends StatelessWidget {
       MoneySize.xl => t.amountXl,
       MoneySize.lg => t.amountLg,
       MoneySize.md => t.amountMd,
+      MoneySize.list => t.amountList,
       MoneySize.sm => t.labelLg.copyWith(
+        fontFamilyFallback: TreazureTheme.amountFontFallback,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     };
@@ -240,10 +242,10 @@ class AmountKeypad extends StatelessWidget {
           label: semantics ?? label,
           onTap: onTap,
           onLongPress: onLongPress,
-          height: 48,
+          height: 50,
           bg: bg ?? t.surface,
           borderColor: t.ink,
-          shadows: t.hardSm,
+          shadows: t.hardMd,
           child: icon != null
               ? Icon(icon, size: 20, color: fg ?? t.ink)
               : Text(
@@ -370,7 +372,7 @@ class AmountKeypad extends StatelessWidget {
                         key: const Key('tx_save_button'),
                         label: confirmLabel,
                         onTap: confirmEnabled ? onConfirm : null,
-                        height: 104,
+                        height: 108,
                         bg: confirmEnabled ? t.mint : t.readOnlySurface,
                         borderColor: confirmEnabled ? t.ink : t.readOnlyInk,
                         shadows: confirmEnabled ? t.hardMd : const [],
@@ -458,7 +460,7 @@ class _KeypadPressTileState extends State<_KeypadPressTile> {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: widget.bg,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(13),
             border: Border.all(
               color: widget.borderColor,
               width: TreazureTheme.strokeRegular,

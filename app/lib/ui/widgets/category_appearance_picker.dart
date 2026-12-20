@@ -206,7 +206,7 @@ class _CategoryAppearancePickerState extends State<CategoryAppearancePicker> {
                             size: 18,
                             color: _isLightColor(preset.hex)
                                 ? t.ink
-                                : Colors.white,
+                                : t.surface,
                           )
                         : null,
                   ),
