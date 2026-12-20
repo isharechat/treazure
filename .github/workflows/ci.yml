@@ -11,10 +11,13 @@
 # 失败判定：上述任一命令退出码非 0 即阻断合并。
 #
 # 注意：本仓库为 SHA-256 对象格式（extensions.objectFormat=sha256）。
-# actions/checkout 在 push 事件默认按裸 SHA fetch（git fetch origin <sha>），
-# GitHub git 后端对 SHA-256 仓库不支持 want-by-SHA，会报
-# "couldn't find remote ref <sha>"。因此两个 job 的 checkout 都显式
-# 按 ref（github.ref，push 时即 refs/heads/<branch>）fetch。
+# GitHub Actions  runner 的 git 仅支持 SHA-1（"mismatched algorithms:
+# client sha1; server sha256"），checkout 无法工作；且 push 事件下
+# actions/checkout 默认按裸 SHA fetch，SHA-256 仓库也不支持 want-by-SHA。
+# 在仓库转 SHA-1 或 runner 支持 SHA-256 之前，CI 不可用；
+# 门禁改为本地执行：server 端 mvn -B clean test（需 Docker），
+# app 端 dart analyze + flutter test。下方 ref 显式 fetch 保留，
+# 待 runner 兼容后即可恢复 CI。
 name: Treazure CI
 
 on:

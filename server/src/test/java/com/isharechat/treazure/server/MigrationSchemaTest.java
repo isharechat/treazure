@@ -74,12 +74,26 @@ class MigrationSchemaTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void flywayRecordedBothMigrations() {
+    void flywayRecordedAllMigrations() {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank");
-        assertThat(rows).hasSize(2);
+        assertThat(rows).hasSize(3);
         assertThat(rows).allSatisfy(row -> assertThat(row.get("success")).isEqualTo(true));
-        Set<String> versions = Set.of(String.valueOf(rows.get(0).get("version")), String.valueOf(rows.get(1).get("version")));
-        assertThat(versions).containsExactlyInAnyOrder("1", "2");
+        Set<String> versions = Set.of(String.valueOf(rows.get(0).get("version")), String.valueOf(rows.get(1).get("version")), String.valueOf(rows.get(2).get("version")));
+        assertThat(versions).containsExactlyInAnyOrder("1", "2", "3");
+    }
+
+    @Test
+    void v3CreditFieldsAndAvatarKeyPresent() {
+        List<String> accountCols = jdbc.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'accounts'", String.class);
+        assertThat(accountCols).contains("credit_limit", "repayment_day");
+        List<String> accountChecks = jdbc.queryForList("""
+                SELECT conname FROM pg_constraint WHERE contype = 'c' AND conrelid = 'accounts'::regclass
+                """, String.class);
+        assertThat(accountChecks).contains("chk_accounts_credit_limit", "chk_accounts_repayment_day");
+        List<String> userCols = jdbc.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'users'", String.class);
+        assertThat(userCols).contains("avatar_key");
     }
 }
