@@ -352,10 +352,10 @@ class _AccountsPageState extends State<AccountsPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('资产共享与成员视角', style: t.headlineSm),
+              Text('家人资产共享（即将开放）', style: t.headlineSm),
               const SizedBox(height: 6),
               Text(
-                '选择成员后仅展示对方显式共享的账户与该人汇总；私有账户绝不暴露，点「+」始终只新增到我的账户。',
+                '当前仅展示本账本账户；家人资产共享将于后续版本开放，点「+」始终只新增到我的账户。',
                 style: t.bodySm.copyWith(color: t.inkSoft),
               ),
               const SizedBox(height: 12),
@@ -423,7 +423,7 @@ class _AccountsPageState extends State<AccountsPage> {
                       Expanded(
                         child: Text(
                           members.isEmpty
-                              ? '当前暂无成员向你显式共享账户。为保护隐私，共享账本与账单记录不会自动推断为公开账户。'
+                              ? '当前仅展示本账本账户，家人资产共享将于后续版本开放。为保护隐私，共享账本与账单记录不会自动推断为公开账户。'
                               : '当前为只读显式共享视图：仅读取对方已授权共享的账户，私有账户已严格隔离。',
                           style: t.bodySm.copyWith(color: t.inkSoft),
                         ),
