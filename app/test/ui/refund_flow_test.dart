@@ -441,7 +441,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  test('跨月退款现金口径：原月行保留毛额、退款月计现金流入、收入不含退款（SHARE-30 M6）', () async {
+  test('跨月退款全期原单净额口径：原单按全期净额化、跨月全退净额 0、账户余额实算回款、收入不含退款（ADR-0002）', () async {
     final env = await _buildController();
     addTearDown(() async {
       env.controller.dispose();
@@ -464,6 +464,8 @@ void main() {
       amount: 2850,
       occurredAtMs: DateTime(2026, 12, 20, 12).millisecondsSinceEpoch,
     );
+    expect(c.accountBalances[acc.id], 997150);
+
     final refund = await c.createRefundTransaction(
       originalTxId: purchase,
       amount: 1000,
@@ -472,15 +474,41 @@ void main() {
 
     final p = c.transactionViewById(purchase)!;
     final r = c.transactionViewById(refund)!;
-    // 原月行保留毛额，退款不回溯净额化；徽标与可退余额仍按总额。
-    expect(p.netExpenseAmount, 2850);
-    expect(p.sameMonthRefundedAmount, 0);
+    // ADR-0002：原单统一按全期退款净额化，退款行本身净支出为 0 且不计入收入，账户余额按回款实算。
+    expect(p.netExpenseAmount, 1850);
     expect(p.refundedAmount, 1000);
     expect(p.refundableRemaining, 1850);
-    expect(r.isCrossMonthRefund, isTrue);
+    expect(p.isPartiallyRefunded, isTrue);
+    expect(p.isFullyRefunded, isFalse);
+    expect(r.isRefund, isTrue);
     expect(r.netExpenseAmount, 0);
+    expect(c.accountBalances[acc.id], 998150);
+    expect(c.buildTransactionViews(filterTxType: TxType.income), isEmpty);
 
-    // 同月退款仍净额化。
+    // 超额退款按全期剩余可退余额拦截（剩余 1850）。
+    await expectLater(
+      c.createRefundTransaction(
+        originalTxId: purchase,
+        amount: 2000,
+        occurredAtMs: DateTime(2027, 1, 20, 12).millisecondsSinceEpoch,
+      ),
+      throwsA(isA<ArgumentError>()),
+    );
+
+    // 跨月补退剩余 1850 -> 全额退款：原单净额归零，账户实时余额全额回款。
+    await c.createRefundTransaction(
+      originalTxId: purchase,
+      amount: 1850,
+      occurredAtMs: DateTime(2027, 1, 20, 12).millisecondsSinceEpoch,
+    );
+    final pFull = c.transactionViewById(purchase)!;
+    expect(pFull.isFullyRefunded, isTrue);
+    expect(pFull.refundedAmount, 2850);
+    expect(pFull.netExpenseAmount, 0);
+    expect(pFull.refundableRemaining, 0);
+    expect(c.accountBalances[acc.id], 1000000);
+
+    // 同月退款同样按全期净额化，账户余额精确扣除净流出。
     final same = await c.createTransaction(
       accountId: acc.id,
       txType: TxType.expense,
@@ -493,17 +521,165 @@ void main() {
       occurredAtMs: DateTime(2026, 12, 25, 12).millisecondsSinceEpoch,
     );
     expect(c.transactionViewById(same)!.netExpenseAmount, 300);
-    expect(c.transactionViewById(same)!.sameMonthRefundedAmount, 200);
+    expect(c.transactionViewById(same)!.refundedAmount, 200);
+    expect(c.accountBalances[acc.id], 999700);
+  });
 
-    // 超额退款仍按总可退余额拦截（1850 剩余）。
-    await expectLater(
-      c.createRefundTransaction(
-        originalTxId: purchase,
-        amount: 2000,
-        occurredAtMs: DateTime(2027, 1, 20, 12).millisecondsSinceEpoch,
+  testWidgets('跨月全额退款原单展示：列表行与详情页恒显 ¥ 0.00 + 全额退款，且回款账户实时余额准确（ADR-0002）', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final env = await tester.runAsync(() => _buildController());
+    if (env == null) fail('init failed');
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+      });
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+
+    late String origId;
+    late String refundId;
+    late String payAccId;
+    late String refundAccId;
+
+    await tester.runAsync(() async {
+      final c = env.controller;
+      await c.createBook(
+        name: '跨月全退展示',
+        currency: 'CNY',
+        defaultAccountName: '招商银行',
+        initialBalanceMinorUnits: 100000,
+        autoSync: false,
+      );
+      payAccId = c.activeAccounts.first.id;
+      refundAccId = await c.createAccount(
+        name: '支付宝',
+        accountType: 'EWALLET',
+        currency: 'CNY',
+        initialBalance: 50000,
+      );
+      final expCat = c.topCategoriesForTxType(CategoryTxType.expense).first;
+
+      origId = await c.createTransaction(
+        accountId: payAccId,
+        txType: TxType.expense,
+        amount: 8800,
+        categoryId: expCat.id,
+        occurredAtMs: DateTime(2026, 12, 28, 12).millisecondsSinceEpoch,
+        note: '跨月退货外套',
+      );
+      refundId = await c.createRefundTransaction(
+        originalTxId: origId,
+        accountId: refundAccId,
+        amount: 8800,
+        occurredAtMs: DateTime(2027, 1, 5, 12).millisecondsSinceEpoch,
+        note: '退回支付宝',
+      );
+    });
+
+    final c = env.controller;
+    final origView = c.transactionViewById(origId)!;
+    expect(origView.isFullyRefunded, isTrue);
+    expect(origView.netExpenseAmount, 0);
+    // 账户实时余额：原付款账户扣款 8800，到账账户回款 8800。
+    expect(c.accountBalances[payAccId], 91200);
+    expect(c.accountBalances[refundAccId], 58800);
+
+    // 1. TreazureTransactionRow：跨月全额退款原单恒显 ¥ 0.00 + 全额退款徽标。
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: TreazureTransactionRow(
+            item: origView,
+            readOnly: false,
+            privacyMasked: false,
+            actorName: '测试',
+            isSharedBook: false,
+          ),
+        ),
       ),
-      throwsA(isA<ArgumentError>()),
     );
+    await tester.pump();
+    expect(find.text('全额退款'), findsOneWidget);
+    final rowMoney = tester.widget<MoneyText>(
+      find.byKey(Key('tx_row_amount_$origId')),
+    );
+    expect(rowMoney.minorUnits, 0);
+    expect(rowMoney.currency, 'CNY');
+    expect(rowMoney.signed, isFalse);
+    expect(rowMoney.color, TreazureTheme.light.inkSoft);
+    expect(
+      find.descendant(
+        of: find.byKey(Key('tx_row_amount_$origId')),
+        matching: find.textContaining('0.00', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+
+    // 2. 原单详情页：顶卡金额恒显 ¥ 0.00 且灰色弱化，禁止再记退款。
+    await tester.pumpWidget(
+      _app(
+        TransactionDetailPage(
+          controller: c,
+          transactionId: origId,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    final detailMoney = tester.widget<MoneyText>(
+      find.byKey(const Key('tx_detail_amount')),
+    );
+    expect(detailMoney.minorUnits, 0);
+    expect(detailMoney.currency, 'CNY');
+    expect(detailMoney.signed, isFalse);
+    expect(detailMoney.color, TreazureTheme.light.inkSoft);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('tx_detail_amount')),
+        matching: find.textContaining('0.00', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('tx_detail_refund_button')), findsNothing);
+
+    // 3. 退款详情页的「关联原账单」行：同样恒显 ¥ 0.00 + 全额退款。
+    await tester.pumpWidget(
+      _app(
+        TransactionDetailPage(
+          controller: c,
+          transactionId: refundId,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    final relatedOrig = find.byKey(Key('detail_related_tx_$origId'));
+    await tester.scrollUntilVisible(
+      relatedOrig,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(
+      find.descendant(of: relatedOrig, matching: find.text('全额退款')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<MoneyText>(
+            find.descendant(
+              of: relatedOrig,
+              matching: find.byKey(Key('tx_row_amount_$origId')),
+            ),
+          )
+          .minorUnits,
+      0,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   test('信用卡额度：CREDIT 可设可空正额度、其余类型拒绝；CREDIT 期初可为负（M5/M8）', () async {

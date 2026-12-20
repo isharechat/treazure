@@ -812,16 +812,14 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     final grouped = <String, List<TransactionViewItem>>{};
 
     for (final v in views) {
+      // 全期原单净额口径（ADR-0002）：原支出按全期 netExpenseAmount 计入原月支出；
+      // 退款行不计入收入，也不在退款月二次扣减支出（仅按到账时间计入账户实时余额）。
       if (v.row.txType == TxType.expense) {
         expenseByCur[v.accountCurrency] =
             (expenseByCur[v.accountCurrency] ?? 0) + v.netExpenseAmount;
       } else if (v.row.txType == TxType.income && !v.isRefund) {
         incomeByCur[v.accountCurrency] =
             (incomeByCur[v.accountCurrency] ?? 0) + v.row.amount;
-      } else if (v.isRefund && v.isCrossMonthRefund) {
-        // 跨月退款：现金流入记入退款所属月，冲减当月净支出（M6）。
-        expenseByCur[v.accountCurrency] =
-            (expenseByCur[v.accountCurrency] ?? 0) - v.row.amount;
       }
       final key = v.localDate.isNotEmpty
           ? v.localDate

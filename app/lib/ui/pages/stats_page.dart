@@ -714,30 +714,12 @@ class _StatsPageState extends State<StatsPage> {
         ? _selectedCurrency!
         : (currencies.contains(bookCurrency) ? bookCurrency : currencies.first);
 
-    // 退款行 filterType=refundFilterType，默认 _kDefaultTxTypes 会将其丢弃，
-    // 但结余卡需冲减跨月退款、趋势卡同口径（SHARE-30 QA 回归缺陷）。
-    // 退款行按同账户/操作者/日期过滤单独取数（不加类型过滤），
-    // currencyItems 统一排除退款行，避免与 refundItems 双计。
-    final refundItems = c.filterTransactionViews(
-      source,
-      filterTxTypes: const {refundFilterType},
-      filterAccountIds: _selectedAccountIds.isEmpty
-          ? null
-          : _selectedAccountIds,
-      filterActorNames: _selectedActorNames.isEmpty
-          ? null
-          : _selectedActorNames,
-      startDate: start,
-      endDate: endInclusive,
-      categoryParentsByBook: _multiBookSnapshot?.categoryParentsByBook,
-    );
-
     final currencyItems = inWindow
         .where((item) => !item.isRefund && item.accountCurrency == activeCurrency)
         .toList(growable: false);
 
-    // 退款严禁计入收入；支出采用净支出（扣除同月退款），
-    // 跨月退款作为退款月现金流入冲减当月净支出（SHARE-30 M6）。
+    // 全期原单净额口径（ADR-0002）：退款严禁计入收入，也不在退款月二次扣减支出；
+    // 原支出统一按全期 netExpenseAmount 汇总，保证 sum(分类排行) == expenseTotal >= 0。
     var expenseTotal = 0;
     var incomeTotal = 0;
     for (final e in currencyItems) {
@@ -747,13 +729,6 @@ class _StatsPageState extends State<StatsPage> {
         incomeTotal += e.row.amount;
       }
     }
-    for (final e in refundItems) {
-      if (e.accountCurrency != activeCurrency) continue;
-      if (e.isCrossMonthRefund) expenseTotal -= e.row.amount;
-    }
-    final refundActiveItems = refundItems
-        .where((item) => item.accountCurrency == activeCurrency)
-        .toList(growable: false);
     final balanceTotal = incomeTotal - expenseTotal;
     final int? expenseRatioTenths = incomeTotal <= 0
         ? null
@@ -778,7 +753,7 @@ class _StatsPageState extends State<StatsPage> {
         : incomeTotal;
 
     final buckets = _buildTrendBuckets(
-      [...currencyItems, ...refundActiveItems],
+      currencyItems,
       start,
       endInclusive,
       effectiveBreakdownType,
@@ -1347,10 +1322,7 @@ class _StatsPageState extends State<StatsPage> {
         final mIdx = dt.month - 1;
         if (mIdx >= 0 && mIdx < 12) {
           if (item.isRefund) {
-            // 跨月退款冲减退款月支出桶，与结余卡同口径（M6）。
-            if (item.isCrossMonthRefund) {
-              expTotals[mIdx] -= item.row.amount;
-            }
+            continue;
           } else if (item.row.txType == TxType.expense) {
             expTotals[mIdx] += item.netExpenseAmount;
           } else if (item.row.txType == TxType.income) {
@@ -1386,9 +1358,7 @@ class _StatsPageState extends State<StatsPage> {
         final idx = dayStart.difference(start).inDays;
         if (idx >= 0 && idx < totalDays) {
           if (item.isRefund) {
-            if (item.isCrossMonthRefund) {
-              dailyExp[idx] -= item.row.amount;
-            }
+            continue;
           } else if (item.row.txType == TxType.expense) {
             dailyExp[idx] += item.netExpenseAmount;
           } else if (item.row.txType == TxType.income) {
@@ -1428,9 +1398,7 @@ class _StatsPageState extends State<StatsPage> {
           slotDays;
       if (idx >= 0 && idx < slotCount) {
         if (item.isRefund) {
-          if (item.isCrossMonthRefund) {
-            slotExp[idx] -= item.row.amount;
-          }
+          continue;
         } else if (item.row.txType == TxType.expense) {
           slotExp[idx] += item.netExpenseAmount;
         } else if (item.row.txType == TxType.income) {
