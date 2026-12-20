@@ -396,6 +396,8 @@ void main() {
     }
     await tester.tap(find.byKey(Key('month_picker_m_${prevMonth.month}')));
     await tester.pump();
+    await tester.tap(find.byKey(const Key('month_picker_confirm')));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(
       find.text('${prevMonth.year}年${prevMonth.month}月'),
@@ -851,7 +853,7 @@ void main() {
     for (final (budget, label) in <(int?, String)>[
       (null, '月度预算 未设置'),
       (38100, '剩余 0%'),
-      (38099, '已超预算'),
+      (38099, '超预算 ¥ 0.01'),
     ]) {
       await tester.runAsync(
         () => env.controller.setMonthlyBudget(bookId, budget),
@@ -859,6 +861,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text(label), findsOneWidget);
+      if (budget == null) {
+        expect(find.byKey(const Key('ledger_budget_progress_bar')), findsNothing);
+      } else {
+        expect(
+          find.byKey(const Key('ledger_budget_progress_bar')),
+          findsOneWidget,
+        );
+      }
     }
 
     // 3. 向下大幅滚动流水列表后，顶栏保持固定位置不动且仍可直接点击

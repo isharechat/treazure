@@ -1580,7 +1580,16 @@ void main() {
       find.byKey(const Key('tx_account_picker_selected_pill')),
       findsNothing,
     );
-    await tester.tap(find.byKey(Key('tx_account_picker_item_$cashAccId')));
+    // 已选为转出账户的现金项置灰且不可重复点选，点击后选账抽屉保持打开
+    expect(find.text('已选为转出'), findsOneWidget);
+    await tester.tap(
+      find.byKey(Key('tx_account_picker_item_$cashAccId')),
+      warnIfMissed: false,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const Key('tx_account_picker_sheet')), findsOneWidget);
+    await tester.binding.handlePopRoute();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 260));
 
@@ -1604,7 +1613,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 260));
 
-    // 输入金额并点保存 -> 同账户被拦截，提示「请选择不同的转出和转入账户」
+    // 输入金额并点保存 -> 未选不同转入账户被拦截，提示「请选择不同的转出和转入账户」
     for (final k in ['5', '0']) {
       await tester.tap(
         find.descendant(
@@ -1653,6 +1662,125 @@ void main() {
     await tester.pump(const Duration(milliseconds: 2500));
     expect(find.byKey(const Key('tx_saved_toast')), findsNothing);
     expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('F03: 新建收入弹出 tx_saved_toast、切账本关闭不串账本、账户选择器标题与信用卡额度副行', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final env = (await tester.runAsync(_buildEnv))!;
+    final c = env.controller;
+    addTearDown(
+      () => tester.runAsync(() async {
+        c.dispose();
+        await env.manager.closeAll();
+        await env.dir.delete(recursive: true);
+      }),
+    );
+
+    late String bookA;
+    late String bookB;
+    await tester.runAsync(() async {
+      bookA = c.activeBookId!;
+      await c.createAccount(
+        name: '招行信用卡',
+        accountType: 'CREDIT',
+        currency: 'CNY',
+        initialBalance: -250000,
+        creditLimit: 2000000,
+      );
+      bookB = await c.createBook(name: '备用账本', autoSync: false);
+      await c.switchBook(bookA);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        home: MainShellPage(controller: c),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+
+    // 1. 打开记一笔 -> 支出模式账户选择器标题为「扣款账户」且信用卡展示总额度/可用
+    await tester.tap(find.byKey(const Key('nav_record_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+
+    await tester.tap(find.byKey(const Key('tx_selector_account')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(find.text('扣款账户'), findsOneWidget);
+    expect(find.textContaining('总额度 ¥ 20,000.00'), findsOneWidget);
+    expect(find.textContaining('可用：¥ 17,500.00'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+
+    // 2. 记一笔内切账本后点关闭不改变底层活跃账本
+    await tester.tap(find.byKey(const Key('tx_selector_book')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    await tester.tap(find.byKey(Key('tx_book_picker_item_$bookB')));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(c.activeBookId, bookB);
+
+    await tester.tap(find.byKey(const Key('tx_editor_close_button')));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(find.byKey(const Key('tx_editor_sheet')), findsNothing);
+    expect(c.activeBookId, bookA);
+
+    // 3. 再次打开 -> 切到收入 -> 账户选择器标题为「收款账户」-> 保存弹出 tx_saved_toast
+    await tester.tap(find.byKey(const Key('nav_record_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('tx_editor_sheet')),
+        matching: find.text('收入'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+
+    await tester.tap(find.byKey(const Key('tx_selector_account')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(find.text('收款账户'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+
+    for (final k in ['8', '8']) {
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('tx_amount_keypad')),
+          matching: find.text(k),
+        ),
+      );
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(const Key('tx_save_button')));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('tx_saved_toast')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 2500));
+    expect(find.byKey(const Key('tx_saved_toast')), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

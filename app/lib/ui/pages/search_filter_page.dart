@@ -10,6 +10,7 @@ import '../../domain/ledger/money.dart';
 import '../../domain/sync/app_terminology.dart';
 import '../theme/treazure_theme.dart';
 import '../widgets/filter_drawer_sheet.dart';
+import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/tactile_components.dart';
 import '../widgets/transaction_row.dart';
 import 'transaction_detail_page.dart';
@@ -266,9 +267,7 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
       );
     } on Object {
       if (mounted && session == c.workspaceSessionId) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('暂时无法打开这笔记录，请检查账本或访问权限')));
+        showTreazureToast(context, '暂时无法打开这笔记录，请检查账本或访问权限');
       }
     } finally {
       _openingResult = false;
@@ -515,6 +514,15 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
         final entries = cache.entries;
         final actors = _multiBookSnapshot?.actors ?? c.activeActors;
 
+        final booksById = {for (final b in c.books) b.bookId: b};
+        String? resolveSelectedAccountName(String accountId) {
+          final multiMatch = _multiBookSnapshot?.accounts
+              .where((a) => a.accountId == accountId)
+              .firstOrNull;
+          if (multiMatch != null) return multiMatch.accountName;
+          return c.accountById(accountId)?.name;
+        }
+
         final typeLabel = _selectedTxTypes.isEmpty
             ? '全部类型 ▾'
             : (_selectedTxTypes.length == 1
@@ -523,7 +531,7 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
         final accountLabel = _selectedAccountIds.isEmpty
             ? '全部账户 ▾'
             : (_selectedAccountIds.length == 1
-                  ? '${c.accountById(_selectedAccountIds.first)?.name ?? '已选账户'} ▾'
+                  ? '${resolveSelectedAccountName(_selectedAccountIds.first) ?? '已选账户'} ▾'
                   : '账户 ${_selectedAccountIds.length} 项 ▾');
         final actorLabel = _selectedActorNames.isEmpty
             ? '全部成员 ▾'
@@ -545,6 +553,11 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
           defaultTxTypes: const <int>{},
           includeTime: true,
         );
+        final hasSearchOrFilter =
+            _searchCtrl.text.trim().isNotEmpty ||
+            activeFilterCount > 0 ||
+            _categoryId != null ||
+            _currency != null;
 
         return Scaffold(
           body: SafeArea(
@@ -556,26 +569,11 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // 顶栏：圆形返回钮 + 标题 + 共用筛选漏斗圆钮 + 右侧重置胶囊（对齐 07 正式原型 2:320）
+                        // 顶栏：统一返回钮 + 标题 + 共用筛选漏斗圆钮 + 右侧重置胶囊（对齐 07 正式原型 2:320）
                         Row(
                           children: [
-                            SizedBox(
-                              width: 38,
-                              height: 38,
-                              child: TactileCard(
-                                radius: TreazureTheme.radiusPill,
-                                borderWidth: TreazureTheme.strokeHairline,
-                                showShadow: false,
-                                padding: EdgeInsets.zero,
-                                onTap: () => Navigator.of(context).pop(),
-                                child: Center(
-                                  child: Icon(
-                                    Icons.arrow_back_rounded,
-                                    size: 20,
-                                    color: t.ink,
-                                  ),
-                                ),
-                              ),
+                            TreazureBackButton(
+                              onPressed: () => Navigator.of(context).pop(),
                             ),
                             const SizedBox(width: 12),
                             Expanded(child: Text('搜索与筛选', style: t.headlineMd)),
@@ -753,11 +751,40 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
                 else if (results.isEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 36, 16, 28),
-                      child: Text(
-                        '没有找到匹配账单',
-                        style: t.labelLg.copyWith(color: t.inkSoft),
-                        textAlign: TextAlign.center,
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                      child: TactileCard(
+                        key: const Key('search_empty_card'),
+                        radius: TreazureTheme.radiusXl,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const LuoIllustration(
+                              asset: LuoAsset.luoXiaoheiSit,
+                              width: 82,
+                              height: 82,
+                            ),
+                            const SizedBox(height: 8),
+                            Text('没有找到匹配账单', style: t.headlineSm),
+                            const SizedBox(height: 6),
+                            Text(
+                              hasSearchOrFilter
+                                  ? '可调整关键词或点击下方按钮恢复默认筛选'
+                                  : '输入备注、分类、账户或标签关键词，或点右上角筛选账单',
+                              style: t.bodySm,
+                              textAlign: TextAlign.center,
+                            ),
+                            if (hasSearchOrFilter) ...[
+                              const SizedBox(height: 14),
+                              TactileButton(
+                                key: const Key('search_empty_reset_button'),
+                                label: '重置筛选',
+                                variant: TactileButtonVariant.secondary,
+                                expanded: true,
+                                onPressed: _resetFilters,
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   )
@@ -779,6 +806,18 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
                             :final isFirst,
                             :final isLast,
                           ):
+                            final rowBook = booksById[item.row.bookId];
+                            final rowReadOnly =
+                                rowBook?.readOnly ??
+                                (item.row.bookId == c.activeBookId
+                                    ? c.isReadOnlyBook
+                                    : false);
+                            final rowIsShared =
+                                (rowBook?.memberCount ??
+                                    (item.row.bookId == c.activeBookId
+                                        ? (c.activeBookEntry?.memberCount ?? 1)
+                                        : 1)) >
+                                1;
                             return RepaintBoundary(
                               child: Padding(
                                 padding: EdgeInsets.only(
@@ -787,19 +826,17 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
                                 child: TreazureCardSlice(
                                   isFirst: isFirst,
                                   isLast: isLast,
-                                  readOnly: c.isReadOnlyBook,
+                                  readOnly: rowReadOnly,
                                   dividerThickness: 1.2,
                                   child: TreazureTransactionRow(
                                     key: Key('search_tx_row_${item.row.id}'),
                                     item: item,
-                                    readOnly: c.isReadOnlyBook,
+                                    readOnly: rowReadOnly,
                                     privacyMasked: c.privacyMasked,
                                     actorName:
                                         item.row.createdByName ??
                                         c.currentDisplayName,
-                                    isSharedBook:
-                                        (c.activeBookEntry?.memberCount ?? 1) >
-                                        1,
+                                    isSharedBook: rowIsShared,
                                     showFullDate: true,
                                     showSyncBadges: false,
                                     onTap: () => _openResult(item),

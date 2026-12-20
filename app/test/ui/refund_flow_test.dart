@@ -1630,7 +1630,7 @@ void main() {
     expect(fullOrig.netExpenseAmount, 0);
     expect(fullOrig.refundCount, 2);
 
-    // 原账单已全额退款后再点复制再记：仍打开预填草稿但不写入，且禁止保存
+    // 原账单已全额退款后再点复制再记：立即展示阻断横幅、禁用保存且不写入
     await tester.ensureVisible(duplicateBtn);
     await tester.pump();
     await tester.tap(duplicateBtn);
@@ -1642,7 +1642,16 @@ void main() {
       tester.widget<Text>(find.byKey(const Key('refund_limit_caption'))).data,
       '剩余可退 ¥ 0.00',
     );
-    expect(find.byKey(const Key('refund_error_banner')), findsNothing);
+    final errorBanner = find.byKey(const Key('refund_error_banner'));
+    expect(errorBanner, findsOneWidget);
+    expect(
+      find.descendant(of: errorBanner, matching: find.text('原账单已全额退款，无法再记退款')),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<AmountKeypad>(keypadFinder).confirmEnabled,
+      isFalse,
+    );
     expect(find.byKey(const Key('refund_quick_full')), findsNothing);
     expect(env.controller.activeTransactions, hasLength(3));
 
@@ -1651,14 +1660,9 @@ void main() {
         of: keypadFinder,
         matching: find.byKey(const Key('tx_save_button')),
       ),
+      warnIfMissed: false,
     );
     await tester.pump();
-    final errorBanner = find.byKey(const Key('refund_error_banner'));
-    expect(errorBanner, findsOneWidget);
-    expect(
-      find.descendant(of: errorBanner, matching: find.text('原账单已全额退款，无法再记退款')),
-      findsOneWidget,
-    );
     expect(find.textContaining('原账单已全额退款'), findsOneWidget);
     expect(env.controller.activeTransactions, hasLength(3));
 
@@ -1961,6 +1965,108 @@ void main() {
     );
     expect(find.byKey(Key('detail_related_tx_$twoLevelTxId')), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('F04: 再退三段摘要、编辑原单摘要说明、退款账户余额与未找到空态卡片', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final env = (await tester.runAsync(_buildController))!;
+    final c = env.controller;
+    addTearDown(
+      () => tester.runAsync(() async {
+        c.dispose();
+        await env.manager.closeAll();
+        await env.dir.delete(recursive: true);
+      }),
+    );
+
+    late String origId;
+    late String refundId;
+    await tester.runAsync(() async {
+      await c.createBook(name: '退款规范测试', autoSync: false);
+      final accId = c.activeAccounts.first.id;
+      final now = DateTime.now();
+      origId = await c.createTransaction(
+        accountId: accId,
+        txType: TxType.expense,
+        amount: 10000,
+        occurredAtMs: DateTime(now.year, now.month, 5, 10).millisecondsSinceEpoch,
+        note: '原订单',
+      );
+      refundId = await c.createRefundTransaction(
+        originalTxId: origId,
+        amount: 3000,
+        occurredAtMs: DateTime(now.year, now.month, 5, 11).millisecondsSinceEpoch,
+        accountId: accId,
+        note: '首退',
+      );
+    });
+
+    // 1. 原账单已有部分退款 -> 点击「记退款」进入再退模式，顶部展示「原额 · 已退 · 可退」三段摘要
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        home: TransactionDetailPage(controller: c, transactionId: origId),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('tx_detail_refund_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('refund_three_part_summary')), findsOneWidget);
+    expect(
+      find.text('原额 ¥ 100.00 · 已退 ¥ 30.00 · 可退 ¥ 70.00'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('refund_note_image_button')), findsOneWidget);
+
+    // 退款账户选择器展示余额
+    await tester.tap(find.byKey(const Key('refund_account_chip')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('refund_account_picker_sheet')), findsOneWidget);
+    expect(find.textContaining('余额 '), findsWidgets);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('refund_editor_close_button')));
+    await tester.pumpAndSettle();
+
+    // 2. 编辑退款模式展示原账单摘要条与说明
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        home: TransactionDetailPage(controller: c, transactionId: refundId),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tx_detail_edit_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('refund_original_summary_card')), findsOneWidget);
+    expect(find.text('保存只更新这笔退款，不会发起真实退款'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('refund_editor_close_button')));
+    await tester.pumpAndSettle();
+
+    // 3. 未找到账单态展示 TactileCard 与返回按钮
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        home: TransactionDetailPage(
+          controller: c,
+          transactionId: 'missing-tx-id',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tx_detail_not_found_card')), findsOneWidget);
+    expect(find.text('未找到该账单记录'), findsOneWidget);
+    expect(
+      find.byKey(const Key('tx_detail_not_found_back_button')),
+      findsOneWidget,
+    );
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

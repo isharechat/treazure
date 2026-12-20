@@ -125,6 +125,9 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
   );
   final ValueNotifier<String?> _errorNotifier = ValueNotifier<String?>(null);
   String? _editingBookId;
+  String? _initialBookId;
+  bool _savedSuccessfully = false;
+  bool _restoringInitialBook = false;
   late final String _imageUser;
   final _pendingPicks = <String, File>{};
   late final int _imageSession;
@@ -160,6 +163,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
   @override
   void initState() {
     super.initState();
+    _initialBookId = widget.controller.activeBookId;
     _editingBookId = widget.existing?.bookId ?? widget.controller.activeBookId;
     _imageUser = widget.controller.currentUserId;
     _imageSession = widget.controller.workspaceSessionId;
@@ -251,8 +255,41 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
     }
   }
 
+  Future<void> _restoreInitialBookIfNeeded() async {
+    if (_savedSuccessfully ||
+        _restoringInitialBook ||
+        widget.existing != null) {
+      return;
+    }
+    final initial = _initialBookId;
+    final c = widget.controller;
+    if (initial == null ||
+        c.activeBookId == initial ||
+        c.workspaceSessionId != _imageSession ||
+        !c.books.any((b) => b.bookId == initial)) {
+      return;
+    }
+    _restoringInitialBook = true;
+    try {
+      await c.switchBook(initial);
+    } finally {
+      _restoringInitialBook = false;
+    }
+  }
+
+  Future<void> _closeWithoutSaving() async {
+    if (_saving) return;
+    await _restoreInitialBookIfNeeded();
+    if (mounted) {
+      Navigator.of(context).pop(false);
+    }
+  }
+
   @override
   void dispose() {
+    if (!_savedSuccessfully) {
+      unawaited(_restoreInitialBookIfNeeded());
+    }
     unawaited(LocalNoteImages.discardPickerCopies(_pendingPicks.values));
     _noteCtrl.dispose();
     _rawAmountNotifier.dispose();
@@ -321,113 +358,192 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
     final current = forTransfer
         ? (isTarget ? _transferToAccountId : _transferFromAccountId)
         : _accountId;
-    final title = forTransfer ? (isTarget ? '选择转入账户' : '选择转出账户') : '选择账户';
+    final oppositeId = forTransfer
+        ? (isTarget ? _transferFromAccountId : _transferToAccountId)
+        : null;
+    final title = forTransfer
+        ? (isTarget ? '选择转入账户' : '选择转出账户')
+        : (_txType == TxType.income ? '收款账户' : '扣款账户');
     final selected = await showTreazureModalSheet<String>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: false,
       builder: (ctx) {
         final t = TreazureTheme.of(ctx);
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: TactileCard(
-              radius: TreazureTheme.radiusXl,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 360),
+        final maxHeight = MediaQuery.sizeOf(ctx).height * 0.72;
+        return TreazureBottomSheetShell(
+          containerKey: const Key('tx_account_picker_sheet'),
+          maxHeight: maxHeight,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(title, style: t.headlineMd)),
+                  if (!forTransfer && current != null)
+                    Container(
+                      key: const Key('tx_account_picker_selected_pill'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.isDark
+                            ? t.pillBackground(t.mint)
+                            : t.mint.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(
+                          TreazureTheme.radiusPill,
+                        ),
+                        border: Border.all(
+                          color: t.mintInk.withValues(alpha: 0.45),
+                          width: 1,
+                        ),
+                      ),
+                      child: Text(
+                        '已选',
+                        style: t.labelSm.copyWith(color: t.mintInk),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Flexible(
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(child: Text(title, style: t.headlineMd)),
-                          if (!forTransfer && current != null)
-                            Container(
-                              key: const Key('tx_account_picker_selected_pill'),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: t.isDark
-                                    ? t.pillBackground(t.mint)
-                                    : t.mint.withValues(alpha: 0.35),
-                                borderRadius: BorderRadius.circular(
-                                  TreazureTheme.radiusPill,
-                                ),
-                                border: Border.all(
-                                  color: t.mintInk.withValues(alpha: 0.45),
-                                  width: 1,
-                                ),
-                              ),
-                              child: Text(
-                                '已选',
-                                style: t.labelSm.copyWith(color: t.mintInk),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
                       for (final acc in activeAccs)
-                        Container(
-                          key: Key('tx_account_picker_item_${acc.id}'),
-                          decoration: BoxDecoration(
-                            color: acc.id == current
-                                ? (forTransfer
-                                      ? t.surfaceSunken
-                                      : (t.isDark
-                                            ? t.mint.withValues(alpha: 0.14)
-                                            : t.mint.withValues(alpha: 0.18)))
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: ListTile(
-                              leading: Container(
-                                width: 32,
-                                height: 32,
+                        Builder(
+                          builder: (context) {
+                            final bal = balances[acc.id] ?? acc.initialBalance;
+                            final isSelected = acc.id == current;
+                            final isOpposite =
+                                forTransfer &&
+                                oppositeId != null &&
+                                acc.id == oppositeId;
+                            final limit = acc.creditLimit;
+                            final hasCreditLimit =
+                                acc.accountType == 'CREDIT' &&
+                                limit != null &&
+                                limit > 0;
+                            final usedCredit = bal < 0 ? -bal : 0;
+                            final availableCredit =
+                                hasCreditLimit && usedCredit <= limit
+                                ? limit - usedCredit
+                                : 0;
+                            final balanceLine = masked
+                                ? '余额 ****'
+                                : '余额 ${formatMoney(bal, currency: acc.currency)}';
+                            final creditLine = !hasCreditLimit
+                                ? null
+                                : (masked
+                                      ? '总额度 **** · 可用：****'
+                                      : '总额度 ${formatMoney(limit, currency: acc.currency)} · 可用：${formatMoney(availableCredit, currency: acc.currency)}');
+
+                            return Opacity(
+                              opacity: isOpposite ? 0.45 : 1.0,
+                              child: Container(
+                                key: Key('tx_account_picker_item_${acc.id}'),
                                 decoration: BoxDecoration(
-                                  color: _accountBadgeBgForType(
-                                    t,
-                                    acc.accountType,
-                                  ),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: t.ink,
-                                    width: TreazureTheme.strokeHairline,
+                                  color: isSelected
+                                      ? (forTransfer
+                                            ? t.surfaceSunken
+                                            : (t.isDark
+                                                  ? t.mint.withValues(
+                                                      alpha: 0.14,
+                                                    )
+                                                  : t.mint.withValues(
+                                                      alpha: 0.18,
+                                                    )))
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: ListTile(
+                                    enabled: !isOpposite,
+                                    leading: Container(
+                                      width: 32,
+                                      height: 32,
+                                      decoration: BoxDecoration(
+                                        color: _accountBadgeBgForType(
+                                          t,
+                                          acc.accountType,
+                                        ),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: t.ink,
+                                          width: TreazureTheme.strokeHairline,
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        _accountIconForType(acc.accountType),
+                                        size: 16,
+                                        color: t.onAccentInk,
+                                      ),
+                                    ),
+                                    title: Text('${acc.name} (${acc.currency})'),
+                                    subtitle: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          balanceLine,
+                                          style: t.labelSm.copyWith(
+                                            color: t.inkSoft,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                        if (creditLine != null)
+                                          Text(
+                                            creditLine,
+                                            style: t.labelSm.copyWith(
+                                              color: t.inkFaint,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    trailing: isOpposite
+                                        ? Text(
+                                            isTarget ? '已选为转出' : '已选为转入',
+                                            style: t.labelSm.copyWith(
+                                              color: t.inkFaint,
+                                            ),
+                                          )
+                                        : (isSelected
+                                              ? Icon(
+                                                  forTransfer
+                                                      ? Icons.check_rounded
+                                                      : Icons
+                                                            .check_circle_rounded,
+                                                  color: forTransfer
+                                                      ? t.ink
+                                                      : t.mintInk,
+                                                )
+                                              : null),
+                                    onTap: isOpposite
+                                        ? null
+                                        : () => Navigator.of(ctx).pop(acc.id),
                                   ),
                                 ),
-                                child: Icon(
-                                  _accountIconForType(acc.accountType),
-                                  size: 16,
-                                  color: t.onAccentInk,
-                                ),
                               ),
-                              title: Text('${acc.name} (${acc.currency})'),
-                              subtitle: Text(
-                                masked
-                                    ? '余额 ****'
-                                    : '余额 ${formatMoney(balances[acc.id] ?? acc.initialBalance, currency: acc.currency)}',
-                                style: t.labelSm.copyWith(color: t.inkSoft),
-                              ),
-                              trailing: acc.id == current
-                                  ? Icon(
-                                      forTransfer
-                                          ? Icons.check_rounded
-                                          : Icons.check_circle_rounded,
-                                      color: forTransfer ? t.ink : t.mintInk,
-                                    )
-                                  : null,
-                              onTap: () => Navigator.of(ctx).pop(acc.id),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                     ],
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         );
       },
@@ -458,31 +574,45 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
     final currentBookId = c.activeBookId;
     final selected = await showTreazureModalSheet<String>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: false,
       builder: (ctx) {
         final t = TreazureTheme.of(ctx);
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: TactileCard(
-              radius: TreazureTheme.radiusXl,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('选择账本', style: t.headlineMd),
-                  const SizedBox(height: 8),
-                  for (final book in writableBooks)
-                    ListTile(
-                      leading: Icon(Icons.menu_book_outlined, color: t.ink),
-                      title: Text('${book.displayName} (${book.currency})'),
-                      trailing: book.bookId == currentBookId
-                          ? Icon(Icons.check_circle_rounded, color: t.mintInk)
-                          : null,
-                      onTap: () => Navigator.of(ctx).pop(book.bookId),
-                    ),
-                ],
+        final maxHeight = MediaQuery.sizeOf(ctx).height * 0.65;
+        return TreazureBottomSheetShell(
+          containerKey: const Key('tx_book_picker_sheet'),
+          maxHeight: maxHeight,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('选择账本', style: t.headlineMd),
+              const SizedBox(height: 8),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final book in writableBooks)
+                        ListTile(
+                          key: Key('tx_book_picker_item_${book.bookId}'),
+                          leading: Icon(Icons.menu_book_outlined, color: t.ink),
+                          title: Text('${book.displayName} (${book.currency})'),
+                          trailing: book.bookId == currentBookId
+                              ? Icon(
+                                  Icons.check_circle_rounded,
+                                  color: t.mintInk,
+                                )
+                              : null,
+                          onTap: () => Navigator.of(ctx).pop(book.bookId),
+                        ),
+                    ],
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         );
       },
@@ -680,12 +810,12 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
       } else {
         await writeBill();
       }
+      _savedSuccessfully = true;
       if (mounted && ModalRoute.isCurrentOf(context) == true) {
-        if (ex == null &&
-            (_txType == TxType.expense || _txType == TxType.transfer)) {
+        if (ex == null) {
           showTreazureSavedToast(context);
         } else {
-          showTreazureToast(context, ex == null ? '已保存这笔账' : '已更新这笔账');
+          showTreazureToast(context, '已更新这笔账');
         }
         Navigator.of(context).pop(true);
       }
@@ -697,8 +827,8 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
       if (mounted) _errorText = '本机图片保存失败，请重试';
     } on FormatException catch (e) {
       if (mounted) _errorText = e.message;
-    } on Object catch (e) {
-      if (mounted) _errorText = e.toString();
+    } on Object {
+      if (mounted) _errorText = '保存失败，请检查输入后重试';
     }
     if (mounted && ModalRoute.isCurrentOf(context) != false) {
       setState(() => _saving = false);
@@ -765,7 +895,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
             children: [
               GestureDetector(
                 key: const Key('tx_editor_close_button'),
-                onTap: () => Navigator.of(context).pop(),
+                onTap: _closeWithoutSaving,
                 child: Container(
                   width: 38,
                   height: 38,
@@ -1138,6 +1268,11 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
 
     final guardedContent = PopScope(
       canPop: !_saving,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && !_savedSuccessfully) {
+          unawaited(_restoreInitialBookIfNeeded());
+        }
+      },
       child: AbsorbPointer(absorbing: _saving, child: editorContent),
     );
     if (widget.asBottomSheet) {
