@@ -3,6 +3,7 @@ package com.isharechat.treazure.server.ops;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.isharechat.treazure.server.common.ApiException;
 import com.isharechat.treazure.server.config.TreazureProperties;
+import com.isharechat.treazure.server.sync.SyncTable;
 import com.isharechat.treazure.server.util.Hashing;
 import com.isharechat.treazure.server.util.UuidV7;
 import java.sql.Timestamp;
@@ -37,26 +38,16 @@ public class SnapshotService {
 
     private static final Logger log = LoggerFactory.getLogger(SnapshotService.class);
 
-    private static final String BOOKS_COLUMNS = """
-            id, name, currency, icon, sort_order, version, sync_seq, is_deleted, deleted_at,
-            created_at, updated_at, server_updated_at, last_device_id, created_by, updated_by
-            """;
-    private static final String ACCOUNTS_COLUMNS = """
-            book_id, id, name, account_type, currency, initial_balance, include_in_net, sort_order,
-            version, sync_seq, is_deleted, deleted_at, created_at, updated_at, server_updated_at,
-            last_device_id, created_by, updated_by
-            """;
-    private static final String CATEGORIES_COLUMNS = """
-            book_id, id, parent_id, name, tx_type, icon, color_hex, sort_order,
-            version, sync_seq, is_deleted, deleted_at, created_at, updated_at, server_updated_at,
-            last_device_id, created_by, updated_by
-            """;
-    private static final String TRANSACTIONS_COLUMNS = """
-            book_id, id, account_id, to_account_id, category_id, tx_type, amount, to_amount,
-            occurred_at, tz_offset_min, note, metadata::text AS metadata,
-            version, sync_seq, is_deleted, deleted_at, created_at, updated_at, server_updated_at,
-            last_device_id, created_by, updated_by
-            """;
+    /**
+     * 快照列清单：id +（非 books 表的 book_id）+ 业务列 + 服务端管理列，
+     * 从 SyncTable 动态生成——迁移新增业务列（如 V3 的 credit_limit / repayment_day）
+     * 自动涵盖，杜绝硬编码列表遗漏导致的还原静默丢列。
+     */
+    private static String snapshotColumns(SyncTable table) {
+        String prefix = table == SyncTable.BOOKS ? "id" : "book_id, id";
+        return prefix + ", " + table.businessSelectList()
+                + ", version, sync_seq, server_updated_at, last_device_id, created_by, updated_by";
+    }
 
     /** 一致性读出的快照内容：文档 + 行数统计。 */
     public record Payload(int epoch, long snapshotSeq, Map<String, Object> document, Map<String, Object> rowCounts) {
@@ -281,14 +272,14 @@ public class SnapshotService {
         }
 
         List<Map<String, Object>> books = normalized(
-                "SELECT " + BOOKS_COLUMNS + " FROM books WHERE id = ?", bookId);
+                "SELECT " + snapshotColumns(SyncTable.BOOKS) + " FROM books WHERE id = ?", bookId);
         List<Map<String, Object>> accounts = normalized(
-                "SELECT " + ACCOUNTS_COLUMNS + " FROM accounts WHERE book_id = ? ORDER BY id", bookId);
+                "SELECT " + snapshotColumns(SyncTable.ACCOUNTS) + " FROM accounts WHERE book_id = ? ORDER BY id", bookId);
         List<Map<String, Object>> categories = normalized(
-                "SELECT " + CATEGORIES_COLUMNS + " FROM categories WHERE book_id = ? ORDER BY id", bookId);
+                "SELECT " + snapshotColumns(SyncTable.CATEGORIES) + " FROM categories WHERE book_id = ? ORDER BY id", bookId);
         // 账单只含存活行；账本 / 账户 / 分类连同墓碑一起保存，保证还原时外键完整
         List<Map<String, Object>> transactions = normalized(
-                "SELECT " + TRANSACTIONS_COLUMNS + " FROM transactions WHERE book_id = ? AND is_deleted = FALSE ORDER BY id",
+                "SELECT " + snapshotColumns(SyncTable.TRANSACTIONS) + " FROM transactions WHERE book_id = ? AND is_deleted = FALSE ORDER BY id",
                 bookId);
 
         Map<String, Object> document = new LinkedHashMap<>();
