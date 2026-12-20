@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/treazure_controller.dart';
 import '../../data/local/app_database.dart';
 import '../../data/sync/sync_outcome.dart';
+import '../../domain/ledger/ledger_rules.dart';
 import '../../domain/ledger/money.dart';
 import '../../domain/sync/app_terminology.dart';
 import '../../domain/sync/sync_api.dart';
@@ -33,6 +34,8 @@ class EpochAlignWizardPage extends StatefulWidget {
 }
 
 class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
+  static const String _kUncategorizedSentinel = '__uncategorized__';
+
   LocalUnsyncedBreakdown? _breakdown;
   final Set<String> _selectedNewIds = {};
   final Map<String, ({String accountId, String? categoryId})> _remaps = {};
@@ -100,7 +103,7 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
       } else if (res.rejectedCarryOver.isNotEmpty) {
         setState(() {
           _error =
-              '有 ${res.rejectedCarryOver.length} 笔离线新建账单原账户或分类已在新账本中不存在，已暂停带入；请在下方重选账户后再试。';
+              '有 ${res.rejectedCarryOver.length} 笔离线新建账单原账户或分类已在新账本中不存在，已暂停带入；请在下方重选账户或分类后再试。';
         });
         await _loadBreakdown();
         return;
@@ -112,8 +115,10 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
       if (mounted) {
         setState(() => _error = humanizeApiError(e.code, e.message));
       }
-    } on Object catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+    } on Object catch (_) {
+      if (mounted) {
+        setState(() => _error = '重新连接账本失败，本机数据已安全保留，请稍后重试');
+      }
     } finally {
       if (mounted) setState(() => _running = false);
     }
@@ -127,8 +132,7 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
     final headline = epochMismatchHeadline(c.lastEpochChange, bookName);
     final bd = _breakdown;
     final activeAccs = c.activeAccounts;
-    final heroButterBg = t.isDark ? t.surface : const Color(0xFFFBF0B2);
-    final softMintBg = t.isDark ? t.surface : const Color(0xFFE3F4DF);
+    final activeCats = c.activeCategories;
 
     return Scaffold(
       backgroundColor: t.canvas,
@@ -141,31 +145,7 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
                   // 顶栏：返回方钮 + 重新连接账本
                   Row(
                     children: [
-                      Tooltip(
-                        message: 'Back',
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () => Navigator.of(context).maybePop(),
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: t.surface,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: t.ink,
-                                width: TreazureTheme.strokeRegular,
-                              ),
-                              boxShadow: t.hardSm,
-                            ),
-                            child: Icon(
-                              Icons.arrow_back_rounded,
-                              size: 20,
-                              color: t.ink,
-                            ),
-                          ),
-                        ),
-                      ),
+                      const TreazureBackButton(),
                       const SizedBox(width: 12),
                       Expanded(child: Text('重新连接账本', style: t.headlineMd)),
                     ],
@@ -175,7 +155,7 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
                   // 奶油黄云朵角色说明卡
                   TactileCard(
                     radius: TreazureTheme.radiusXl,
-                    backgroundColor: heroButterBg,
+                    backgroundColor: t.softButter,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
@@ -277,7 +257,7 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
                                     t,
                                     '离线新建',
                                     '${bd.offlineCreatedTxs.length} 笔',
-                                    t.mintInk,
+                                    t.isDark ? t.mint : t.mintInk,
                                   ),
                                   VerticalDivider(
                                     width: 1,
@@ -318,7 +298,7 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
                     // 选项 1：浅绿推荐卡（导出并同步）
                     TactileCard(
                       radius: TreazureTheme.radiusXl,
-                      backgroundColor: softMintBg,
+                      backgroundColor: t.softMint,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -405,7 +385,7 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
                                     children: [
                                       Text('仅带入离线新建账单', style: t.labelLg),
                                       Text(
-                                        '选择要带入的账单，必要时重新指定账户',
+                                        '选择要带入的账单，必要时重新指定账户或分类',
                                         style: t.bodySm,
                                       ),
                                     ],
@@ -420,7 +400,12 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
                             ),
                             const SizedBox(height: 10),
                             for (final tx in bd.offlineCreatedTxs)
-                              _carryOverTile(context, tx, activeAccs),
+                              _carryOverTile(
+                                context,
+                                tx,
+                                activeAccs,
+                                activeCats,
+                              ),
                             const SizedBox(height: 8),
                             TactileButton(
                               key: const Key('align_keep_new_only_button'),
@@ -482,16 +467,59 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
     );
   }
 
+  String _categoryOptionLabel(Category cat, Map<String, Category> catById) {
+    final parentId = cat.parentId;
+    if (parentId == null) return cat.name;
+    final parent = catById[parentId];
+    return parent == null ? cat.name : '${parent.name} / ${cat.name}';
+  }
+
   Widget _carryOverTile(
     BuildContext context,
     LedgerTransaction tx,
     List<Account> activeAccs,
+    List<Category> activeCats,
   ) {
     final t = TreazureTheme.of(context);
     final selected = _selectedNewIds.contains(tx.id);
+    final hasRemap = _remaps.containsKey(tx.id);
     final remap = _remaps[tx.id];
-    final currentAccountId = remap?.accountId ?? tx.accountId;
+    final currentAccountId = hasRemap ? remap!.accountId : tx.accountId;
+    final currentCategoryId = hasRemap ? remap!.categoryId : tx.categoryId;
+
+    final originalAccountMissing = !activeAccs.any((a) => a.id == tx.accountId);
     final accountMissing = !activeAccs.any((a) => a.id == currentAccountId);
+
+    final originalCategoryMissing =
+        tx.txType != TxType.transfer &&
+        tx.categoryId != null &&
+        !activeCats.any((cat) => cat.id == tx.categoryId);
+    final categoryMissing =
+        tx.txType != TxType.transfer &&
+        currentCategoryId != null &&
+        !activeCats.any((cat) => cat.id == currentCategoryId);
+
+    final hasUnresolved = accountMissing || categoryMissing;
+    final txCurrency =
+        widget.controller.accountById(tx.accountId)?.currency ??
+        widget.controller.accountById(currentAccountId)?.currency ??
+        widget.controller.currentBook?.currency ??
+        'CNY';
+
+    final matchingCats = [
+      for (final cat in activeCats)
+        if (cat.txType == tx.txType) cat,
+    ];
+    final activeCatById = {for (final cat in activeCats) cat.id: cat};
+
+    final String? selectedCategoryValue;
+    if (!hasRemap || categoryMissing) {
+      selectedCategoryValue = null;
+    } else if (currentCategoryId == null) {
+      selectedCategoryValue = _kUncategorizedSentinel;
+    } else {
+      selectedCategoryValue = currentCategoryId;
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -500,7 +528,7 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
         color: t.surfaceSunken,
         borderRadius: BorderRadius.circular(TreazureTheme.radiusMd),
         border: Border.all(
-          color: accountMissing ? t.coralInk : t.divider,
+          color: hasUnresolved ? t.coralInk : t.divider,
           width: TreazureTheme.strokeHairline,
         ),
       ),
@@ -533,36 +561,84 @@ class _EpochAlignWizardPageState extends State<EpochAlignWizardPage> {
               ),
               MoneyText(
                 minorUnits: tx.amount,
-                currency: widget.controller.currentBook?.currency ?? 'CNY',
+                currency: txCurrency,
                 size: MoneySize.sm,
               ),
             ],
           ),
-          if (accountMissing && activeAccs.isNotEmpty) ...[
+          if (originalAccountMissing) ...[
             const SizedBox(height: 6),
+            if (activeAccs.isEmpty)
+              Text(
+                '当前账本暂无可用账户，无法直接带入此账单；请先选择「导出并同步最新账本」保留记录，或在同步后新建账户再补记。',
+                key: Key('align_no_active_accounts_hint_${tx.id}'),
+                style: t.bodySm.copyWith(color: t.coralInk),
+              )
+            else ...[
+              Text(
+                accountMissing ? '原关联账户已不存在，请重选账户：' : '已重新指定归属账户：',
+                style: t.bodySm.copyWith(
+                  color: accountMissing ? t.coralInk : t.inkSoft,
+                ),
+              ),
+              const SizedBox(height: 4),
+              TreazureDropdownField<String?>(
+                key: Key('align_remap_account_${tx.id}'),
+                label: '重选归属账户',
+                hintText: '选择归属账户',
+                sheetTitle: '为离线账单重选账户',
+                value: accountMissing ? null : currentAccountId,
+                options: [
+                  for (final a in activeAccs)
+                    TreazureDropdownOption<String?>(value: a.id, label: a.name),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() {
+                      _remaps[tx.id] = (
+                        accountId: v,
+                        categoryId: currentCategoryId,
+                      );
+                    });
+                  }
+                },
+              ),
+            ],
+          ],
+          if (originalCategoryMissing) ...[
+            const SizedBox(height: 8),
             Text(
-              '原关联账户已不存在，请重选账户：',
-              style: t.bodySm.copyWith(color: t.coralInk),
+              categoryMissing ? '原关联分类已不存在，请重选分类：' : '已重新指定归属分类：',
+              style: t.bodySm.copyWith(
+                color: categoryMissing ? t.coralInk : t.inkSoft,
+              ),
             ),
             const SizedBox(height: 4),
             TreazureDropdownField<String?>(
-              label: '重选归属账户',
-              hintText: '选择归属账户',
-              sheetTitle: '为离线账单重选账户',
-              value: _remaps[tx.id]?.accountId,
+              key: Key('align_remap_category_${tx.id}'),
+              label: '重选归属分类',
+              hintText: '选择归属分类',
+              sheetTitle: '为离线账单重选分类',
+              value: selectedCategoryValue,
               options: [
-                for (final a in activeAccs)
-                  TreazureDropdownOption<String?>(value: a.id, label: a.name),
+                const TreazureDropdownOption<String?>(
+                  value: _kUncategorizedSentinel,
+                  label: '未分类',
+                ),
+                for (final cat in matchingCats)
+                  TreazureDropdownOption<String?>(
+                    value: cat.id,
+                    label: _categoryOptionLabel(cat, activeCatById),
+                  ),
               ],
               onChanged: (v) {
-                if (v != null) {
-                  setState(() {
-                    _remaps[tx.id] = (
-                      accountId: v,
-                      categoryId: tx.categoryId,
-                    );
-                  });
-                }
+                if (v == null) return;
+                setState(() {
+                  _remaps[tx.id] = (
+                    accountId: currentAccountId,
+                    categoryId: v == _kUncategorizedSentinel ? null : v,
+                  );
+                });
               },
             ),
           ],

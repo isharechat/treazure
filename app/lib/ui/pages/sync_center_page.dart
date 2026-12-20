@@ -15,6 +15,7 @@ import '../../app/treazure_controller.dart';
 import '../../domain/ledger/money.dart';
 import '../../domain/sync/app_terminology.dart';
 import '../../domain/sync/pause_reason.dart';
+import '../../domain/sync/sync_api.dart';
 import '../theme/treazure_theme.dart';
 import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/tactile_components.dart';
@@ -76,16 +77,99 @@ class _SyncCenterPageState extends State<SyncCenterPage>
       return;
     }
     if (_creatingBackup) return;
+
+    final t = TreazureTheme.of(context);
+    final bookName =
+        c.currentBook?.name ?? c.activeBookEntry?.displayName ?? '当前账本';
+    final latestSnapshot = c.snapshots.isEmpty ? null : c.snapshots.first;
+    final lastBackupText = latestSnapshot == null
+        ? '尚未备份'
+        : formatDateTimeShort(latestSnapshot.createdAtMs);
+
+    final confirmed = await showCriticalConfirmDialog(
+      context,
+      title: '创建云端备份',
+      confirmLabel: '立即备份',
+      cancelLabel: '取消',
+      dangerous: false,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: t.surfaceSunken,
+              borderRadius: BorderRadius.circular(TreazureTheme.radiusMd),
+              border: Border.all(
+                color: t.divider,
+                width: TreazureTheme.strokeHairline,
+              ),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Text('账本', style: t.labelSm.copyWith(color: t.inkSoft)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        bookName,
+                        textAlign: TextAlign.right,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.labelMd,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Divider(height: 1, thickness: 1, color: t.divider),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Text('最近备份', style: t.labelSm.copyWith(color: t.inkSoft)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        lastBackupText,
+                        textAlign: TextAlign.right,
+                        style: t.labelMd,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '这份备份会保留当前云端的账户、分类和流水，不包含本机尚未上传的修改。',
+            style: t.bodySm,
+          ),
+        ],
+      ),
+    );
+    if (!confirmed || !mounted) return;
+
     setState(() => _creatingBackup = true);
     try {
       await c.createManualSnapshot();
       if (mounted) showTreazureToast(context, '已创建云端快照备份');
-    } on Object catch (e) {
+    } on SyncApiException catch (e) {
       if (mounted) {
         await showTreazureErrorDialog(
           context,
           title: '暂时无法创建备份',
-          message: '$e',
+          message: humanizeApiError(e.code, e.message),
+        );
+      }
+    } on Object catch (_) {
+      if (mounted) {
+        await showTreazureErrorDialog(
+          context,
+          title: '暂时无法创建备份',
+          message: '创建云端备份失败，请稍后重试',
         );
       }
     } finally {
@@ -97,7 +181,6 @@ class _SyncCenterPageState extends State<SyncCenterPage>
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
     final c = widget.controller;
-    final heroMintBg = t.isDark ? t.surface : const Color(0xFFE3F4DF);
     final canPop = Navigator.of(context).canPop();
 
     return ListenableBuilder(
@@ -115,6 +198,17 @@ class _SyncCenterPageState extends State<SyncCenterPage>
         final rejectedCount = c.totalRejectedCount;
         final pause = syncState?.pauseReason;
         final isEpochPaused = pause == PauseReason.epochMismatch;
+        final isAuthRequired = !c.isGuest && c.authRequired;
+        final isSyncingNow = !c.isGuest && !readOnly && c.isSyncingNow;
+        final activeSyncResult = c.lastSyncResultForActiveBook;
+        final hasSyncError =
+            !c.isGuest &&
+            !readOnly &&
+            !isSyncingNow &&
+            !isAuthRequired &&
+            !isEpochPaused &&
+            (activeSyncResult?.error != null ||
+                c.backoffRemainingSeconds != null);
         final lastSyncText = syncState?.lastSyncAtMs == null
             ? '尚未同步'
             : formatDateTimeShort(syncState!.lastSyncAtMs!);
@@ -122,25 +216,27 @@ class _SyncCenterPageState extends State<SyncCenterPage>
         final lastBackupText = latestSnapshot == null
             ? '尚未备份'
             : formatDateTimeShort(latestSnapshot.createdAtMs);
-        _syncPulse(c.isSyncingNow);
+        _syncPulse(isSyncingNow);
 
-        final statusHeadline = readOnly
-            ? '只读副本 · 已停止同步'
-            : (c.isGuest
-                  ? '本机离线模式'
-                  : (c.isSyncingNow
-                        ? '正在与云端空间对齐…'
-                        : (isEpochPaused
-                              ? '账本已恢复，等待重新连接'
-                              : (pendingCount == 0
-                                    ? '云端已同步'
-                                    : '$pendingCount 笔账单待上传'))));
+        final statusInfo = _resolveSyncCenterStatus(
+          readOnly: readOnly,
+          isGuest: c.isGuest,
+          isSyncingNow: isSyncingNow,
+          isAuthRequired: isAuthRequired,
+          isEpochPaused: isEpochPaused,
+          hasSyncError: hasSyncError,
+          conflictCount: conflictCount,
+          rejectedCount: rejectedCount,
+          pendingCount: pendingCount,
+          t: t,
+        );
+        final statusHeadline = statusInfo.headline;
 
         return Scaffold(
           backgroundColor: t.canvas,
           body: SafeArea(
             child: TreazureRefreshBox(
-              enabled: !readOnly && !c.isGuest,
+              enabled: !readOnly && !c.isGuest && !isSyncingNow && !isAuthRequired,
               onRefresh: () async => c.syncNow(),
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(
@@ -152,31 +248,7 @@ class _SyncCenterPageState extends State<SyncCenterPage>
                   Row(
                     children: [
                       if (canPop) ...[
-                        Tooltip(
-                          message: 'Back',
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () => Navigator.of(context).maybePop(),
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: t.surface,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: t.ink,
-                                  width: TreazureTheme.strokeRegular,
-                                ),
-                                boxShadow: t.hardSm,
-                              ),
-                              child: Icon(
-                                Icons.arrow_back_rounded,
-                                size: 20,
-                                color: t.ink,
-                              ),
-                            ),
-                          ),
-                        ),
+                        const TreazureBackButton(),
                         const SizedBox(width: 12),
                       ],
                       Expanded(child: Text('空间同步', style: t.headlineMd)),
@@ -217,7 +289,7 @@ class _SyncCenterPageState extends State<SyncCenterPage>
                   // 1. 浅绿空间同步 Hero 卡（云朵罗小黑+嘿咻 + 奶油黄 3 列指标条 + 全宽立即同步）
                   TactileCard(
                     radius: 22,
-                    backgroundColor: heroMintBg,
+                    backgroundColor: readOnly ? t.readOnlySurface : t.softMint,
                     readOnly: readOnly,
                     padding: const EdgeInsets.all(16),
                     child: Column(
@@ -242,13 +314,16 @@ class _SyncCenterPageState extends State<SyncCenterPage>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   AnimatedSwitcher(
+                                    key: const Key('sync_center_status_headline'),
                                     duration: const Duration(milliseconds: 180),
                                     child: Text(
                                       statusHeadline,
                                       key: ValueKey(
                                         'sync_status_$statusHeadline',
                                       ),
-                                      style: t.headlineSm,
+                                      style: t.headlineSm.copyWith(
+                                        color: statusInfo.headlineColor,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(height: 6),
@@ -268,11 +343,11 @@ class _SyncCenterPageState extends State<SyncCenterPage>
                         ),
                         const SizedBox(height: 14),
 
-                        // 奶油黄 3 列指标条（严格零技术术语）
+                        // 奶油黄 3 列指标条（严格零技术术语；冲突/无法同步可直达对应页面）
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            vertical: 10,
-                            horizontal: 6,
+                            vertical: 6,
+                            horizontal: 4,
                           ),
                           decoration: BoxDecoration(
                             color: readOnly ? t.surface : t.butter,
@@ -286,43 +361,71 @@ class _SyncCenterPageState extends State<SyncCenterPage>
                             child: Row(
                               children: [
                                 _MetricCell(
+                                  key: const Key('sync_center_metric_pending'),
                                   label: '待上传',
                                   value: '$pendingCount',
+                                  labelColor: readOnly
+                                      ? t.readOnlyInk
+                                      : t.onAccentInk.withValues(alpha: 0.78),
                                   valueColor: readOnly
                                       ? t.readOnlyInk
                                       : t.onAccentInk,
                                 ),
                                 VerticalDivider(
-                                  width: 12,
+                                  width: 10,
                                   thickness: 1,
                                   color: readOnly
                                       ? t.divider
-                                      : const Color(0xFFE2D49A),
+                                      : t.ink.withValues(alpha: 0.16),
                                 ),
                                 _MetricCell(
+                                  key: const Key('sync_center_metric_conflicts'),
                                   label: '待确认冲突',
                                   value: '$conflictCount',
+                                  labelColor: readOnly
+                                      ? t.readOnlyInk
+                                      : t.onAccentInk.withValues(alpha: 0.78),
                                   valueColor: readOnly
                                       ? t.readOnlyInk
                                       : (conflictCount > 0
-                                            ? t.coralInk
+                                            ? (t.isDark
+                                                  ? t.progressOver
+                                                  : t.coralInk)
                                             : t.onAccentInk),
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          ConflictsPage(controller: c),
+                                    ),
+                                  ),
                                 ),
                                 VerticalDivider(
-                                  width: 12,
+                                  width: 10,
                                   thickness: 1,
                                   color: readOnly
                                       ? t.divider
-                                      : const Color(0xFFE2D49A),
+                                      : t.ink.withValues(alpha: 0.16),
                                 ),
                                 _MetricCell(
+                                  key: const Key('sync_center_metric_rejected'),
                                   label: '无法同步',
                                   value: '$rejectedCount',
+                                  labelColor: readOnly
+                                      ? t.readOnlyInk
+                                      : t.onAccentInk.withValues(alpha: 0.78),
                                   valueColor: readOnly
                                       ? t.readOnlyInk
                                       : (rejectedCount > 0
-                                            ? t.coralInk
+                                            ? (t.isDark
+                                                  ? t.progressOver
+                                                  : t.coralInk)
                                             : t.onAccentInk),
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          RejectedRowsPage(controller: c),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
@@ -332,15 +435,32 @@ class _SyncCenterPageState extends State<SyncCenterPage>
                           const SizedBox(height: 14),
                           TactileButton(
                             key: const Key('sync_center_sync_now_button'),
-                            label: c.isSyncingNow
+                            label: isSyncingNow
                                 ? '上传中…'
-                                : (isEpochPaused ? '前往重新连接向导' : '立即同步'),
-                            icon: Icons.sync_rounded,
+                                : (isAuthRequired
+                                      ? '重新登录'
+                                      : (isEpochPaused
+                                            ? '前往重新连接向导'
+                                            : (hasSyncError
+                                                  ? '重试同步'
+                                                  : '立即同步'))),
+                            icon: isAuthRequired
+                                ? Icons.login_rounded
+                                : Icons.sync_rounded,
                             expanded: true,
-                            onPressed: c.isSyncingNow
+                            onPressed: isSyncingNow
                                 ? null
                                 : () {
-                                    if (isEpochPaused) {
+                                    if (isAuthRequired) {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => AuthPage(
+                                            controller: c,
+                                            isReauth: true,
+                                          ),
+                                        ),
+                                      );
+                                    } else if (isEpochPaused) {
                                       Navigator.of(context).push(
                                         MaterialPageRoute(
                                           builder: (_) =>
@@ -404,7 +524,7 @@ class _SyncCenterPageState extends State<SyncCenterPage>
                                 child: Icon(
                                   Icons.cloud_outlined,
                                   size: 20,
-                                  color: t.onAccentInk,
+                                  color: t.isDark ? t.ink : t.onAccentInk,
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -437,6 +557,9 @@ class _SyncCenterPageState extends State<SyncCenterPage>
                             children: [
                               Expanded(
                                 child: TactileButton(
+                                  key: const Key(
+                                    'sync_center_manual_backup_button',
+                                  ),
                                   label: _creatingBackup ? '备份中…' : '手动备份',
                                   icon: Icons.cloud_upload_outlined,
                                   variant: TactileButtonVariant.secondary,
@@ -499,6 +622,7 @@ class _SyncCenterPageState extends State<SyncCenterPage>
                           key: const Key('sync_center_rejected_tile'),
                           icon: Icons.error_outline_rounded,
                           iconBg: t.coralSoft,
+                          iconColor: t.isDark ? t.ink : t.onAccentInk,
                           title: '无法同步的账单',
                           subtitle: rejectedCount == 0
                               ? '没有需要修正的记录'
@@ -524,6 +648,7 @@ class _SyncCenterPageState extends State<SyncCenterPage>
                         key: const Key('sync_center_reset_tile'),
                         icon: Icons.tune_rounded,
                         iconBg: t.sky.withValues(alpha: 0.45),
+                        iconColor: t.isDark ? t.ink : t.onAccentInk,
                         title: '校准与重置本机同步',
                         subtitle: '先尝试校准，清空重拉前可导出备份',
                         onTap: () => Navigator.of(context).push(
@@ -567,11 +692,94 @@ class _SyncCenterPageState extends State<SyncCenterPage>
   }
 }
 
+class _SyncCenterStatusInfo {
+  const _SyncCenterStatusInfo({
+    required this.headline,
+    required this.headlineColor,
+  });
+
+  final String headline;
+  final Color headlineColor;
+}
+
+_SyncCenterStatusInfo _resolveSyncCenterStatus({
+  required bool readOnly,
+  required bool isGuest,
+  required bool isSyncingNow,
+  required bool isAuthRequired,
+  required bool isEpochPaused,
+  required bool hasSyncError,
+  required int conflictCount,
+  required int rejectedCount,
+  required int pendingCount,
+  required TreazureTheme t,
+}) {
+  if (readOnly) {
+    return _SyncCenterStatusInfo(
+      headline: '只读副本 · 已停止同步',
+      headlineColor: t.readOnlyInk,
+    );
+  }
+  if (isGuest) {
+    return _SyncCenterStatusInfo(
+      headline: '本机离线模式',
+      headlineColor: t.ink,
+    );
+  }
+  if (isSyncingNow) {
+    return _SyncCenterStatusInfo(
+      headline: '正在与云端空间对齐…',
+      headlineColor: t.isDark ? t.mint : t.mintInk,
+    );
+  }
+  if (isAuthRequired) {
+    return _SyncCenterStatusInfo(
+      headline: '登录已过期，请重新登录',
+      headlineColor: t.coralInk,
+    );
+  }
+  if (isEpochPaused) {
+    return _SyncCenterStatusInfo(
+      headline: '账本已恢复，等待重新连接',
+      headlineColor: t.coralInk,
+    );
+  }
+  if (hasSyncError) {
+    return _SyncCenterStatusInfo(
+      headline: '同步未完成 · 网络或服务暂不可达',
+      headlineColor: t.coralInk,
+    );
+  }
+  if (conflictCount > 0) {
+    return _SyncCenterStatusInfo(
+      headline: '有 $conflictCount 笔待确认冲突',
+      headlineColor: t.coralInk,
+    );
+  }
+  if (rejectedCount > 0) {
+    return _SyncCenterStatusInfo(
+      headline: '有 $rejectedCount 条记录无法同步',
+      headlineColor: t.coralInk,
+    );
+  }
+  if (pendingCount > 0) {
+    return _SyncCenterStatusInfo(
+      headline: '$pendingCount 笔账单待上传',
+      headlineColor: t.ink,
+    );
+  }
+  return _SyncCenterStatusInfo(
+    headline: '云端已同步',
+    headlineColor: t.ink,
+  );
+}
+
 class _SyncEntryRow extends StatelessWidget {
   const _SyncEntryRow({
     super.key,
     required this.icon,
     required this.iconBg,
+    this.iconColor,
     required this.title,
     required this.subtitle,
     required this.onTap,
@@ -579,6 +787,7 @@ class _SyncEntryRow extends StatelessWidget {
 
   final IconData icon;
   final Color iconBg;
+  final Color? iconColor;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
@@ -600,7 +809,7 @@ class _SyncEntryRow extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: t.ink, width: 1.8),
               ),
-              child: Icon(icon, size: 20, color: t.onAccentInk),
+              child: Icon(icon, size: 20, color: iconColor ?? t.onAccentInk),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -629,25 +838,31 @@ class _SyncEntryRow extends StatelessWidget {
 
 class _MetricCell extends StatelessWidget {
   const _MetricCell({
+    super.key,
     required this.label,
     required this.value,
+    required this.labelColor,
     required this.valueColor,
+    this.onTap,
   });
 
   final String label;
   final String value;
+  final Color labelColor;
   final Color valueColor;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
-    return Expanded(
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             label,
-            style: t.labelSm.copyWith(color: t.onAccentInk.withValues(alpha: 0.78)),
+            style: t.labelSm.copyWith(color: labelColor),
           ),
           const SizedBox(height: 2),
           Text(
@@ -659,6 +874,18 @@ class _MetricCell extends StatelessWidget {
           ),
         ],
       ),
+    );
+    return Expanded(
+      child: onTap == null
+          ? content
+          : Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: onTap,
+                child: content,
+              ),
+            ),
     );
   }
 }
