@@ -1,17 +1,16 @@
-/// 主导航第 4 页「我的」（04 我的 · 对齐官方正式稿 node 38:4406，390×869）。
+/// 主导航第 4 页「我的」（04 我的 · 对齐官方正式稿 node 3:412 / 38:2032 / 38:4409）。
 ///
 /// 覆盖：
-/// - 顶栏：我的 + Treazure 浅胶囊 + 38×38 圆角方形设置钮
-/// - 个人身份卡：薄荷圆环头像 + 昵称与奶油黄角色胶囊 + 当前账本
-/// - 浅薄荷绿「空间同步中心」主卡片：
-///   - 游客未登录态：明确可继续本地记账，零联网，提供清晰「登录 / 注册 / 连接配置」入口
+/// - 顶栏：共用 `TreazureBackButton` + 身份条（游客：未登录+本地账户→登录；已登录：头像+昵称+云账户→个人资料弹窗）
+/// - 空间同步中心主卡片（使用 `t.softMint` / `t.softButter` / `t.readOnlySurface` Token）：
+///   - 游客未登录态：明确可继续本地记账，零联网，提供清晰「登录并同步 / 注册账号 / 连接配置」入口
 ///   - 已登录态：「立即同步」停留在原卡，仅在真实同步开始（isSyncingNow）时原地展示上传中且防双击；
 ///     绝不将普通 controller.busy 误判为上传中；完成后原卡按真实结果分别显示
 ///     已同步 / 待确认冲突 / 无法同步 / 断网或服务不可达 / 登录过期 / 账本已恢复 / 只读副本，
 ///     仅在用户主动点击「去处理」或「重试」时才导航或再次请求，绝不伪造百分比、网络状态或时间。
-/// - 同步与异常核对三行卡片（圆角方形糖果图标）
-/// - 「账本与数据」+ 嘿咻 + 三栏横排胶囊卡（多账本管理 / 二级分类 / 成员与共享）
-/// - 独立「设置」卡片
+///   - 三项指标条（待上传 / 待确认冲突 / 无法同步）均支持点击直达对应页面。
+/// - 已登录 / 游客统一平铺三组列表（账本与共享 / 备份与同步 / 隐私与账号），
+///   全部抽屉复用 `showTreazureModalSheet` + `TreazureBottomSheetShell`。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -20,6 +19,7 @@ import '../../app/treazure_controller.dart';
 import '../../domain/ledger/money.dart';
 import '../../domain/sync/pause_reason.dart';
 import '../theme/treazure_theme.dart';
+import '../theme/treazure_transitions.dart';
 import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/tactile_components.dart';
 import '../widgets/treazure_plugins.dart';
@@ -33,6 +33,7 @@ import 'rejected_rows_page.dart';
 import 'settings_page.dart';
 import 'snapshots_page.dart';
 import 'sync_center_page.dart';
+import 'sync_reset_page.dart';
 
 class ProfileMinePage extends StatelessWidget {
   const ProfileMinePage({super.key, required this.controller});
@@ -43,16 +44,12 @@ class ProfileMinePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
     final c = controller;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) {
         final syncState = c.currentSyncState;
         final readOnly = c.isReadOnlyBook;
-        final bookName =
-            c.currentBook?.name ?? c.activeBookEntry?.displayName ?? '未选账本';
-        final bookCurrency = c.currentBook?.currency ?? 'CNY';
         final pendingCount = c.pendingTransactionCount;
         final conflictCount = c.openConflicts.length;
         final rejectedCount = c.totalRejectedCount;
@@ -73,8 +70,6 @@ class ProfileMinePage extends StatelessWidget {
             ? '尚未同步'
             : formatDateTimeShort(syncState!.lastSyncAtMs!);
 
-        final roleLabel = c.isOwner ? '所有者' : '成员';
-
         final statusInfo = _resolveSyncCardStatus(
           isGuest: c.isGuest,
           readOnly: readOnly,
@@ -91,8 +86,8 @@ class ProfileMinePage extends StatelessWidget {
         final spaceCardBg = readOnly
             ? t.readOnlySurface
             : c.isGuest
-            ? (isDark ? t.surface : const Color(0xFFFFF0CC))
-            : (isDark ? const Color(0xFF1F3021) : const Color(0xFFE6F7E2));
+            ? t.softButter
+            : t.softMint;
 
         return Scaffold(
           backgroundColor: t.canvas,
@@ -112,253 +107,34 @@ class ProfileMinePage extends StatelessWidget {
                   112,
                 ),
                 children: [
-                  if (c.isGuest)
-                    Row(
-                      children: [
-                        if (Navigator.of(context).canPop()) ...[
-                          SizedBox(
-                            width: 38,
-                            height: 38,
-                            child: TactileCard(
-                              key: const Key('mine_back_button'),
-                              radius: TreazureTheme.radiusPill,
-                              borderWidth: TreazureTheme.strokeHairline,
-                              showShadow: false,
-                              padding: EdgeInsets.zero,
-                              onTap: () => Navigator.of(context).maybePop(),
-                              child: Center(
-                                child: Icon(
-                                  Icons.arrow_back_rounded,
-                                  size: 20,
-                                  color: t.ink,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                        ],
-                        Expanded(
-                          child: InkWell(
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => AuthPage(controller: c),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: BoxDecoration(
-                                    color: t.surface,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: t.ink),
-                                  ),
-                                  child: Icon(
-                                    Icons.person_outline_rounded,
-                                    color: t.ink,
-                                    size: 22,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text('未登录', style: t.headlineSm),
-                                ),
-                                const SizedBox(width: 8),
-                                DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: t.butter,
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    child: Text(
-                                      '本地账户',
-                                      style: t.labelSm.copyWith(
-                                        color: t.onAccentInk,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Icon(
-                                  Icons.chevron_right_rounded,
-                                  color: t.inkSoft,
-                                  size: 18,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                  // 1. 统一顶栏：共用返回按钮 + 身份入口条（游客跳登录，已登录弹个人资料）
+                  Row(
+                    children: [
+                      if (Navigator.of(context).canPop()) ...[
+                        const TreazureBackButton(key: Key('mine_back_button')),
+                        const SizedBox(width: 10),
                       ],
-                    )
-                  else ...[
-                    // 1. 顶栏：我的 + Treazure 胶囊 + 38×38 圆角方形设置按钮
-                    Row(
-                      children: [
-                        if (Navigator.of(context).canPop()) ...[
-                          SizedBox(
-                            width: 38,
-                            height: 38,
-                            child: TactileCard(
-                              key: const Key('mine_back_button'),
-                              radius: TreazureTheme.radiusPill,
-                              borderWidth: TreazureTheme.strokeHairline,
-                              showShadow: false,
-                              padding: EdgeInsets.zero,
-                              onTap: () => Navigator.of(context).maybePop(),
-                              child: Center(
-                                child: Icon(
-                                  Icons.arrow_back_rounded,
-                                  size: 20,
-                                  color: t.ink,
+                      Expanded(
+                        child: _IdentityHeaderBar(
+                          controller: c,
+                          onTap: () {
+                            if (c.isGuest) {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => AuthPage(controller: c),
                                 ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        Text(
-                          '我的',
-                          style: t.headlineLg.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: t.surfaceSunken,
-                            borderRadius: BorderRadius.circular(
-                              TreazureTheme.radiusSm,
-                            ),
-                          ),
-                          child: Text('Treazure', style: t.labelMd),
-                        ),
-                        const Spacer(),
-                        SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: TactileCard(
-                            key: const Key('mine_settings_button'),
-                            radius: TreazureTheme.radiusPill,
-                            borderWidth: TreazureTheme.strokeHairline,
-                            showShadow: false,
-                            padding: EdgeInsets.zero,
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => SettingsPage(controller: c),
-                              ),
-                            ),
-                            child: Center(
-                              child: Icon(
-                                Icons.settings_outlined,
-                                size: 20,
-                                color: t.ink,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-
-                    // 2. 个人身份卡片
-                    TactileCard(
-                      radius: 20,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => c.isGuest
-                              ? AuthPage(controller: c)
-                              : SettingsPage(controller: c),
+                              );
+                            } else {
+                              _openProfileSheet(context, c);
+                            }
+                          },
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 50,
-                            height: 50,
-                            padding: const EdgeInsets.all(3),
-                            decoration: BoxDecoration(
-                              color: t.mint.withValues(alpha: 0.35),
-                              shape: BoxShape.circle,
-                              border: Border.all(color: t.ink, width: 1.8),
-                            ),
-                            child: const LuoIllustration(
-                              asset: LuoAsset.luoXiaoheiAvatarSync,
-                              width: 42,
-                              height: 42,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        c.currentDisplayName,
-                                        style: t.headlineSm,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: t.butter,
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                        border: Border.all(
-                                          color: t.ink,
-                                          width: 1.3,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        roleLabel,
-                                        style: t.labelSm.copyWith(
-                                          color: t.onAccentInk,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  c.isGuest
-                                      ? '当前账本：$bookName ($bookCurrency) · 可继续本地记账'
-                                      : '@${c.authSession!.username} · 当前账本：$bookName ($bookCurrency)',
-                                  style: t.bodySm,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(Icons.chevron_right_rounded, color: t.inkSoft),
-                        ],
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                   const SizedBox(height: 14),
-                  // 3. 浅薄荷绿「空间同步中心」卡片（原地同步状态 + 明确操作入口）
+
+                  // 2. 「空间同步中心」主卡片（原地同步状态 + 可点击三项指标 + 明确操作入口）
                   RepaintBoundary(
                     child: Container(
                       key: const Key('mine_space_card'),
@@ -380,6 +156,21 @@ class ProfileMinePage extends StatelessWidget {
                             pendingCount: pendingCount,
                             conflictCount: conflictCount,
                             rejectedCount: rejectedCount,
+                            onTapPending: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => SyncCenterPage(controller: c),
+                              ),
+                            ),
+                            onTapConflicts: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => ConflictsPage(controller: c),
+                              ),
+                            ),
+                            onTapRejected: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => RejectedRowsPage(controller: c),
+                              ),
+                            ),
                           );
 
                           return Column(
@@ -459,7 +250,7 @@ class ProfileMinePage extends StatelessWidget {
                                     ),
                                     child: Text(
                                       c.isGuest ? '连接配置 ›' : '同步详情 ›',
-                                      style: t.labelSm,
+                                      style: t.labelSm.copyWith(color: t.ink),
                                     ),
                                   ),
                                 ],
@@ -496,7 +287,9 @@ class ProfileMinePage extends StatelessWidget {
                                                 child:
                                                     CircularProgressIndicator(
                                                       strokeWidth: 2,
-                                                      color: t.mintInk,
+                                                      color: t.isDark
+                                                          ? t.mint
+                                                          : t.mintInk,
                                                     ),
                                               ),
                                               const SizedBox(width: 6),
@@ -669,188 +462,13 @@ class ProfileMinePage extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
 
+                  // 3. 收敛后的平铺分组列表（已登录与游客采用统一三组信息架构）
                   if (c.isGuest)
                     _GuestProfileActions(controller: c)
-                  else ...[
-                    // 4. 同步与异常核对三行白卡（38×38 圆角方形糖果图标）
-                    TactileCard(
-                      radius: 20,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 4,
-                      ),
-                      child: Column(
-                        children: [
-                          if (!readOnly && !c.isGuest) ...[
-                            _MineFeatureRow(
-                              key: const Key('sync_center_snapshots_tile'),
-                              icon: Icons.history_rounded,
-                              iconBg: t.lavenderSoft,
-                              title: '云端快照与还原预览',
-                              subtitle: c.isOwner
-                                  ? '可只读预览历史备份、创建备份或还原覆盖'
-                                  : '可只读预览历史备份（仅所有者可还原）',
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => SnapshotsPage(controller: c),
-                                ),
-                              ),
-                            ),
-                            Divider(height: 1, color: t.divider),
-                          ],
-                          _MineFeatureRow(
-                            icon: Icons.compare_arrows_rounded,
-                            iconBg: t.butter,
-                            title: '待确认冲突与合并记录',
-                            subtitle: conflictCount == 0
-                                ? '当前无待合并冲突'
-                                : '$conflictCount 笔待合并 · 记录保留 90 天',
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => ConflictsPage(controller: c),
-                              ),
-                            ),
-                          ),
-                          Divider(height: 1, color: t.divider),
-                          _MineFeatureRow(
-                            icon: Icons.build_circle_outlined,
-                            iconBg: t.coralSoft,
-                            title: '无法同步的账单',
-                            subtitle: rejectedCount == 0
-                                ? '没有需要修正的记录'
-                                : '$rejectedCount 条记录等待重新选择关联项',
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => RejectedRowsPage(controller: c),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // 5. 「账本与数据」+ 嘿咻 + 三栏横排胶囊卡
-                    Row(
-                      children: [
-                        Text('账本与数据', style: t.headlineSm),
-                        const SizedBox(width: 6),
-                        const LuoIllustration(
-                          asset: LuoAsset.heixiuFront,
-                          width: 24,
-                          height: 20,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TactileCard(
-                      radius: 18,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 10,
-                      ),
-                      child: IntrinsicHeight(
-                        child: Row(
-                          children: [
-                            _QuickDataSegment(
-                              label: '多账本管理',
-                              sublabel: '${c.books.length}个',
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      BooksManagementPage(controller: c),
-                                ),
-                              ),
-                            ),
-                            VerticalDivider(
-                              width: 1,
-                              thickness: 1.2,
-                              color: t.divider,
-                            ),
-                            _QuickDataSegment(
-                              label: '二级分类',
-                              sublabel: '${c.activeCategories.length}个',
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => CategoriesPage(controller: c),
-                                ),
-                              ),
-                            ),
-                            VerticalDivider(
-                              width: 1,
-                              thickness: 1.2,
-                              color: t.divider,
-                            ),
-                            _QuickDataSegment(
-                              label: '成员与共享',
-                              sublabel:
-                                  '${c.activeBookEntry?.memberCount ?? 1}人',
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      BookMembersPage(controller: c),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // 6. 独立「设置」卡片
-                    TactileCard(
-                      key: const Key('mine_settings_tile'),
-                      radius: 20,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => SettingsPage(controller: c),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 38,
-                            height: 38,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: t.mint.withValues(alpha: 0.35),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: t.ink, width: 1.6),
-                            ),
-                            child: Icon(
-                              Icons.settings_outlined,
-                              size: 20,
-                              color: t.onAccentInk,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('设置', style: t.labelLg),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '默认币种、隐私遮罩、服务器地址与导出',
-                                  style: t.bodySm,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(Icons.chevron_right_rounded, color: t.inkSoft),
-                        ],
-                      ),
-                    ),
-                  ],
+                  else
+                    _LoggedInProfileActions(controller: c, readOnly: readOnly),
                 ],
               ),
             ),
@@ -903,6 +521,615 @@ enum _SyncOutcomeActionKind {
   rejected,
 }
 
+String _themeModeLabel(ThemeMode mode) => switch (mode) {
+  ThemeMode.light => '暖白手账',
+  ThemeMode.dark => '夜手账',
+  ThemeMode.system => '跟随系统',
+};
+
+Future<void> _openThemeSheet(BuildContext context, TreazureController c) async {
+  await showTreazureModalSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => ListenableBuilder(
+      listenable: c,
+      builder: (ctx, _) {
+        final t = TreazureTheme.of(ctx);
+        return TreazureBottomSheetShell(
+          containerKey: const Key('mine_theme_sheet'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('手账外观主题', style: t.headlineMd),
+              const SizedBox(height: 6),
+              Text('可随时切换暖白、夜手账或跟随系统外观。', style: t.bodySm),
+              const SizedBox(height: 14),
+              TreazureSlidingSegment<ThemeMode>(
+                key: const Key('mine_theme_segment'),
+                value: c.themeMode,
+                onChanged: c.setThemeMode,
+                backgroundColor: t.surfaceSunken,
+                borderColor: t.ink,
+                itemPadding: const EdgeInsets.symmetric(
+                  vertical: 8,
+                  horizontal: 6,
+                ),
+                textStyle: t.labelMd,
+                options: [
+                  TreazureSlidingSegmentOption<ThemeMode>(
+                    value: ThemeMode.system,
+                    label: '跟随系统',
+                    activeColor: t.butter,
+                    activeTextColor: t.onAccentInk,
+                    inactiveTextColor: t.inkSoft,
+                  ),
+                  TreazureSlidingSegmentOption<ThemeMode>(
+                    value: ThemeMode.light,
+                    label: '暖白',
+                    activeColor: t.mint,
+                    activeTextColor: t.onAccentInk,
+                    inactiveTextColor: t.inkSoft,
+                  ),
+                  TreazureSlidingSegmentOption<ThemeMode>(
+                    value: ThemeMode.dark,
+                    label: '夜手账',
+                    activeColor: t.heroBlack,
+                    activeTextColor: t.butterLight,
+                    inactiveTextColor: t.inkSoft,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+Future<void> _openProfileSheet(
+  BuildContext context,
+  TreazureController c,
+) async {
+  await showTreazureModalSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) {
+      final t = TreazureTheme.of(ctx);
+      final username = c.authSession?.username ?? '';
+      final roleLabel = c.isOwner ? '当前账本所有者' : '当前账本成员';
+      return TreazureBottomSheetShell(
+        containerKey: const Key('mine_profile_sheet'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('个人资料', style: t.headlineMd),
+            const SizedBox(height: 4),
+            Text('在这里修改昵称与头像', style: t.bodySm),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: t.surface,
+                borderRadius: BorderRadius.circular(TreazureTheme.radiusLg),
+                border: Border.all(
+                  color: t.divider,
+                  width: TreazureTheme.strokeHairline,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('昵称：${c.currentDisplayName}', style: t.listTitle),
+                  if (username.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text('@$username · $roleLabel', style: t.bodySm),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: t.surface,
+                borderRadius: BorderRadius.circular(TreazureTheme.radiusLg),
+                border: Border.all(
+                  color: t.divider,
+                  width: TreazureTheme.strokeHairline,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: t.softMint,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: t.ink, width: 1.5),
+                    ),
+                    child: const LuoIllustration(
+                      asset: LuoAsset.luoXiaoheiAvatarSync,
+                      width: 28,
+                      height: 28,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text('头像：默认角色', style: t.listTitle)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text('昵称与头像云端编辑即将开放，当前展示账号资料。', style: t.bodySm),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: TactileButton(
+                    label: '取消',
+                    variant: TactileButtonVariant.secondary,
+                    compact: true,
+                    expanded: true,
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: TactileButton(
+                    key: Key('mine_profile_save_button'),
+                    label: '保存',
+                    compact: true,
+                    expanded: true,
+                    onPressed: null,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+Future<void> _openExportSheet(
+  BuildContext context,
+  TreazureController c,
+) async {
+  final format = await showTreazureModalSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) {
+      final t = TreazureTheme.of(ctx);
+      return TreazureBottomSheetShell(
+        containerKey: const Key('mine_export_sheet'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('账单导出', style: t.headlineMd),
+            const SizedBox(height: 4),
+            Text('选择需要导出的备份格式，仅在本地生成。', style: t.bodySm),
+            const SizedBox(height: 12),
+            TactileCard(
+              radius: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Column(
+                children: [
+                  _MineActionRow(
+                    key: const Key('mine_export_csv_option'),
+                    label: '导出账单表格（CSV）',
+                    onTap: () => Navigator.of(ctx).pop('csv'),
+                  ),
+                  Divider(height: 1, color: t.divider),
+                  _MineActionRow(
+                    key: const Key('mine_export_json_option'),
+                    label: '导出完整备份（JSON）',
+                    onTap: () => Navigator.of(ctx).pop('json'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+        ),
+      );
+    },
+  );
+
+  if (format == null || !context.mounted) return;
+  try {
+    if (format == 'csv') {
+      final csv = await c.exportBookCsv();
+      if (!context.mounted) return;
+      await showExportPreviewSheet(
+        context,
+        title: '导出账本数据（CSV）',
+        subtitle: '已生成当前账本完整备份',
+        content: csv,
+      );
+    } else {
+      final json = await c.exportRescueJson();
+      if (!context.mounted) return;
+      await showExportPreviewSheet(
+        context,
+        title: '导出完整备份（JSON）',
+        subtitle: '含当前账本完整数据与待确认冲突版本',
+        content: json,
+      );
+    }
+  } on Object {
+    if (context.mounted) showTreazureToast(context, '暂时无法导出账单');
+  }
+}
+
+Future<void> _exportSyncLogs(BuildContext context, TreazureController c) async {
+  try {
+    final logs = await c.exportSyncLogs();
+    if (!context.mounted) return;
+    await showExportPreviewSheet(
+      context,
+      title: '近 7 天同步日志',
+      subtitle: '仅保存在本机，不会自动上传',
+      content: logs,
+    );
+  } on Object {
+    if (context.mounted) showTreazureToast(context, '暂时无法导出同步日志');
+  }
+}
+
+Future<void> _openServerSheet(
+  BuildContext context,
+  TreazureController c,
+) async {
+  await showTreazureModalSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => _ServerConfigSheet(controller: c),
+  );
+}
+
+Future<void> _confirmAndLogout(
+  BuildContext context,
+  TreazureController c,
+) async {
+  final ok = await showCriticalConfirmDialog(
+    context,
+    title: '退出当前账号？',
+    confirmLabel: '确认退出',
+    body: const Text('退出后本机账本文件仍会安全保留，随时重新登录即可恢复同步。'),
+  );
+  if (!ok) return;
+  try {
+    await c.logout();
+    if (context.mounted) {
+      showTreazureToast(context, '已退出当前账号');
+    }
+  } on Object {
+    if (context.mounted) {
+      showTreazureToast(context, '退出账号失败，请稍后重试');
+    }
+  }
+}
+
+class _ServerConfigSheet extends StatefulWidget {
+  const _ServerConfigSheet({required this.controller});
+
+  final TreazureController controller;
+
+  @override
+  State<_ServerConfigSheet> createState() => _ServerConfigSheetState();
+}
+
+class _ServerConfigSheetState extends State<_ServerConfigSheet> {
+  late final TextEditingController _serverCtrl;
+  bool _testing = false;
+  String? _feedback;
+  bool? _ok;
+
+  @override
+  void initState() {
+    super.initState();
+    _serverCtrl = TextEditingController(text: widget.controller.apiBaseUrl);
+  }
+
+  @override
+  void dispose() {
+    _serverCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveAndTest() async {
+    final raw = _serverCtrl.text.trim();
+    final parsed = Uri.tryParse(raw);
+    if (raw.isEmpty ||
+        parsed == null ||
+        !(parsed.isScheme('http') || parsed.isScheme('https')) ||
+        parsed.host.isEmpty) {
+      setState(() {
+        _ok = false;
+        _feedback = '请输入包含有效协议与主机的服务器地址';
+      });
+      return;
+    }
+    setState(() {
+      _testing = true;
+      _feedback = null;
+    });
+    try {
+      await widget.controller.setApiBaseUrl(raw);
+      final reachable = await widget.controller.testServerConnection(raw);
+      if (!mounted) return;
+      setState(() {
+        _ok = reachable;
+        _feedback = reachable ? '服务器连接正常，已保存地址' : '已保存地址，但当前暂时无法连接服务器';
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _ok = false;
+        _feedback = '保存或测试连接失败，请检查地址后重试';
+      });
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return TreazureBottomSheetShell(
+      containerKey: const Key('mine_server_sheet'),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        10,
+        16,
+        14 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('同步服务器', style: t.headlineMd),
+          const SizedBox(height: 6),
+          Text('修改同步服务地址并测试实时连通性。', style: t.bodySm),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('mine_server_url_field'),
+            controller: _serverCtrl,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              labelText: '同步服务地址',
+              hintText: '输入 http:// 或 https:// 地址',
+            ),
+          ),
+          if (_feedback != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _feedback!,
+              style: t.bodySm.copyWith(
+                color: _ok == true
+                    ? (t.isDark ? t.mint : t.mintInk)
+                    : t.coralInk,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          TactileButton(
+            key: const Key('mine_test_server_button'),
+            label: _testing ? '正在测试连接…' : '保存并测试连接',
+            variant: TactileButtonVariant.butter,
+            expanded: true,
+            onPressed: _testing ? null : _saveAndTest,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IdentityHeaderBar extends StatelessWidget {
+  const _IdentityHeaderBar({required this.controller, required this.onTap});
+
+  final TreazureController controller;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    final isGuest = controller.isGuest;
+    return InkWell(
+      key: const Key('mine_identity_header'),
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: [
+            if (isGuest)
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: t.surface,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: t.ink,
+                    width: TreazureTheme.strokeHairline,
+                  ),
+                ),
+                child: Icon(
+                  Icons.person_outline_rounded,
+                  color: t.ink,
+                  size: 22,
+                ),
+              )
+            else
+              Container(
+                width: 40,
+                height: 40,
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: t.softMint,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: t.ink,
+                    width: TreazureTheme.strokeHairline,
+                  ),
+                ),
+                child: const LuoIllustration(
+                  asset: LuoAsset.luoXiaoheiAvatarSync,
+                  width: 32,
+                  height: 32,
+                ),
+              ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                isGuest ? '未登录' : controller.currentDisplayName,
+                style: t.headlineSm,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: t.butter,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                child: Text(
+                  isGuest ? '本地账户' : '云账户',
+                  style: t.labelSm.copyWith(color: t.onAccentInk),
+                ),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.chevron_right_rounded, color: t.inkSoft, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LoggedInProfileActions extends StatelessWidget {
+  const _LoggedInProfileActions({
+    required this.controller,
+    required this.readOnly,
+  });
+
+  final TreazureController controller;
+  final bool readOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    final c = controller;
+    void open(Widget page) =>
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _MineActionGroup(
+          title: '账本与共享',
+          children: [
+            _MineActionRow(
+              key: const Key('mine_books_row'),
+              label: '账本管理',
+              trailingText: '${c.books.length}个',
+              onTap: () => open(BooksManagementPage(controller: c)),
+            ),
+            _MineActionRow(
+              key: const Key('mine_categories_row'),
+              label: '分类管理',
+              trailingText: '${c.activeCategories.length}个',
+              onTap: () => open(CategoriesPage(controller: c)),
+            ),
+            _MineActionRow(
+              key: const Key('mine_members_row'),
+              label: '成员与共享',
+              trailingText: '${c.activeBookEntry?.memberCount ?? 1}人',
+              onTap: () => open(BookMembersPage(controller: c)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _MineActionGroup(
+          title: '备份与同步',
+          children: [
+            if (!readOnly)
+              _MineActionRow(
+                key: const Key('sync_center_snapshots_tile'),
+                label: '备份与恢复',
+                onTap: () => open(SnapshotsPage(controller: c)),
+              ),
+            _MineActionRow(
+              key: const Key('mine_export_row'),
+              label: '账单导出',
+              onTap: () => _openExportSheet(context, c),
+            ),
+            _MineActionRow(
+              key: const Key('mine_server_row'),
+              label: '同步服务器',
+              onTap: () => _openServerSheet(context, c),
+            ),
+            if (!readOnly)
+              _MineActionRow(
+                key: const Key('sync_center_reset_card'),
+                label: '校准与重置本机同步',
+                onTap: () => open(SyncResetPage(controller: c)),
+              ),
+            _MineActionRow(
+              key: const Key('mine_export_logs_row'),
+              label: '导出同步日志',
+              onTap: () => _exportSyncLogs(context, c),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _MineActionGroup(
+          title: '隐私与账号',
+          children: [
+            _MineActionRow(
+              key: const Key('mine_theme_row'),
+              label: '手账外观主题',
+              trailingText: _themeModeLabel(c.themeMode),
+              onTap: () => _openThemeSheet(context, c),
+            ),
+            _MineSwitchRow(
+              key: const Key('mine_privacy_row'),
+              switchKey: const Key('mine_privacy_switch'),
+              label: '默认隐藏金额',
+              value: c.privacyMasked,
+              onChanged: (_) => c.togglePrivacyMasked(),
+            ),
+            _MineActionRow(
+              key: const Key('mine_logout_row'),
+              label: '退出账号',
+              labelColor: t.coralInk,
+              onTap: () => _confirmAndLogout(context, c),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _GuestProfileActions extends StatelessWidget {
   const _GuestProfileActions({required this.controller});
 
@@ -917,73 +1144,70 @@ class _GuestProfileActions extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _GuestActionGroup(
+        _MineActionGroup(
           title: '账本与共享',
           children: [
-            _GuestActionRow(
+            _MineActionRow(
               label: '账本管理',
+              trailingText: '${c.books.length}个',
               onTap: () => open(BooksManagementPage(controller: c)),
             ),
-            _GuestActionRow(
+            _MineActionRow(
               label: '分类管理',
+              trailingText: '${c.activeCategories.length}个',
               onTap: () => open(CategoriesPage(controller: c)),
             ),
-            _GuestActionRow(
+            _MineActionRow(
               label: '成员与共享（需登录）',
               onTap: () => open(AuthPage(controller: c)),
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        _GuestActionGroup(
+        const SizedBox(height: 12),
+        _MineActionGroup(
           title: '备份与同步',
           children: [
-            _GuestActionRow(
+            _MineActionRow(
               label: '云端备份与恢复（需登录）',
               onTap: () => open(AuthPage(controller: c)),
             ),
-            _GuestActionRow(
+            _MineActionRow(
+              key: const Key('mine_export_row'),
               label: '账单导出',
-              onTap: () async {
-                try {
-                  final csv = await c.exportBookCsv();
-                  if (!context.mounted) return;
-                  await showExportPreviewSheet(
-                    context,
-                    title: '导出账本数据（CSV）',
-                    subtitle: '已生成当前账本完整备份',
-                    content: csv,
-                  );
-                } on Object {
-                  if (context.mounted) showTreazureToast(context, '暂时无法导出账单');
-                }
-              },
+              onTap: () => _openExportSheet(context, c),
             ),
-            _GuestActionRow(
+            _MineActionRow(
               label: '同步服务器',
               onTap: () =>
                   open(AuthPage(controller: c, initialExpandServer: true)),
             ),
-            _GuestActionRow(
+            _MineActionRow(
               label: '登录后管理同步',
               onTap: () => open(AuthPage(controller: c)),
             ),
-            _GuestActionRow(
+            _MineActionRow(
               label: '查看连接状态',
               onTap: () => open(SyncCenterPage(controller: c)),
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        _GuestActionGroup(
+        const SizedBox(height: 12),
+        _MineActionGroup(
           title: '隐私与账号',
           children: [
-            _GuestActionRow(
+            _MineActionRow(
+              key: const Key('mine_theme_row'),
+              label: '手账外观主题',
+              trailingText: _themeModeLabel(c.themeMode),
+              onTap: () => _openThemeSheet(context, c),
+            ),
+            _MineActionRow(
               key: const Key('mine_settings_button'),
               label: '默认隐藏金额',
+              trailingText: c.privacyMasked ? '已开启' : '未开启',
               onTap: () => open(SettingsPage(controller: c)),
             ),
-            _GuestActionRow(
+            _MineActionRow(
               label: '登录 / 注册',
               onTap: () => open(AuthPage(controller: c)),
             ),
@@ -994,8 +1218,8 @@ class _GuestProfileActions extends StatelessWidget {
   }
 }
 
-class _GuestActionGroup extends StatelessWidget {
-  const _GuestActionGroup({required this.title, required this.children});
+class _MineActionGroup extends StatelessWidget {
+  const _MineActionGroup({required this.title, required this.children});
 
   final String title;
   final List<Widget> children;
@@ -1007,7 +1231,7 @@ class _GuestActionGroup extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(title, style: t.labelSm.copyWith(color: t.inkSoft)),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         TactileCard(
           radius: 18,
           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1025,11 +1249,19 @@ class _GuestActionGroup extends StatelessWidget {
   }
 }
 
-class _GuestActionRow extends StatelessWidget {
-  const _GuestActionRow({super.key, required this.label, required this.onTap});
+class _MineActionRow extends StatelessWidget {
+  const _MineActionRow({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.trailingText,
+    this.labelColor,
+  });
 
   final String label;
   final VoidCallback onTap;
+  final String? trailingText;
+  final Color? labelColor;
 
   @override
   Widget build(BuildContext context) {
@@ -1037,11 +1269,62 @@ class _GuestActionRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 40),
+        constraints: const BoxConstraints(minHeight: 42),
         child: Row(
           children: [
-            Expanded(child: Text(label, style: t.labelMd)),
+            Expanded(
+              child: Text(
+                label,
+                style: t.controlLabel.copyWith(color: labelColor ?? t.ink),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (trailingText != null) ...[
+              const SizedBox(width: 8),
+              Text(trailingText!, style: t.bodySm),
+            ],
+            const SizedBox(width: 4),
             Icon(Icons.chevron_right_rounded, size: 16, color: t.inkSoft),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MineSwitchRow extends StatelessWidget {
+  const _MineSwitchRow({
+    super.key,
+    required this.switchKey,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final Key switchKey;
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    return InkWell(
+      onTap: () => onChanged(!value),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: t.controlLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Switch(key: switchKey, value: value, onChanged: onChanged),
           ],
         ),
       ),
@@ -1081,6 +1364,8 @@ _SyncCardStatusInfo _resolveSyncCardStatus({
   required int pendingCount,
   required TreazureTheme t,
 }) {
+  final mintText = t.isDark ? t.mint : t.mintInk;
+
   if (readOnly) {
     return _SyncCardStatusInfo(
       headline: '只读副本 · 已停止同步',
@@ -1098,7 +1383,7 @@ _SyncCardStatusInfo _resolveSyncCardStatus({
   if (isSyncingNow) {
     return _SyncCardStatusInfo(
       headline: '正在上传与同步…',
-      headlineColor: t.mintInk,
+      headlineColor: mintText,
       dotColor: t.mintDeep,
     );
   }
@@ -1160,13 +1445,13 @@ _SyncCardStatusInfo _resolveSyncCardStatus({
   if (pendingCount > 0) {
     return _SyncCardStatusInfo(
       headline: '还有 $pendingCount 笔等待上传',
-      headlineColor: t.mintInk,
+      headlineColor: mintText,
       dotColor: t.mintDeep,
     );
   }
   return _SyncCardStatusInfo(
     headline: '✓ 云端已同步',
-    headlineColor: t.mintInk,
+    headlineColor: mintText,
     dotColor: t.mintDeep,
   );
 }
@@ -1177,56 +1462,71 @@ class _SpaceMetricsBar extends StatelessWidget {
     required this.pendingCount,
     required this.conflictCount,
     required this.rejectedCount,
+    required this.onTapPending,
+    required this.onTapConflicts,
+    required this.onTapRejected,
   });
 
   final bool readOnly;
   final int pendingCount;
   final int conflictCount;
   final int rejectedCount;
+  final VoidCallback onTapPending;
+  final VoidCallback onTapConflicts;
+  final VoidCallback onTapRejected;
 
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+      padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
       decoration: BoxDecoration(
         color: readOnly ? t.surface : t.butter,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: readOnly ? t.readOnlyInk : t.ink, width: 1.5),
       ),
-      child: IntrinsicHeight(
-        child: Row(
-          children: [
-            _SpaceMetric(
-              label: '待上传',
-              value: '$pendingCount',
-              ink: readOnly ? t.readOnlyInk : t.onAccentInk,
-            ),
-            VerticalDivider(
-              width: 8,
-              thickness: 1,
-              color: readOnly ? t.divider : t.ink.withValues(alpha: 0.16),
-            ),
-            _SpaceMetric(
-              label: '待确认冲突',
-              value: '$conflictCount',
-              ink: readOnly
-                  ? t.readOnlyInk
-                  : (conflictCount > 0 ? t.coralInk : t.onAccentInk),
-            ),
-            VerticalDivider(
-              width: 8,
-              thickness: 1,
-              color: readOnly ? t.divider : t.ink.withValues(alpha: 0.16),
-            ),
-            _SpaceMetric(
-              label: '无法同步',
-              value: '$rejectedCount',
-              ink: readOnly
-                  ? t.readOnlyInk
-                  : (rejectedCount > 0 ? t.coralInk : t.onAccentInk),
-            ),
-          ],
+      child: Material(
+        type: MaterialType.transparency,
+        child: IntrinsicHeight(
+          child: Row(
+            children: [
+              _SpaceMetric(
+                itemKey: const Key('mine_metric_pending'),
+                label: '待上传',
+                value: '$pendingCount',
+                ink: readOnly ? t.readOnlyInk : t.onAccentInk,
+                onTap: onTapPending,
+              ),
+              VerticalDivider(
+                width: 8,
+                thickness: 1,
+                color: readOnly ? t.divider : t.ink.withValues(alpha: 0.16),
+              ),
+              _SpaceMetric(
+                itemKey: const Key('mine_metric_conflicts'),
+                label: '待确认冲突',
+                value: '$conflictCount',
+                ink: readOnly
+                    ? t.readOnlyInk
+                    : (conflictCount > 0 ? t.coralInk : t.onAccentInk),
+                onTap: onTapConflicts,
+              ),
+              VerticalDivider(
+                width: 8,
+                thickness: 1,
+                color: readOnly ? t.divider : t.ink.withValues(alpha: 0.16),
+              ),
+              _SpaceMetric(
+                itemKey: const Key('mine_metric_rejected'),
+                label: '无法同步',
+                value: '$rejectedCount',
+                ink: readOnly
+                    ? t.readOnlyInk
+                    : (rejectedCount > 0 ? t.coralInk : t.onAccentInk),
+                onTap: onTapRejected,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1283,75 +1583,19 @@ class _SyncOutcomeBanner extends StatelessWidget {
   }
 }
 
-class _MineFeatureRow extends StatelessWidget {
-  const _MineFeatureRow({
-    super.key,
-    required this.icon,
-    required this.iconBg,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final Color iconBg;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = TreazureTheme.of(context);
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: iconBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: t.ink, width: 1.6),
-              ),
-              child: Icon(icon, size: 19, color: t.onAccentInk),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: t.labelLg),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: t.bodySm,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right_rounded, color: t.inkSoft),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickDataSegment extends StatelessWidget {
-  const _QuickDataSegment({
+class _SpaceMetric extends StatelessWidget {
+  const _SpaceMetric({
+    required this.itemKey,
     required this.label,
-    required this.sublabel,
+    required this.value,
+    required this.ink,
     required this.onTap,
   });
 
+  final Key itemKey;
   final String label;
-  final String sublabel;
+  final String value;
+  final Color ink;
   final VoidCallback onTap;
 
   @override
@@ -1359,65 +1603,33 @@ class _QuickDataSegment extends StatelessWidget {
     final t = TreazureTheme.of(context);
     return Expanded(
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        key: itemKey,
+        borderRadius: BorderRadius.circular(8),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 label,
-                style: t.labelMd.copyWith(fontWeight: FontWeight.w800),
+                textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                style: t.labelSm.copyWith(color: ink.withValues(alpha: 0.8)),
               ),
               const SizedBox(height: 2),
-              Text(sublabel, style: t.labelSm.copyWith(color: t.inkSoft)),
+              Text(
+                value,
+                style: t.labelLg.copyWith(
+                  color: ink,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _SpaceMetric extends StatelessWidget {
-  const _SpaceMetric({
-    required this.label,
-    required this.value,
-    required this.ink,
-  });
-
-  final String label;
-  final String value;
-  final Color ink;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = TreazureTheme.of(context);
-    return Expanded(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: t.labelSm.copyWith(
-              fontSize: 10,
-              color: ink.withValues(alpha: 0.8),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            style: t.labelLg.copyWith(
-              color: ink,
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
       ),
     );
   }
