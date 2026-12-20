@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app/treazure_controller.dart';
 import 'core/background_trim.dart';
+import 'core/memory_probe.dart';
 import 'ui/pages/main_shell_page.dart';
 import 'ui/theme/treazure_theme.dart';
 import 'ui/widgets/treazure_plugins.dart';
@@ -60,6 +61,7 @@ class _TreazureAppState extends State<TreazureApp> with WidgetsBindingObserver {
         await ctrl.initialize();
         _controller = ctrl;
       }
+      MemoryProbe.instance.install(dartReport: _residentReport);
       if (mounted) setState(() {});
     } on Object catch (e) {
       if (mounted) setState(() => _bootError = e);
@@ -70,9 +72,15 @@ class _TreazureAppState extends State<TreazureApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _backgroundTrim?.cancel();
     if (state == AppLifecycleState.paused) {
+      MemoryProbe.instance.emit('paused-before-trim');
       _trimTransientCaches();
-      _backgroundTrim = Timer(const Duration(seconds: 8), releaseUnusedNativePages);
+      MemoryProbe.instance.emit('paused-after-trim');
+      _backgroundTrim = Timer(const Duration(seconds: 8), () {
+        releaseUnusedNativePages();
+        MemoryProbe.instance.emit('paused-after-mallopt');
+      });
     } else if (state == AppLifecycleState.resumed) {
+      MemoryProbe.instance.emit('resumed');
       final ctrl = _controller;
       if (ctrl != null && ctrl.initialized) {
         unawaited(ctrl.onAppForeground());
@@ -82,6 +90,20 @@ class _TreazureAppState extends State<TreazureApp> with WidgetsBindingObserver {
 
   @override
   void didHaveMemoryPressure() => _trimTransientCaches();
+
+  /// 诊断包专用：把 Dart 侧常驻结构计数一并打点，便于与映射级数字对齐。
+  Map<String, Object?> _residentReport() {
+    final ctrl = _controller;
+    if (ctrl == null || !ctrl.initialized) return const {'dart': 'booting'};
+    final cache = PaintingBinding.instance.imageCache;
+    return <String, Object?>{
+      'dart_tx': ctrl.activeTransactions.length,
+      'dart_acct': ctrl.accounts.length,
+      'dart_cat': ctrl.categories.length,
+      'dart_img_bytes': cache.currentSizeBytes,
+      'dart_img_live': cache.liveImageCount,
+    };
+  }
 
   void _trimTransientCaches() {
     _controller?.trimTransientCaches();
@@ -93,6 +115,7 @@ class _TreazureAppState extends State<TreazureApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _backgroundTrim?.cancel();
+    MemoryProbe.instance.dispose();
     WidgetsBinding.instance.removeObserver(this);
     if (_ownsController) {
       _controller?.dispose();

@@ -971,7 +971,8 @@ void main() {
 
     // 明细搜索页原有时间胶囊保留
     expect(find.byKey(const Key('search_time_filter_pill')), findsOneWidget);
-    expect(find.text('共找到 1 笔账单'), findsOneWidget);
+    expect(find.text('账本A午餐'), findsOneWidget);
+    expect(find.text('账本B晚餐'), findsNothing);
 
     // 打开共用筛选抽屉：包含「时间」项
     await tester.tap(find.byKey(const Key('search_filter_drawer_button')));
@@ -1019,7 +1020,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('共找到 2 笔账单'), findsOneWidget);
     expect(find.text('本月 ▾'), findsOneWidget);
     expect(find.text('账本A午餐'), findsOneWidget);
     expect(find.text('账本B晚餐'), findsOneWidget);
@@ -1499,7 +1499,14 @@ void main() {
     );
     expect(trendAfterScroll.bottom, lessThan(rankingRect.top));
 
-    // 点击已展开的首个子类胶囊下钻明细筛选
+    // 排行初始折叠，展开首行后点击子类下钻明细筛选。
+    expect(find.textContaining('¥ 120.00'), findsNothing);
+    final firstRank = find.byWidgetPredicate((widget) =>
+        widget.key is ValueKey<String> &&
+        (widget.key as ValueKey<String>).value.startsWith('stats_rank_row_')).first;
+    await tester.ensureVisible(firstRank);
+    await tester.tap(firstRank);
+    await tester.pumpAndSettle();
     final firstLeafChip = find
         .descendant(
           of: find.byKey(const Key('stats_category_ranking_card')),

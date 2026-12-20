@@ -122,8 +122,8 @@ class TreazureTransactionRow extends StatelessWidget {
         border: Border.all(
           color: readOnly
               ? t.readOnlyInk
-              : (isRefund ? t.inkSoft.withValues(alpha: 0.55) : t.ink),
-          width: 1.8,
+              : (isRefund ? t.inkSoft.withValues(alpha: 0.45) : t.ink),
+          width: isRefund ? 1.2 : 1.6,
         ),
       ),
       child: Icon(
@@ -245,18 +245,24 @@ class TreazureTransactionRow extends StatelessWidget {
                                 child: DecoratedBox(
                                   key: Key('tx_row_refund_badge_${row.id}'),
                                   decoration: BoxDecoration(
-                                    color: t.surfaceSunken,
-                                    borderRadius: BorderRadius.circular(6),
+                                    color: readOnly
+                                        ? t.readOnlySurface
+                                        : (t.isDark
+                                              ? t.mint.withValues(alpha: 0.22)
+                                              : const Color(0xFFE0F5DA)),
+                                    borderRadius: BorderRadius.circular(999),
                                   ),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 5,
+                                      horizontal: 7,
                                       vertical: 2,
                                     ),
                                     child: Text(
                                       refundBadgeLabel,
                                       style: t.labelSm.copyWith(
-                                        color: mutedInk,
+                                        color: readOnly
+                                            ? t.readOnlyInk
+                                            : t.mintInk,
                                       ),
                                     ),
                                   ),

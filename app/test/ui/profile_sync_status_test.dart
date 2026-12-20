@@ -561,7 +561,7 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const Key('mine_space_card')), findsOneWidget);
-    expect(find.text('本机离线模式'), findsOneWidget);
+    expect(find.text('未开启云同步'), findsOneWidget);
     expect(find.byKey(const Key('mine_guest_login_button')), findsOneWidget);
     expect(find.byKey(const Key('mine_guest_register_button')), findsOneWidget);
     expect(

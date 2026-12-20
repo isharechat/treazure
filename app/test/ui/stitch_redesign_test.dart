@@ -398,7 +398,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(
-      find.text('${prevMonth.year}年${prevMonth.month}月 ▾'),
+      find.text('${prevMonth.year}年${prevMonth.month}月'),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const Key('hero_month_picker')));
@@ -706,6 +706,7 @@ void main() {
     _assertZeroForbiddenTerms(tester);
 
     // 打开独立设置页并切换隐私遮罩
+    await tester.ensureVisible(find.byKey(const Key('mine_settings_button')));
     await tester.tap(find.byKey(const Key('mine_settings_button')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));

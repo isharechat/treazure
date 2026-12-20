@@ -676,6 +676,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           child: TactileCard(
             key: const Key('ledger_search_button'),
             radius: TreazureTheme.radiusPill,
+            borderWidth: TreazureTheme.strokeHairline,
+            showShadow: false,
             padding: EdgeInsets.zero,
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(
@@ -701,6 +703,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           child: TactileCard(
             key: const Key('ledger_stats_button'),
             radius: TreazureTheme.radiusPill,
+            borderWidth: TreazureTheme.strokeHairline,
+            showShadow: false,
             padding: EdgeInsets.zero,
             onTap: () {
               final onStats = widget.onOpenStatsTab;
@@ -713,11 +717,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               }
             },
             child: Center(
-              child: Icon(
-                Icons.pie_chart_outline_rounded,
-                size: 19,
-                color: t.ink,
-              ),
+              child: Icon(Icons.bar_chart_rounded, size: 19, color: t.ink),
             ),
           ),
         ),
@@ -735,6 +735,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           child: TactileCard(
             key: const Key('ledger_profile_button'),
             radius: TreazureTheme.radiusPill,
+            borderWidth: TreazureTheme.strokeHairline,
+            showShadow: false,
             padding: EdgeInsets.zero,
             onTap: () {
               final onProfile = widget.onOpenProfileTab;
@@ -867,50 +869,69 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               child: Row(
                 key: const Key('ledger_top_bar'),
                 children: [
-                  Flexible(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minWidth: 112,
-                        maxWidth: 136,
-                      ),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
                       child: SizedBox(
+                        width: 132,
                         height: 38,
                         child: TactileCard(
                           key: const Key('hero_month_picker'),
                           radius: TreazureTheme.radiusPill,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          borderWidth: TreazureTheme.strokeHairline,
+                          showShadow: false,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
                           onTap: () => _openMonthPicker(
                             context,
                             cache: cache,
                             bookCurrency: bookCurrency,
                           ),
-                          child: Center(
-                            child: TreazureDirectionalSwitcher(
-                              direction: _monthDirection,
-                              duration: const Duration(milliseconds: 160),
-                              child: Text(
-                                '${_selectedMonth.year}年${_selectedMonth.month}月 ▾',
-                                key: ValueKey(
-                                  'hero_m_${_selectedMonth.year}_${_selectedMonth.month}',
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: t.labelMd.copyWith(
-                                  color: t.ink,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.calendar_today_outlined,
+                                size: 15,
+                                color: t.ink,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: TreazureDirectionalSwitcher(
+                                    direction: _monthDirection,
+                                    duration: const Duration(milliseconds: 160),
+                                    child: Text(
+                                      '${_selectedMonth.year}年${_selectedMonth.month}月',
+                                      key: ValueKey(
+                                        'hero_m_${_selectedMonth.year}_${_selectedMonth.month}',
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: t.labelMd.copyWith(
+                                        color: t.ink,
+                                        fontWeight: FontWeight.w800,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 16,
+                                color: t.ink,
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const Spacer(),
                   ..._ledgerActions(context, c, t),
                 ],
               ),
@@ -977,6 +998,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                             // 2. 正式稿异形月度 Hero 卡（奶油黄 + 罗小黑与嘿咻 + 左上角账本切换 + 居中月结余 + 等宽浅绿/浅杏收支 + 预算条）
                             NotchedMascotHeroCard(
                               key: const Key('ledger_hero_card'),
+                              mascot: OfficialHeroMascot.ledger,
                               readOnly: readOnly,
                               backgroundColor: t.butter,
                               child: Column(
@@ -1138,15 +1160,6 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                                             borderRadius: BorderRadius.circular(
                                               14,
                                             ),
-                                            border: Border.all(
-                                              color: readOnly
-                                                  ? t.readOnlyInk.withValues(
-                                                      alpha: 0.35,
-                                                    )
-                                                  : t.ink.withValues(
-                                                      alpha: 0.16,
-                                                    ),
-                                            ),
                                           ),
                                           child: Column(
                                             children: [
@@ -1179,7 +1192,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                                                               .copyWith(
                                                                 color: readOnly
                                                                     ? t.readOnlyInk
-                                                                    : t.mintInk,
+                                                                    : t.onAccentInk,
                                                               ),
                                                         )
                                                       : MoneyText(
@@ -1193,7 +1206,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                                                           size: MoneySize.md,
                                                           color: readOnly
                                                               ? t.readOnlyInk
-                                                              : t.mintInk,
+                                                              : t.onAccentInk,
                                                         ),
                                                 ),
                                               ),
@@ -1213,15 +1226,6 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                                             color: expenseBoxBg,
                                             borderRadius: BorderRadius.circular(
                                               14,
-                                            ),
-                                            border: Border.all(
-                                              color: readOnly
-                                                  ? t.readOnlyInk.withValues(
-                                                      alpha: 0.35,
-                                                    )
-                                                  : t.ink.withValues(
-                                                      alpha: 0.16,
-                                                    ),
                                             ),
                                           ),
                                           child: Column(
@@ -1334,7 +1338,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                                                               monthExpense >
                                                                   budget!
                                                           ? t.coralInk
-                                                          : t.mintInk),
+                                                          : t.onAccentInk),
                                                 fontWeight: FontWeight.w800,
                                               ),
                                             ),

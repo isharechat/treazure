@@ -14,6 +14,7 @@ class TactileCard extends StatelessWidget {
     required this.child,
     this.backgroundColor,
     this.borderColor,
+    this.borderWidth,
     this.padding = const EdgeInsets.all(TreazureTheme.spaceMd),
     this.radius = TreazureTheme.radiusLg,
     this.sunken = false,
@@ -25,6 +26,7 @@ class TactileCard extends StatelessWidget {
   final Widget child;
   final Color? backgroundColor;
   final Color? borderColor;
+  final double? borderWidth;
   final EdgeInsetsGeometry padding;
   final double radius;
   final bool sunken;
@@ -43,9 +45,11 @@ class TactileCard extends StatelessWidget {
     final border =
         borderColor ??
         (sunken ? t.divider : (readOnly ? t.readOnlyInk : t.ink));
-    final strokeWidth = sunken
-        ? TreazureTheme.strokeHairline
-        : TreazureTheme.strokeRegular;
+    final strokeWidth =
+        borderWidth ??
+        (sunken
+            ? TreazureTheme.strokeHairline
+            : TreazureTheme.strokeRegular);
     final shadows = (!showShadow || sunken || readOnly) ? const <BoxShadow>[] : t.hardMd;
 
     final box = Container(
@@ -241,7 +245,7 @@ class _TreazureCardSlicePainter extends CustomPainter {
       oldDelegate.isLast != isLast;
 }
 
-enum TactileButtonVariant { primary, secondary, danger, butter, ghost }
+enum TactileButtonVariant { primary, secondary, danger, butter, gold, ghost }
 
 /// 主/次/危险/奶油黄贴纸按钮：按压位移 `(2px, 3px)` + 阴影塌缩，120ms 弹性曲线。
 /// 置灰时保留入口、去阴影并显示禁用态样式。
@@ -256,6 +260,7 @@ class TactileButton extends StatelessWidget {
     this.compact = false,
     this.expanded = false,
     this.subtle = false,
+    this.backgroundColor,
   });
 
   final String label;
@@ -266,6 +271,7 @@ class TactileButton extends StatelessWidget {
   final bool compact;
   final bool expanded;
   final bool subtle;
+  final Color? backgroundColor;
 
   @override
   Widget build(BuildContext context) {
@@ -297,6 +303,10 @@ class TactileButton extends StatelessWidget {
           bg = t.butter;
           fg = t.onAccentInk;
           border = t.ink;
+        case TactileButtonVariant.gold:
+          bg = t.isDark ? t.butterDeep : const Color(0xFFF7D877);
+          fg = t.onAccentInk;
+          border = t.ink;
         case TactileButtonVariant.ghost:
           bg = Colors.transparent;
           fg = t.inkSoft;
@@ -316,7 +326,7 @@ class TactileButton extends StatelessWidget {
       width: expanded ? double.infinity : null,
       padding: pad,
       decoration: BoxDecoration(
-        color: quietDanger ? t.canvas : bg,
+        color: enabled ? (backgroundColor ?? (quietDanger ? t.canvas : bg)) : bg,
         borderRadius: BorderRadius.circular(subtle ? 18 : TreazureTheme.radiusMd),
         border: Border.all(
           color: subtle ? t.divider : border,
@@ -686,7 +696,7 @@ class OwnerOnlyGate extends StatelessWidget {
 Future<bool> showCriticalConfirmDialog(
   BuildContext context, {
   required String title,
-  required Widget body,
+  Widget? body,
   required String confirmLabel,
   String cancelLabel = '先不操作',
   bool dangerous = true,
@@ -709,25 +719,64 @@ Future<bool> showCriticalConfirmDialog(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(title, style: t.headlineMd),
-                    const SizedBox(height: 12),
-                    DefaultTextStyle(style: t.bodyMd, child: body),
+                    Text(
+                      title,
+                      style: t.headlineMd,
+                      textAlign: body == null ? TextAlign.center : null,
+                    ),
+                    if (body != null) ...[
+                      const SizedBox(height: 12),
+                      DefaultTextStyle(style: t.bodyMd, child: body),
+                    ],
                     const SizedBox(height: 20),
-                    TactileButton(
-                      label: confirmLabel,
-                      expanded: true,
-                      variant: dangerous
-                          ? TactileButtonVariant.danger
-                          : TactileButtonVariant.primary,
-                      onPressed: () => Navigator.of(dialogContext).pop(true),
-                    ),
-                    const SizedBox(height: 10),
-                    TactileButton(
-                      label: cancelLabel,
-                      expanded: true,
-                      variant: TactileButtonVariant.secondary,
-                      onPressed: () => Navigator.of(dialogContext).pop(false),
-                    ),
+                    if (body == null)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TactileButton(
+                              label: cancelLabel,
+                              expanded: true,
+                              subtle: true,
+                              variant: TactileButtonVariant.secondary,
+                              onPressed: () =>
+                                  Navigator.of(dialogContext).pop(false),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TactileButton(
+                              label: confirmLabel,
+                              backgroundColor: dangerous && !t.isDark
+                                  ? const Color(0xFFF9DEDA)
+                                  : null,
+                              expanded: true,
+                              subtle: true,
+                              variant: dangerous
+                                  ? TactileButtonVariant.danger
+                                  : TactileButtonVariant.primary,
+                              onPressed: () =>
+                                  Navigator.of(dialogContext).pop(true),
+                            ),
+                          ),
+                        ],
+                      )
+                    else ...[
+                      TactileButton(
+                        label: confirmLabel,
+                        expanded: true,
+                        variant: dangerous
+                            ? TactileButtonVariant.danger
+                            : TactileButtonVariant.primary,
+                        onPressed: () => Navigator.of(dialogContext).pop(true),
+                      ),
+                      const SizedBox(height: 10),
+                      TactileButton(
+                        label: cancelLabel,
+                        expanded: true,
+                        variant: TactileButtonVariant.secondary,
+                        onPressed: () => Navigator.of(dialogContext).pop(false),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -839,13 +888,41 @@ void showTreazureToast(BuildContext context, String message) {
   overlay.insert(entry);
 }
 
+/// 记账保存成功深棕胶囊反馈（「✓ 已保存」，自动消失）。
+void showTreazureSavedToast(BuildContext context, {String message = '✓ 已保存'}) {
+  final overlay = Overlay.maybeOf(context);
+  if (overlay == null) return;
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (ctx) => _TreazureToastOverlay(
+      toastKey: const Key('tx_saved_toast'),
+      message: message,
+      backgroundColor: const Color(0xFF3A2416),
+      textColor: TreazureTheme.of(ctx).butterLight,
+      showIcon: false,
+      onDone: () {
+        if (entry.mounted) entry.remove();
+      },
+    ),
+  );
+  overlay.insert(entry);
+}
+
 class _TreazureToastOverlay extends StatefulWidget {
   const _TreazureToastOverlay({
+    this.toastKey,
     required this.message,
+    this.backgroundColor,
+    this.textColor,
+    this.showIcon = true,
     required this.onDone,
   });
 
+  final Key? toastKey;
   final String message;
+  final Color? backgroundColor;
+  final Color? textColor;
+  final bool showIcon;
   final VoidCallback onDone;
 
   @override
@@ -888,9 +965,10 @@ class _TreazureToastOverlayState extends State<_TreazureToastOverlay>
           child: Material(
             color: Colors.transparent,
             child: Container(
+              key: widget.toastKey,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
               decoration: BoxDecoration(
-                color: t.heroBlack,
+                color: widget.backgroundColor ?? t.heroBlack,
                 borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
                 border: Border.all(
                   color: t.ink,
@@ -901,16 +979,20 @@ class _TreazureToastOverlayState extends State<_TreazureToastOverlay>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.check_circle_rounded,
-                    size: 16,
-                    color: t.mint,
-                  ),
-                  const SizedBox(width: 8),
+                  if (widget.showIcon) ...[
+                    Icon(
+                      Icons.check_circle_rounded,
+                      size: 16,
+                      color: t.mint,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   Flexible(
                     child: Text(
                       widget.message,
-                      style: t.labelMd.copyWith(color: t.butterLight),
+                      style: t.labelMd.copyWith(
+                        color: widget.textColor ?? t.butterLight,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                   ),

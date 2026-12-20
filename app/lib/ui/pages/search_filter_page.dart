@@ -10,7 +10,6 @@ import '../../domain/ledger/money.dart';
 import '../../domain/sync/app_terminology.dart';
 import '../theme/treazure_theme.dart';
 import '../widgets/filter_drawer_sheet.dart';
-import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/tactile_components.dart';
 import '../widgets/transaction_row.dart';
 import 'transaction_detail_page.dart';
@@ -20,13 +19,9 @@ sealed class _SearchListEntry {
 }
 
 final class _SearchDayHeaderEntry extends _SearchListEntry {
-  const _SearchDayHeaderEntry({
-    required this.headerLabel,
-    required this.summaryLabel,
-  });
+  const _SearchDayHeaderEntry(this.label);
 
-  final String headerLabel;
-  final String summaryLabel;
+  final String label;
 }
 
 final class _SearchTxRowEntry extends _SearchListEntry {
@@ -69,16 +64,12 @@ class _SearchFilterCache {
     required this.cacheKey,
     required this.results,
     required this.entries,
-    required this.expenseByCur,
-    required this.incomeByCur,
   });
 
   final int dataVersion;
   final String cacheKey;
   final List<TransactionViewItem> results;
   final List<_SearchListEntry> entries;
-  final Map<String, int> expenseByCur;
-  final Map<String, int> incomeByCur;
 }
 
 class _SearchFilterPageState extends State<SearchFilterPage> {
@@ -468,17 +459,8 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
           .where((item) => item.accountCurrency == _currency)
           .toList(growable: false);
     }
-    final expenseByCur = <String, int>{};
-    final incomeByCur = <String, int>{};
     final grouped = <String, List<TransactionViewItem>>{};
     for (final item in results) {
-      if (item.row.txType == TxType.expense) {
-        expenseByCur[item.accountCurrency] =
-            (expenseByCur[item.accountCurrency] ?? 0) + item.netExpenseAmount;
-      } else if (item.row.txType == TxType.income && !item.isRefund) {
-        incomeByCur[item.accountCurrency] =
-            (incomeByCur[item.accountCurrency] ?? 0) + item.row.amount;
-      }
       final dayKey = item.localDate.isNotEmpty
           ? item.localDate
           : localDateKey(item.row.occurredAtMs, item.row.tzOffsetMin);
@@ -487,35 +469,7 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
 
     final entries = <_SearchListEntry>[];
     for (final entry in grouped.entries) {
-      final dayExp = <String, int>{};
-      final dayInc = <String, int>{};
-      final refunds = <String, int>{};
-      for (final item in entry.value) {
-        if (item.row.txType == TxType.expense) {
-          dayExp[item.accountCurrency] =
-              (dayExp[item.accountCurrency] ?? 0) + item.netExpenseAmount;
-        } else if (item.isRefund) {
-          refunds[item.accountCurrency] =
-              (refunds[item.accountCurrency] ?? 0) + item.row.amount;
-        } else if (item.row.txType == TxType.income) {
-          dayInc[item.accountCurrency] =
-              (dayInc[item.accountCurrency] ?? 0) + item.row.amount;
-        }
-      }
-      final parts = <String>[
-        if (dayExp.isNotEmpty)
-          '支出 ${dayExp.entries.map((e) => formatMoney(e.value, currency: e.key)).join(" · ")}',
-        if (dayInc.isNotEmpty)
-          '收入 ${dayInc.entries.map((e) => formatMoney(e.value, currency: e.key)).join(" · ")}',
-        for (final e in refunds.entries)
-          '退款 ${formatMoney(e.value, currency: e.key)}',
-      ];
-      entries.add(
-        _SearchDayHeaderEntry(
-          headerLabel: formatDayHeaderWithWeekday(entry.key),
-          summaryLabel: parts.join(' · '),
-        ),
-      );
+      entries.add(_SearchDayHeaderEntry(formatDayHeaderWithWeekday(entry.key)));
       for (var i = 0; i < entry.value.length; i++) {
         entries.add(
           _SearchTxRowEntry(
@@ -532,8 +486,6 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
       cacheKey: cacheKey,
       results: List<TransactionViewItem>.unmodifiable(results),
       entries: List<_SearchListEntry>.unmodifiable(entries),
-      expenseByCur: Map<String, int>.unmodifiable(expenseByCur),
-      incomeByCur: Map<String, int>.unmodifiable(incomeByCur),
     );
   }
 
@@ -561,9 +513,6 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
         final cache = _resolveResults(c);
         final results = cache.results;
         final entries = cache.entries;
-        final expenseByCur = cache.expenseByCur;
-        final incomeByCur = cache.incomeByCur;
-        final pendingTotal = c.pendingTransactionCount;
         final actors = _multiBookSnapshot?.actors ?? c.activeActors;
 
         final typeLabel = _selectedTxTypes.isEmpty
@@ -607,28 +556,24 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // 顶栏：返回方钮 + 标题 + 共用筛选漏斗圆钮 + 右侧重置胶囊
+                        // 顶栏：圆形返回钮 + 标题 + 共用筛选漏斗圆钮 + 右侧重置胶囊（对齐 07 正式原型 2:320）
                         Row(
                           children: [
-                            InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () => Navigator.of(context).pop(),
-                              child: Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  color: t.surface,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
+                            SizedBox(
+                              width: 38,
+                              height: 38,
+                              child: TactileCard(
+                                radius: TreazureTheme.radiusPill,
+                                borderWidth: TreazureTheme.strokeHairline,
+                                showShadow: false,
+                                padding: EdgeInsets.zero,
+                                onTap: () => Navigator.of(context).pop(),
+                                child: Center(
+                                  child: Icon(
+                                    Icons.arrow_back_rounded,
+                                    size: 20,
                                     color: t.ink,
-                                    width: TreazureTheme.strokeRegular,
                                   ),
-                                  boxShadow: t.hardSm,
-                                ),
-                                child: Icon(
-                                  Icons.arrow_back_rounded,
-                                  size: 20,
-                                  color: t.ink,
                                 ),
                               ),
                             ),
@@ -640,6 +585,8 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
                               child: TactileCard(
                                 key: const Key('search_filter_drawer_button'),
                                 radius: TreazureTheme.radiusPill,
+                                borderWidth: TreazureTheme.strokeHairline,
+                                showShadow: false,
                                 backgroundColor: activeFilterCount > 0
                                     ? t.mint
                                     : t.surface,
@@ -657,89 +604,73 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            TactileButton(
+                            TactileCard(
                               key: const Key('search_reset_button'),
-                              label: '重置',
-                              compact: true,
-                              variant: TactileButtonVariant.secondary,
-                              onPressed: _resetFilters,
+                              radius: TreazureTheme.radiusPill,
+                              borderWidth: TreazureTheme.strokeHairline,
+                              showShadow: false,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 8,
+                              ),
+                              onTap: _resetFilters,
+                              child: Text('重置', style: t.labelMd),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 12),
 
-                        // 右上角探头罗小黑与嘿咻 + 搜索框（对齐 07 正式原型）
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(top: 42),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: t.surface,
-                                  borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(
-                                    color: t.ink,
-                                    width: TreazureTheme.strokeRegular,
+                        // 搜索框（对齐 07 正式原型 2:320）
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: t.surface,
+                            borderRadius: BorderRadius.circular(22),
+                            border: Border.all(
+                              color: t.ink,
+                              width: TreazureTheme.strokeRegular,
+                            ),
+                            boxShadow: t.hardMd,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.search_rounded, color: t.ink),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  key: const Key('search_filter_input'),
+                                  controller: _searchCtrl,
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: const InputDecoration(
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    filled: false,
+                                    hintText: '搜索备注、分类、账户、标签或成员…',
                                   ),
-                                  boxShadow: t.hardMd,
                                 ),
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.search_rounded, color: t.ink),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: TextField(
-                                        key: const Key('search_filter_input'),
-                                        controller: _searchCtrl,
-                                        onChanged: (_) => setState(() {}),
-                                        decoration: const InputDecoration(
-                                          border: InputBorder.none,
-                                          enabledBorder: InputBorder.none,
-                                          focusedBorder: InputBorder.none,
-                                          filled: false,
-                                          hintText: '搜索备注、分类、账户、标签或成员…',
-                                        ),
-                                      ),
+                              ),
+                              if (_searchCtrl.text.isNotEmpty)
+                                GestureDetector(
+                                  onTap: () =>
+                                      setState(() => _searchCtrl.clear()),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
                                     ),
-                                    if (_searchCtrl.text.isNotEmpty)
-                                      GestureDetector(
-                                        onTap: () =>
-                                            setState(() => _searchCtrl.clear()),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: t.surfaceSunken,
-                                            borderRadius: BorderRadius.circular(
-                                              999,
-                                            ),
-                                          ),
-                                          child: Text('清除', style: t.labelSm),
-                                        ),
-                                      ),
-                                  ],
+                                    decoration: BoxDecoration(
+                                      color: t.surfaceSunken,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text('清除', style: t.labelSm),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            const Positioned(
-                              top: 0,
-                              right: 10,
-                              child: IgnorePointer(
-                                child: LuoIllustration(
-                                  asset: LuoAsset.luoXiaoheiSearchPeek,
-                                  width: 108,
-                                  height: 62,
-                                ),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 12),
 
@@ -785,13 +716,6 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
                                 selectedBg: t.lavenderSoft,
                                 onTap: () => _openFilterDrawer(c),
                               ),
-                            if (_onlyPending || pendingTotal > 0)
-                              _FilterPill(
-                                label: '待同步 ($pendingTotal)',
-                                selected: _onlyPending,
-                                selectedBg: t.coralSoft,
-                                onTap: () => _openFilterDrawer(c),
-                              ),
                             if (_currency != null)
                               _FilterPill(
                                 label: '$_currency ✕',
@@ -809,63 +733,6 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
                           ],
                         ),
                         const SizedBox(height: 12),
-
-                        // 奶油黄统计摘要条
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 11,
-                          ),
-                          decoration: BoxDecoration(
-                            color: t.butter,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: t.ink,
-                              width: TreazureTheme.strokeRegular,
-                            ),
-                            boxShadow: t.hardSm,
-                          ),
-                          child: Row(
-                            children: [
-                              Text(
-                                '共找到 ${results.length} 笔账单',
-                                style: t.labelLg.copyWith(color: t.onAccentInk),
-                              ),
-                              const Spacer(),
-                              if (expenseByCur.isNotEmpty)
-                                Flexible(
-                                  child: Text(
-                                    c.privacyMasked
-                                        ? '支出 ****'
-                                        : '支出 ${expenseByCur.entries.map((e) => formatMoney(e.value, currency: e.key)).join(" · ")}',
-                                    style: t.labelMd.copyWith(
-                                      color: t.onAccentInk,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                    textAlign: TextAlign.right,
-                                  ),
-                                )
-                              else if (incomeByCur.isNotEmpty)
-                                Flexible(
-                                  child: Text(
-                                    c.privacyMasked
-                                        ? '收入 ****'
-                                        : '收入 ${incomeByCur.entries.map((e) => formatMoney(e.value, currency: e.key)).join(" · ")}',
-                                    style: t.labelMd.copyWith(
-                                      color: t.onAccentInk,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                    textAlign: TextAlign.right,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 10),
                       ],
                     ),
                   ),
@@ -884,23 +751,13 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
                 if (_loadingMultiBook && _multiBookSnapshot == null)
                   const SliverToBoxAdapter(child: LinearProgressIndicator())
                 else if (results.isEmpty)
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-                    sliver: SliverToBoxAdapter(
-                      child: TactileCard(
-                        child: Column(
-                          children: [
-                            const LuoIllustration(
-                              asset: LuoAsset.luoXiaoheiSit,
-                              width: 72,
-                              height: 72,
-                            ),
-                            const SizedBox(height: 8),
-                            Text('没有找到匹配的账单', style: t.headlineSm),
-                            const SizedBox(height: 4),
-                            Text('换个关键词或放宽筛选条件试试', style: t.bodySm),
-                          ],
-                        ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 36, 16, 28),
+                      child: Text(
+                        '没有找到匹配账单',
+                        style: t.labelLg.copyWith(color: t.inkSoft),
+                        textAlign: TextAlign.center,
                       ),
                     ),
                   )
@@ -912,31 +769,10 @@ class _SearchFilterPageState extends State<SearchFilterPage> {
                       itemBuilder: (context, i) {
                         final entry = entries[i];
                         switch (entry) {
-                          case _SearchDayHeaderEntry(
-                            :final headerLabel,
-                            :final summaryLabel,
-                          ):
+                          case _SearchDayHeaderEntry(:final label):
                             return Padding(
                               padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
-                              child: Row(
-                                children: [
-                                  Text(headerLabel, style: t.labelLg),
-                                  const SizedBox(width: 8),
-                                  if (summaryLabel.isNotEmpty)
-                                    Expanded(
-                                      child: Text(
-                                        c.privacyMasked ? '****' : summaryLabel,
-                                        style: t.labelSm.copyWith(
-                                          color: t.inkSoft,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                        textAlign: TextAlign.right,
-                                      ),
-                                    ),
-                                ],
-                              ),
+                              child: Text(label, style: t.labelLg),
                             );
                           case _SearchTxRowEntry(
                             :final item,

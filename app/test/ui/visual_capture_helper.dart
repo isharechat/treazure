@@ -265,11 +265,7 @@ class VisualMemDbManager extends LocalDatabaseManager {
 
 /// 构建全内存、零真实数据库访问的合成账本控制器。
 Future<
-  ({
-    TreazureController controller,
-    VisualMemDbManager manager,
-    Directory dir,
-  })
+  ({TreazureController controller, VisualMemDbManager manager, Directory dir})
 >
 buildVisualCaptureController() async {
   final dir = Directory.systemTemp.createTempSync('treazure_visual_capture_');
@@ -413,10 +409,7 @@ Widget buildVisualCaptureApp({
           return child ?? const SizedBox.shrink();
         }
         return DefaultTextStyle.merge(
-          style: TextStyle(
-            fontFamily: family,
-            fontFamilyFallback: [family],
-          ),
+          style: TextStyle(fontFamily: family, fontFamilyFallback: [family]),
           child: child,
         );
       },
@@ -436,6 +429,20 @@ Future<File?> captureVisualPngIfEnabled(
 }) async {
   if (!kVisualCaptureEnabled) return null;
 
+  final officialAssets = find.byWidgetPredicate(
+    (widget) =>
+        widget is Image &&
+        widget.image is AssetImage &&
+        (widget.image as AssetImage).assetName.startsWith(
+          'assets/theme/official/',
+        ),
+  );
+  await tester.runAsync(() async {
+    for (final element in officialAssets.evaluate()) {
+      await precacheImage((element.widget as Image).image, element);
+    }
+  });
+  await tester.pump();
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(boundaryKey),
   );

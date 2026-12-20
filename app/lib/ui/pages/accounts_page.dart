@@ -52,13 +52,7 @@ class AccountsPage extends StatefulWidget {
 }
 
 class _AccountsPageState extends State<AccountsPage> {
-  static const List<String> _displayOrder = [
-    'CREDIT',
-    'EWALLET',
-    'DEBIT',
-    'CASH',
-    'INVEST',
-  ];
+  static const List<String> _displayOrder = ['CREDIT', 'FUNDS', 'INVEST'];
 
   /// `null` 表示默认「我的账户」；非空表示正在只读查看对应成员的已共享账户。
   String? _selectedMemberId;
@@ -84,7 +78,7 @@ class _AccountsPageState extends State<AccountsPage> {
 
   IconData _iconForType(String accountType) => switch (accountType) {
     'EWALLET' => Icons.account_balance_wallet_rounded,
-    'DEBIT' => Icons.savings_rounded,
+    'DEBIT' => Icons.credit_card_outlined,
     'CREDIT' => Icons.credit_card_rounded,
     'CASH' => Icons.payments_rounded,
     'INVEST' => Icons.trending_up_rounded,
@@ -434,7 +428,6 @@ class _AccountsPageState extends State<AccountsPage> {
                 accountType: acc.accountType,
                 currency: acc.currency,
                 balance: acc.balance,
-                initialBalance: acc.initialBalance,
                 includeInNet: acc.includeInNet,
                 ownAccount: null,
               ),
@@ -469,7 +462,6 @@ class _AccountsPageState extends State<AccountsPage> {
                 accountType: acc.accountType,
                 currency: acc.currency,
                 balance: ownBalances[acc.id] ?? acc.initialBalance,
-                initialBalance: acc.initialBalance,
                 includeInNet: acc.includeInNet,
                 ownAccount: acc,
               ),
@@ -479,10 +471,14 @@ class _AccountsPageState extends State<AccountsPage> {
         final effectiveReadOnly = isMemberView || ownReadOnly;
         final canManageVisibleAccounts = !isMemberView && canManageOwn;
 
-        // 按 5 大账户类型分组
+        // 资产首页合并现金、储蓄卡与电子钱包，编辑页仍使用各自类型。
         final byType = <String, List<_AccountDisplayItem>>{};
         for (final item in displayItems) {
-          byType.putIfAbsent(item.accountType, () => []).add(item);
+          final group = switch (item.accountType) {
+            'CREDIT' || 'INVEST' => item.accountType,
+            _ => 'FUNDS',
+          };
+          byType.putIfAbsent(group, () => []).add(item);
         }
 
         final scopeKey = selectedMember?.userId ?? 'self';
@@ -596,6 +592,7 @@ class _AccountsPageState extends State<AccountsPage> {
                           key: ValueKey('accounts_hero_scope_$scopeKey'),
                           child: NotchedMascotHeroCard(
                             key: const Key('accounts_hero_card'),
+                            mascot: OfficialHeroMascot.accounts,
                             readOnly: effectiveReadOnly,
                             backgroundColor: t.butter,
                             padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
@@ -641,8 +638,10 @@ class _AccountsPageState extends State<AccountsPage> {
                                 ),
                                 Text(
                                   isMemberView
-                                      ? '${selectedMember.displayName} · 已共享净资产 ($primaryCurrency)'
-                                      : '净资产 ($primaryCurrency)',
+                                      ? '${selectedMember.displayName} · 已共享净资产'
+                                      : (otherCurrencies.isNotEmpty
+                                            ? '净资产 ($primaryCurrency)'
+                                            : '净资产'),
                                   textAlign: TextAlign.center,
                                   style: t.labelSm.copyWith(
                                     color: effectiveReadOnly
@@ -1014,14 +1013,17 @@ class _AccountsPageState extends State<AccountsPage> {
                                       'accounts_group_${scopeKey}_$type',
                                     ),
                                     type: type,
-                                    title: accountTypeLabel(type),
+                                    title: type == 'FUNDS'
+                                        ? '资金'
+                                        : accountTypeLabel(type),
                                     items: byType[type]!,
                                     masked: masked,
                                     readOnly: effectiveReadOnly,
                                     canManage: canManageVisibleAccounts,
                                     isMemberView: isMemberView,
-                                    badgeBg: _badgeBgForType(t, type),
-                                    icon: _iconForType(type),
+                                    badgeBgForType: (type) =>
+                                        _badgeBgForType(t, type),
+                                    iconForType: _iconForType,
                                     controller: widget.controller,
                                     onTapItem: (item) {
                                       if (isMemberView) {
@@ -1070,7 +1072,6 @@ class _AccountDisplayItem {
     required this.accountType,
     required this.currency,
     required this.balance,
-    required this.initialBalance,
     required this.includeInNet,
     required this.ownAccount,
   });
@@ -1080,7 +1081,6 @@ class _AccountDisplayItem {
   final String accountType;
   final String currency;
   final int balance;
-  final int initialBalance;
   final bool includeInNet;
   final Account? ownAccount;
 }
@@ -1116,13 +1116,27 @@ class _ScopeSwitcherPill extends StatelessWidget {
               borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
               border: Border.all(
                 color: t.ink,
-                width: TreazureTheme.strokeRegular,
+                width: TreazureTheme.strokeHairline,
               ),
-              boxShadow: t.hardSm,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: t.butter,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.person_outline_rounded,
+                      size: 14,
+                      color: t.onAccentInk,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 Flexible(
                   child: Text(
                     label,
@@ -1267,8 +1281,8 @@ class _AccountTypeGroupCard extends StatelessWidget {
     required this.readOnly,
     required this.canManage,
     required this.isMemberView,
-    required this.badgeBg,
-    required this.icon,
+    required this.badgeBgForType,
+    required this.iconForType,
     required this.controller,
     required this.onTapItem,
   });
@@ -1280,8 +1294,8 @@ class _AccountTypeGroupCard extends StatelessWidget {
   final bool readOnly;
   final bool canManage;
   final bool isMemberView;
-  final Color badgeBg;
-  final IconData icon;
+  final Color Function(String) badgeBgForType;
+  final IconData Function(String) iconForType;
   final TreazureController controller;
   final ValueChanged<_AccountDisplayItem> onTapItem;
 
@@ -1322,11 +1336,23 @@ class _AccountTypeGroupCard extends StatelessWidget {
                     alignment: WrapAlignment.end,
                     children: [
                       for (final entry in subtotalsByCurrency.entries)
-                        MoneyText(
-                          minorUnits: entry.value,
-                          currency: entry.key,
-                          size: MoneySize.sm,
-                          color: entry.value < 0 ? t.coralInk : t.inkSoft,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '合计 ',
+                              style: t.labelSm.copyWith(
+                                color: t.ink,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            MoneyText(
+                              minorUnits: entry.value,
+                              currency: entry.key,
+                              size: MoneySize.sm,
+                              color: t.ink,
+                            ),
+                          ],
                         ),
                     ],
                   ),
@@ -1346,8 +1372,8 @@ class _AccountTypeGroupCard extends StatelessWidget {
               readOnly: readOnly,
               canManage: canManage,
               isMemberView: isMemberView,
-              badgeBg: badgeBg,
-              icon: icon,
+              badgeBg: badgeBgForType(items[i].accountType),
+              icon: iconForType(items[i].accountType),
               isCreditGroup: type == 'CREDIT',
               controller: controller,
               onTap: () => onTapItem(items[i]),
@@ -1403,8 +1429,8 @@ class _AccountRow extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  width: 38,
-                  height: 38,
+                  width: 52,
+                  height: 52,
                   decoration: BoxDecoration(
                     color: readOnly ? t.readOnlySurface : badgeBg,
                     borderRadius: BorderRadius.circular(12),
@@ -1454,22 +1480,6 @@ class _AccountRow extends StatelessWidget {
                                   color: const Color(0xFF3A2416),
                                 ),
                               ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text('${item.currency} · 期初 ', style: t.bodySm),
-                          if (masked)
-                            Text('****', style: t.bodySm)
-                          else
-                            MoneyText(
-                              minorUnits: item.initialBalance,
-                              currency: item.currency,
-                              size: MoneySize.sm,
-                              color: t.inkSoft,
                             ),
                         ],
                       ),
@@ -1571,9 +1581,8 @@ class _CircleIconAction extends StatelessWidget {
                 shape: BoxShape.circle,
                 border: Border.all(
                   color: borderColor ?? t.ink,
-                  width: TreazureTheme.strokeRegular,
+                  width: TreazureTheme.strokeHairline,
                 ),
-                boxShadow: showShadow ? t.hardSm : const [],
               ),
               child: Icon(icon, size: 19, color: foregroundColor ?? t.ink),
             ),
@@ -1703,22 +1712,30 @@ class _CreditLimitLine extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-          child: Stack(
-            children: [
-              Container(height: 6, color: t.divider),
-              FractionallySizedBox(
+        Container(
+          height: 8,
+          decoration: BoxDecoration(
+            color: t.surfaceSunken,
+            borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
+            border: Border.all(
+              color: t.ink.withValues(alpha: 0.65),
+              width: 1.0,
+            ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
                 widthFactor: fraction,
                 child: Container(
-                  height: 6,
-                  color: over ? t.coralInk : t.mintInk,
+                  color: over ? t.coralInk : t.coral,
                 ),
               ),
-            ],
+            ),
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 5),
         Row(
           children: [
             Flexible(
@@ -1735,10 +1752,10 @@ class _CreditLimitLine extends StatelessWidget {
             Flexible(
               child: Text(
                 masked
-                    ? '可用 ****'
+                    ? '可用：****'
                     : over
                     ? '已用 ${formatMoney(used, currency: item.currency)} · 超出额度'
-                    : '可用 ${formatMoney(available, currency: item.currency)}',
+                    : '可用：${formatMoney(available, currency: item.currency)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.right,

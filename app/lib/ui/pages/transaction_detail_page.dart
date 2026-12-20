@@ -229,21 +229,18 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
 
     final isOthersRecord =
         row.createdBy != null && row.createdBy != c.currentUserId;
-    final scopeHint = item.isRefund
-        ? '仅删除这笔退款记录，不会删除关联原账单；原账单净支出与账户余额会同步重算。'
-        : (item.hasRefund
-              ? '仅删除这笔原账单，不会删除已关联的退款记录；账户余额会同步重算。'
-              : '仅删除这笔账单，删除后将从流水中移除并重算账户余额。');
     final ok = await showCriticalConfirmDialog(
       context,
-      title: isOthersRecord ? '确认删除他人记的$noun？' : '确认删除这笔$noun？',
+      title: isOthersRecord
+          ? '确认删除他人记的$noun？'
+          : item.isRefund
+          ? '确认删除这笔退款记录？'
+          : '确认删除这条账单吗？',
       confirmLabel: '确认删除',
-      cancelLabel: '先不删',
-      body: Text(
-        isOthersRecord
-            ? '这笔$noun由「${row.createdByName ?? '成员'}」记录。$scopeHint 其他成员也会看到变化。'
-            : scopeHint,
-      ),
+      cancelLabel: '取消',
+      body: isOthersRecord
+          ? Text('这笔$noun由「${row.createdByName ?? '成员'}」记录。其他成员也会看到变化。')
+          : null,
     );
     if (!ok || !mounted || _deleting || c.activeBookId != row.bookId) return;
     setState(() => _deleting = true);
@@ -354,16 +351,7 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
             ? c.originalTransactionForRefund(item)
             : null;
 
-        final offsetMin =
-            row.tzOffsetMin ?? DateTime.now().timeZoneOffset.inMinutes;
-        final local = DateTime.fromMillisecondsSinceEpoch(row.occurredAtMs);
-        final timeStr = formatDateTimeShort(
-          row.occurredAtMs,
-          tzOffsetMin: offsetMin,
-        );
-        final tzLabel = offsetMin == local.timeZoneOffset.inMinutes
-            ? ''
-            : ' (UTC${offsetMin < 0 ? '-' : '+'}${offsetMin.abs() ~/ 60}:${(offsetMin.abs() % 60).toString().padLeft(2, '0')})';
+        final formattedTime = _formatTransactionTime(row);
         final description = [
           if (row.note?.trim().isNotEmpty == true) row.note!.trim(),
           for (final tag in item.tagsList) '#$tag',
@@ -634,9 +622,19 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
                                     '默认账本',
                               ),
                               _DetailRow(
-                                label: isRefund ? '到账时间' : '交易时间',
-                                value: '$timeStr$tzLabel',
+                                label: isRefund ? '到账时间' : '时间',
+                                value: formattedTime,
                               ),
+                              if (isRefund &&
+                                  relatedOriginal != null &&
+                                  !relatedOriginal.row.isDeleted)
+                                _DetailRow(
+                                  key: const Key('tx_detail_original_time'),
+                                  label: '原账单时间',
+                                  value: _formatTransactionTime(
+                                    relatedOriginal.row,
+                                  ),
+                                ),
                               _DetailRow(label: '记录人', value: actorDisplay),
                               if (item.hasRefund)
                                 _DetailRow(
@@ -771,7 +769,10 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
                               child: TactileButton(
                                 key: const Key('tx_detail_refund_button'),
                                 label: '记退款',
-                                variant: TactileButtonVariant.butter,
+                                variant: TactileButtonVariant.gold,
+                                backgroundColor: t.isDark
+                                    ? null
+                                    : const Color(0xFFF6D972),
                                 expanded: true,
                                 subtle: true,
                                 onPressed: () => _openRefundSheet(item),
@@ -812,6 +813,9 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
                               key: const Key('tx_detail_delete_button'),
                               label: isRefund ? '删除退款' : '删除账单',
                               variant: TactileButtonVariant.danger,
+                              backgroundColor: t.isDark
+                                  ? null
+                                  : const Color(0xFFFDF3F0),
                               expanded: true,
                               subtle: true,
                               onPressed: () => _deleteTx(item),
@@ -892,8 +896,28 @@ class _SquareIconButton extends StatelessWidget {
   }
 }
 
+String _formatTransactionTime(LedgerTransaction row) {
+  final offsetMin = row.tzOffsetMin ?? DateTime.now().timeZoneOffset.inMinutes;
+  final local = DateTime.fromMillisecondsSinceEpoch(row.occurredAtMs);
+  final transactionYear = DateTime.fromMillisecondsSinceEpoch(
+    row.occurredAtMs + offsetMin * Duration.millisecondsPerMinute,
+    isUtc: true,
+  ).year;
+  final currentYear = DateTime.now()
+      .toUtc()
+      .add(Duration(minutes: offsetMin))
+      .year;
+  final timeStr = transactionYear == currentYear
+      ? formatMonthDayTime(row.occurredAtMs, tzOffsetMin: offsetMin)
+      : formatDateTimeShort(row.occurredAtMs, tzOffsetMin: offsetMin);
+  final tzLabel = offsetMin == local.timeZoneOffset.inMinutes
+      ? ''
+      : ' (UTC${offsetMin < 0 ? '-' : '+'}${offsetMin.abs() ~/ 60}:${(offsetMin.abs() % 60).toString().padLeft(2, '0')})';
+  return '$timeStr$tzLabel';
+}
+
 class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
+  const _DetailRow({super.key, required this.label, required this.value});
 
   final String label;
   final String value;

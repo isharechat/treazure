@@ -338,41 +338,90 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(title, style: t.headlineMd),
-                      const SizedBox(height: 8),
-                      for (final acc in activeAccs)
-                        ListTile(
-                          leading: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: _accountBadgeBgForType(t, acc.accountType),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: t.ink,
-                                width: TreazureTheme.strokeHairline,
+                      Row(
+                        children: [
+                          Expanded(child: Text(title, style: t.headlineMd)),
+                          if (!forTransfer && current != null)
+                            Container(
+                              key: const Key('tx_account_picker_selected_pill'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.isDark
+                                    ? t.pillBackground(t.mint)
+                                    : t.mint.withValues(alpha: 0.35),
+                                borderRadius: BorderRadius.circular(
+                                  TreazureTheme.radiusPill,
+                                ),
+                                border: Border.all(
+                                  color: t.mintInk.withValues(alpha: 0.45),
+                                  width: 1,
+                                ),
+                              ),
+                              child: Text(
+                                '已选',
+                                style: t.labelSm.copyWith(color: t.mintInk),
                               ),
                             ),
-                            child: Icon(
-                              _accountIconForType(acc.accountType),
-                              size: 16,
-                              color: t.onAccentInk,
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      for (final acc in activeAccs)
+                        Container(
+                          key: Key('tx_account_picker_item_${acc.id}'),
+                          decoration: BoxDecoration(
+                            color: acc.id == current
+                                ? (forTransfer
+                                      ? t.surfaceSunken
+                                      : (t.isDark
+                                            ? t.mint.withValues(alpha: 0.14)
+                                            : t.mint.withValues(alpha: 0.18)))
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: ListTile(
+                              leading: Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: _accountBadgeBgForType(
+                                    t,
+                                    acc.accountType,
+                                  ),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: t.ink,
+                                    width: TreazureTheme.strokeHairline,
+                                  ),
+                                ),
+                                child: Icon(
+                                  _accountIconForType(acc.accountType),
+                                  size: 16,
+                                  color: t.onAccentInk,
+                                ),
+                              ),
+                              title: Text('${acc.name} (${acc.currency})'),
+                              subtitle: Text(
+                                masked
+                                    ? '余额 ****'
+                                    : '余额 ${formatMoney(balances[acc.id] ?? acc.initialBalance, currency: acc.currency)}',
+                                style: t.labelSm.copyWith(color: t.inkSoft),
+                              ),
+                              trailing: acc.id == current
+                                  ? Icon(
+                                      forTransfer
+                                          ? Icons.check_rounded
+                                          : Icons.check_circle_rounded,
+                                      color: forTransfer ? t.ink : t.mintInk,
+                                    )
+                                  : null,
+                              onTap: () => Navigator.of(ctx).pop(acc.id),
                             ),
                           ),
-                          title: Text('${acc.name} (${acc.currency})'),
-                          subtitle: Text(
-                            masked
-                                ? '余额 ****'
-                                : '余额 ${formatMoney(balances[acc.id] ?? acc.initialBalance, currency: acc.currency)}',
-                            style: t.labelSm.copyWith(color: t.inkSoft),
-                          ),
-                          trailing: acc.id == current
-                              ? Icon(
-                                  Icons.check_circle_rounded,
-                                  color: t.mintInk,
-                                )
-                              : null,
-                          onTap: () => Navigator.of(ctx).pop(acc.id),
                         ),
                     ],
                   ),
@@ -511,21 +560,18 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
 
     final targetAccountId = _activeFromAccountId;
     final fromAcc = _findAccount(targetAccountId);
-    if (fromAcc == null) {
-      _errorText = _txType == TxType.transfer ? '请选择转出账户' : '请先选择一个账户';
-      return;
-    }
-
     int? toAmount;
     if (_txType == TxType.transfer) {
-      if (_transferToAccountId == null) {
-        _errorText = '请选择转入账户';
+      final toAcc = _findAccount(_transferToAccountId);
+      if (fromAcc == null ||
+          toAcc == null ||
+          _transferFromAccountId == _transferToAccountId) {
+        _errorText = '请选择不同的转出和转入账户';
         return;
       }
-      if (_transferToAccountId == _transferFromAccountId) {
-        _errorText = '转入账户不能与转出账户相同';
-        return;
-      }
+    } else if (fromAcc == null) {
+      _errorText = '请先选择一个账户';
+      return;
     }
 
     final amount = evaluateAmountExpression(
@@ -635,7 +681,12 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
         await writeBill();
       }
       if (mounted && ModalRoute.isCurrentOf(context) == true) {
-        showTreazureToast(context, ex == null ? '已保存这笔账' : '已更新这笔账');
+        if (ex == null &&
+            (_txType == TxType.expense || _txType == TxType.transfer)) {
+          showTreazureSavedToast(context);
+        } else {
+          showTreazureToast(context, ex == null ? '已保存这笔账' : '已更新这笔账');
+        }
         Navigator.of(context).pop(true);
       }
     } on LedgerValidationException catch (e) {
@@ -836,7 +887,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
               ),
               const SizedBox(height: 8),
 
-              // 备注（左，含小票添加入口）+ 金额（右）同行（支出 / 收入 / 转账共用）
+              // 备注（左，含小票添加入口）+ 金额（右）同行（支出 / 收入 / 转账共用，对齐 05 正式原型）
               Container(
                 key: const Key('tx_note_amount_row'),
                 padding: const EdgeInsets.symmetric(
@@ -845,10 +896,10 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                 ),
                 decoration: BoxDecoration(
                   color: t.surface,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: t.ink,
-                    width: TreazureTheme.strokeRegular,
+                    color: t.divider,
+                    width: TreazureTheme.strokeHairline,
                   ),
                 ),
                 child: Row(
@@ -892,7 +943,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                                 focusedBorder: InputBorder.none,
                                 filled: false,
                                 hintText: _receipt == null
-                                    ? '添加备注…'
+                                    ? '备注（选填）'
                                     : '已附小票 · 备注…',
                               ),
                             ),
@@ -1722,6 +1773,7 @@ class _CategoryGridTile extends StatelessWidget {
     required this.candyColor,
     required this.selected,
     required this.onTap,
+    this.isSubCategory = false,
   });
 
   final Key iconKey;
@@ -1730,10 +1782,20 @@ class _CategoryGridTile extends StatelessWidget {
   final Color candyColor;
   final bool selected;
   final VoidCallback? onTap;
+  final bool isSubCategory;
 
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
+    final bgColor = selected
+        ? t.mint
+        : (isSubCategory ? t.surface : candyColor);
+    final borderColor = selected
+        ? t.mintInk
+        : (isSubCategory ? t.divider : t.ink);
+    final iconColor = selected
+        ? t.onAccentInk
+        : (isSubCategory ? t.ink : t.onAccentInk);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -1747,23 +1809,20 @@ class _CategoryGridTile extends StatelessWidget {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: selected ? t.butter : candyColor,
+                color: bgColor,
                 borderRadius: BorderRadius.circular(13),
                 border: Border.all(
-                  color: t.ink,
-                  width: selected
-                      ? TreazureTheme.strokeRegular
-                      : TreazureTheme.strokeHairline,
+                  color: borderColor,
+                  width: selected ? 1.5 : TreazureTheme.strokeHairline,
                 ),
-                boxShadow: selected ? t.hardSm : const [],
               ),
-              child: Icon(icon, size: 20, color: t.onAccentInk),
+              child: Icon(icon, size: 20, color: iconColor),
             ),
             const SizedBox(height: 4),
             Text(
               label,
               style: t.labelSm.copyWith(
-                color: selected ? t.ink : t.inkSoft,
+                color: selected ? t.mintInk : t.ink,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               ),
               maxLines: 1,
@@ -1826,7 +1885,7 @@ class _SubCategoryBubble extends StatelessWidget {
                 color: t.surfaceSunken,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: t.ink,
+                  color: t.divider,
                   width: TreazureTheme.strokeHairline,
                 ),
               ),
@@ -1863,6 +1922,7 @@ class _SubCategoryBubble extends StatelessWidget {
                                       selected:
                                           selectedSubId ==
                                           subCats[r * columns + col].id,
+                                      isSubCategory: true,
                                       onTap: readOnly
                                           ? null
                                           : () => onSelectSub(
@@ -1891,7 +1951,7 @@ class _SubCategoryBubble extends StatelessWidget {
                 key: const Key('tx_sub_category_pointer'),
                 painter: _BubblePointerPainter(
                   fillColor: t.surfaceSunken,
-                  borderColor: t.ink,
+                  borderColor: t.divider,
                   strokeWidth: TreazureTheme.strokeHairline,
                 ),
               ),

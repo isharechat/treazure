@@ -1676,8 +1676,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 240));
 
     expect(find.text('确认删除这笔退款记录？'), findsOneWidget);
-    expect(find.textContaining('仅删除这笔退款记录，不会删除关联原账单'), findsOneWidget);
-    await tester.tap(find.text('先不删'));
+    expect(find.textContaining('仅删除这笔退款记录，不会删除关联原账单'), findsNothing);
+    await tester.tap(find.text('取消'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
     expect(env.controller.activeTransactions, hasLength(3));
@@ -1835,7 +1835,7 @@ void main() {
     );
     expect(find.text('仅一级分类消费'), findsOneWidget);
     expect(find.text('最后修改'), findsNothing);
-    expect(find.text('交易时间'), findsOneWidget);
+    expect(find.text('时间'), findsOneWidget);
     expect(
       env.controller.transactionViewById(topOnlyTxId)!.row.updatedAtMs,
       greaterThan(0),
@@ -1855,7 +1855,17 @@ void main() {
 
     expect(find.byType(LuoIllustration), findsNothing);
     expect(find.text('最后修改'), findsNothing);
-    expect(find.text('交易时间'), findsOneWidget);
+    expect(find.text('时间'), findsOneWidget);
+    final origTimeRowFinder = find.ancestor(
+      of: find.text('时间'),
+      matching: find.byType(Row),
+    );
+    final origTimeValue = tester
+        .widgetList<Text>(
+          find.descendant(of: origTimeRowFinder, matching: find.byType(Text)),
+        )
+        .last
+        .data!;
     expect(
       tester
           .widget<Text>(find.byKey(const Key('tx_detail_summary_category')))
@@ -1898,7 +1908,7 @@ void main() {
     expect(find.byKey(Key('detail_related_tx_$refundTxId')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // 3. 退款详情页：同样为横向顶卡（一级 + 二级）、无装饰插画、无「最后修改」、右侧金额灰色无加号、下方保留关联原账单行
+    // 3. 退款详情页：同样为横向顶卡（一级 + 二级）、无装饰插画、无「最后修改」、右侧金额灰色无加号、原账单时间与原详情一致、下方保留关联原账单行
     await tester.pumpWidget(
       _app(
         TransactionDetailPage(
@@ -1912,6 +1922,16 @@ void main() {
     expect(find.byType(LuoIllustration), findsNothing);
     expect(find.text('最后修改'), findsNothing);
     expect(find.text('到账时间'), findsOneWidget);
+    final refundOrigTimeRow = find.byKey(const Key('tx_detail_original_time'));
+    expect(refundOrigTimeRow, findsOneWidget);
+    expect(
+      find.descendant(of: refundOrigTimeRow, matching: find.text('原账单时间')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: refundOrigTimeRow, matching: find.text(origTimeValue)),
+      findsOneWidget,
+    );
     expect(
       env.controller.transactionViewById(refundTxId)!.row.updatedAtMs,
       greaterThan(0),

@@ -141,7 +141,7 @@ class _StatsPageState extends State<StatsPage> {
   final ValueNotifier<int?> _selectedBucketNotifier = ValueNotifier<int?>(null);
   final ValueNotifier<Set<String>> _expandedGroupsNotifier =
       ValueNotifier<Set<String>>(const <String>{});
-  bool _initializedExpansion = false;
+  final _rankingAnchor = GlobalKey();
   _StatsComputedData? _computedCache;
 
   @override
@@ -302,7 +302,7 @@ class _StatsPageState extends State<StatsPage> {
 
   void _resetSelectionState() {
     _selectedBucketNotifier.value = null;
-    _initializedExpansion = false;
+    _expandedGroupsNotifier.value = const <String>{};
   }
 
   Future<void> _pickCustomRange() async {
@@ -887,14 +887,6 @@ class _StatsPageState extends State<StatsPage> {
         final stats = _resolveStatsData(c);
         final isBreakdownExpense = stats.breakdownType == TxType.expense;
 
-        if (!_initializedExpansion && stats.groups.isNotEmpty) {
-          _expandedGroupsNotifier.value = {stats.groups.first.key};
-          _initializedExpansion = true;
-        } else if (!_initializedExpansion) {
-          _expandedGroupsNotifier.value = const <String>{};
-          _initializedExpansion = true;
-        }
-
         final periodSummaryText = switch (_period) {
           _StatsPeriod.month => '$_year年$_month月',
           _StatsPeriod.year => '$_year年',
@@ -949,6 +941,8 @@ class _StatsPageState extends State<StatsPage> {
                           child: TactileCard(
                             key: const Key('stats_back_button'),
                             radius: TreazureTheme.radiusPill,
+                            borderWidth: TreazureTheme.strokeHairline,
+                            showShadow: false,
                             padding: EdgeInsets.zero,
                             onTap: _handleBack,
                             child: Center(
@@ -974,6 +968,8 @@ class _StatsPageState extends State<StatsPage> {
                           child: TactileCard(
                             key: const Key('stats_date_filter_button'),
                             radius: TreazureTheme.radiusPill,
+                            borderWidth: TreazureTheme.strokeHairline,
+                            showShadow: false,
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             onTap: _openDateFilterSheet,
                             child: Row(
@@ -1033,6 +1029,8 @@ class _StatsPageState extends State<StatsPage> {
                                 child: TactileCard(
                                   key: const Key('stats_filter_drawer_button'),
                                   radius: TreazureTheme.radiusPill,
+                                  borderWidth: TreazureTheme.strokeHairline,
+                                  showShadow: false,
                                   backgroundColor: activeFilterCount > 0
                                       ? t.mint
                                       : t.surface,
@@ -1179,6 +1177,21 @@ class _StatsPageState extends State<StatsPage> {
                   currency: stats.activeCurrency,
                   groups: stats.groups,
                   isEmpty: stats.isBreakdownEmpty,
+                  onSelectGroup: (group) {
+                    _expandedGroupsNotifier.value = {
+                      ..._expandedGroupsNotifier.value,
+                      group.key,
+                    };
+                    final rankContext = _rankingAnchor.currentContext;
+                    if (rankContext != null) {
+                      Scrollable.ensureVisible(
+                        rankContext,
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 180),
+                      );
+                    }
+                  },
                   onToggleType: (nextType) {
                     if (stats.breakdownType == nextType) return;
                     _resetSelectionState();
@@ -1229,23 +1242,7 @@ class _StatsPageState extends State<StatsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '分类排行',
-                              style: t.headlineSm,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '点击子类查看明细',
-                            style: t.bodySm.copyWith(color: t.inkSoft),
-                          ),
-                        ],
-                      ),
+                      Text('分类排行', key: _rankingAnchor, style: t.headlineSm),
                       const SizedBox(height: 12),
                       if (stats.groups.isEmpty)
                         Padding(
@@ -1573,6 +1570,7 @@ class _CompactBalanceSummaryCard extends StatelessWidget {
         ? 0.0
         : (expenseRatioPercent!.clamp(0, 100) / 100.0);
     return NotchedMascotHeroCard(
+      mascot: OfficialHeroMascot.stats,
       backgroundColor: t.butter,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       child: Column(
@@ -1752,6 +1750,7 @@ class _CategoryBreakdownCard extends StatelessWidget {
     required this.groups,
     required this.isEmpty,
     required this.onToggleType,
+    required this.onSelectGroup,
   });
 
   final int breakdownType;
@@ -1760,12 +1759,13 @@ class _CategoryBreakdownCard extends StatelessWidget {
   final List<_CategoryGroupStat> groups;
   final bool isEmpty;
   final ValueChanged<int> onToggleType;
+  final ValueChanged<_CategoryGroupStat> onSelectGroup;
 
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
     final isExpense = breakdownType == TxType.expense;
-    final centerTitle = isExpense ? '净支出' : '总收入';
+    final centerTitle = isExpense ? '总支出' : '总收入';
     final emptyLabel = isExpense ? '支出' : '收入';
 
     return TactileCard(
@@ -1887,7 +1887,7 @@ class _CategoryBreakdownCard extends StatelessWidget {
                             _BreakdownLegendItem(
                               group: previewGroups[i],
                               totalAmount: breakdownTotal,
-                              currency: currency,
+                              onTap: () => onSelectGroup(previewGroups[i]),
                             ),
                           ],
                           if (remainingCount > 0) ...[
@@ -1916,105 +1916,44 @@ class _BreakdownLegendItem extends StatelessWidget {
   const _BreakdownLegendItem({
     required this.group,
     required this.totalAmount,
-    required this.currency,
+    required this.onTap,
   });
 
   final _CategoryGroupStat group;
   final int totalAmount;
-  final String currency;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
     final pct = integerPercent(group.amount, totalAmount);
-    final amount = MoneyText(
-      minorUnits: group.amount,
-      currency: currency,
-      size: MoneySize.sm,
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < 158) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 4, right: 6),
-                child: Icon(Icons.circle, size: 10, color: group.color),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      group.name,
-                      style: t.labelMd,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '$pct%',
-                              style: t.labelSm.copyWith(color: t.inkSoft),
-                            ),
-                            const SizedBox(width: 6),
-                            amount,
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        }
-        return Row(
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: group.color,
-                shape: BoxShape.circle,
-                border: Border.all(color: t.ink, width: 1.4),
-              ),
+    return InkWell(
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(
+              color: group.color,
+              shape: BoxShape.circle,
+              border: Border.all(color: t.ink),
             ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                group.name,
-                style: t.labelMd,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              group.name,
+              style: t.labelMd,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-            const SizedBox(width: 6),
-            Text(
-              '$pct%',
-              style: t.labelSm.copyWith(
-                color: t.inkSoft,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            const SizedBox(width: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 74),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: amount,
-              ),
-            ),
-          ],
-        );
-      },
+          ),
+          Text('$pct%', style: t.labelMd),
+          const SizedBox(width: 4),
+          Icon(Icons.chevron_right_rounded, size: 14, color: t.inkSoft),
+        ],
+      ),
     );
   }
 }
@@ -2078,12 +2017,12 @@ class _TrendBar extends StatelessWidget {
       duration: TreazureMotion.pressDuration,
       width: double.infinity,
       height: maxAmount == 0 || amount == 0
-          ? 4
+          ? 0
           : math.max(10.0, (amount * 98) ~/ maxAmount * 1.0),
       decoration: BoxDecoration(
-        color: amount == 0 ? t.surfaceSunken : color,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-        border: Border.all(color: t.ink, width: selected ? 1.8 : 1.0),
+        color: color,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(5)),
+        border: selected && amount != 0 ? Border.all(color: t.inkSoft) : null,
       ),
     );
   }
@@ -2103,12 +2042,11 @@ class _TrendLegendDot extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 8,
-          height: 8,
+          width: 10,
+          height: 6,
           decoration: BoxDecoration(
             color: color,
-            shape: BoxShape.circle,
-            border: Border.all(color: t.ink, width: 1.0),
+            borderRadius: BorderRadius.circular(999),
           ),
         ),
         const SizedBox(width: 4),
@@ -2223,14 +2161,14 @@ class _StatsTypeSegmentedToggle extends StatelessWidget {
           TreazureSlidingSegmentOption<int>(
             value: TxType.expense,
             label: '支出',
-            activeColor: t.mint,
+            activeColor: t.butter,
             activeTextColor: t.onAccentInk,
             inactiveTextColor: t.inkSoft,
           ),
           TreazureSlidingSegmentOption<int>(
             value: TxType.income,
             label: '收入',
-            activeColor: t.mint,
+            activeColor: t.butter,
             activeTextColor: t.onAccentInk,
             inactiveTextColor: t.inkSoft,
           ),
@@ -2314,12 +2252,7 @@ class _TrendChartCard extends StatelessWidget {
               height: 110,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(
-                    color: t.ink,
-                    width: TreazureTheme.strokeRegular,
-                  ),
-                ),
+                border: Border(bottom: BorderSide(color: t.divider)),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -2492,94 +2425,57 @@ class _CategoryRankRow extends StatelessWidget {
           onTap: onToggleExpand,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 14,
-                      height: 14,
-                      decoration: BoxDecoration(
-                        color: group.color,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: t.ink, width: 1.8),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Wrap(
-                        spacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            group.name,
-                            style: t.labelLg,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            '$pct% · ${group.count}笔',
-                            style: t.bodySm.copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 100),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: MoneyText(
-                          minorUnits: group.amount,
-                          currency: currency,
-                          size: MoneySize.sm,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    AnimatedRotation(
-                      turns: expanded ? 0.5 : 0.0,
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOutCubic,
-                      child: Icon(
-                        Icons.expand_more_rounded,
-                        size: 18,
-                        color: t.inkSoft,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
                 Container(
-                  height: 10,
-                  width: double.infinity,
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: t.surfaceSunken,
-                    borderRadius: BorderRadius.circular(
-                      TreazureTheme.radiusPill,
-                    ),
-                    border: Border.all(color: t.ink, width: 1.6),
+                    color: group.color,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: t.ink),
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(
-                      TreazureTheme.radiusPill,
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: AnimatedFractionallySizedBox(
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeOutCubic,
-                        widthFactor: (pct.clamp(0, 100)) / 100.0,
-                        child: Container(color: group.color),
+                  child: Text(
+                    group.name.characters.take(1).toString(),
+                    style: t.labelSm.copyWith(color: t.onAccentInk),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        group.name,
+                        style: t.labelLg,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
+                      Text('$pct%', style: t.bodySm),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 115),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: MoneyText(
+                      minorUnits: group.amount,
+                      currency: currency,
+                      size: MoneySize.sm,
                     ),
                   ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  expanded
+                      ? Icons.keyboard_arrow_down_rounded
+                      : Icons.chevron_right_rounded,
+                  size: 18,
+                  color: t.inkSoft,
                 ),
               ],
             ),

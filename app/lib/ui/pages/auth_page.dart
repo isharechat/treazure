@@ -220,11 +220,7 @@ class _AuthPageState extends State<AuthPage> {
                 // 1. 08 同款云朵罗小黑+嘿咻主视觉与空间账本抬头
                 Column(
                   children: [
-                    const LuoIllustration(
-                      asset: LuoAsset.spatialSyncHero,
-                      width: 156,
-                      height: 108,
-                    ),
+                    const CloudMascotIllustration(width: 140),
                     const SizedBox(height: 8),
                     Text(
                       'Treazure · 空间账本',

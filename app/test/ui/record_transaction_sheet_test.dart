@@ -1304,10 +1304,10 @@ void main() {
     expect(trTimeRect.left - trBookRect.right, closeTo(13, 0.5));
     expect(tester.takeException(), isNull);
 
-    // 未选账户直接点保存 -> 拦截提示「请选择转出账户」且不落库
+    // 未选账户直接点保存 -> 拦截提示「请选择不同的转出和转入账户」且不落库
     await tester.tap(find.byKey(const Key('tx_save_button')));
     await tester.pump();
-    expect(find.text('请选择转出账户'), findsOneWidget);
+    expect(find.text('请选择不同的转出和转入账户'), findsOneWidget);
     expect(env.controller.activeTransactions, isEmpty);
 
     // 选择跨币种账户（CNY -> USD）：展示跨币种实收卡并校验必填转入实收金额
@@ -1433,5 +1433,227 @@ void main() {
       formatEditorShortDateTime(DateTime(2025, 12, 18, 7, 45), now: now),
       '2025/12/18 07:45',
     );
+  });
+
+  testWidgets('7. 支出选账回显现金与浅绿「已选」胶囊、转账同账户拦截与无固定绿高亮、支出与转账保存成功深棕「✓ 已保存」自动消失', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final env = await tester.runAsync(() => _buildEnv());
+    if (env == null) fail('env init failed');
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        env.controller.dispose();
+        await env.manager.closeAll();
+      });
+      if (env.dir.existsSync()) env.dir.deleteSync(recursive: true);
+    });
+
+    late String cashAccId;
+    await tester.runAsync(() async {
+      cashAccId = await env.controller.createAccount(
+        name: '现金',
+        accountType: 'CASH',
+        currency: 'CNY',
+        initialBalance: 20000,
+      );
+    });
+
+    await tester.pumpWidget(
+      _wrapApp(MainShellPage(controller: env.controller)),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+
+    // 打开记一笔（支出模式，默认选中餐饮美食）
+    await tester.tap(find.byKey(const Key('nav_record_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+
+    // 打开支出账户选择浮层 -> 应显示浅绿「已选」胶囊，选择现金后正确回显
+    await tester.tap(find.byKey(const Key('tx_selector_account')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+
+    final selectedPill = find.byKey(
+      const Key('tx_account_picker_selected_pill'),
+    );
+    expect(selectedPill, findsOneWidget);
+    expect(
+      find.descendant(of: selectedPill, matching: find.text('已选')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(Key('tx_account_picker_item_$cashAccId')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('tx_selector_account')),
+        matching: find.text('现金'),
+      ),
+      findsOneWidget,
+    );
+
+    // 再次打开支出选账浮层 -> 现金项应处于已选状态并显示浅绿高亮与勾选图标
+    await tester.tap(find.byKey(const Key('tx_selector_account')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    final cashItem = find.byKey(Key('tx_account_picker_item_$cashAccId'));
+    expect(
+      find.descendant(
+        of: cashItem,
+        matching: find.byIcon(Icons.check_circle_rounded),
+      ),
+      findsOneWidget,
+    );
+    final cashItemBox = tester.widget<Container>(cashItem);
+    final cashDecoration = cashItemBox.decoration as BoxDecoration?;
+    expect(
+      cashDecoration?.color,
+      TreazureTheme.light.mint.withValues(alpha: 0.18),
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+
+    // 输入金额并保存默认餐饮支出 -> 显示深棕「✓ 已保存」提示并自动消失
+    for (final k in ['2', '5']) {
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('tx_amount_keypad')),
+          matching: find.text(k),
+        ),
+      );
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(const Key('tx_save_button')));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final savedToast = find.byKey(const Key('tx_saved_toast'));
+    expect(savedToast, findsOneWidget);
+    expect(
+      find.descendant(of: savedToast, matching: find.text('✓ 已保存')),
+      findsOneWidget,
+    );
+    final toastContainer = tester.widget<Container>(savedToast);
+    final toastDecoration = toastContainer.decoration as BoxDecoration?;
+    expect(toastDecoration?.color, const Color(0xFF3A2416));
+
+    // 等待自动消失（2200ms + 淡出动画）
+    await tester.pump(const Duration(milliseconds: 2500));
+    expect(savedToast, findsNothing);
+
+    // 再次打开 -> 切换到转账 -> 选同一个账户（现金）-> 选账浮层无浅绿「已选」胶囊、无绿色高亮 -> 保存被拦截并提示
+    await tester.tap(find.byKey(const Key('nav_record_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('tx_editor_sheet')),
+        matching: find.text('转账'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+
+    await tester.tap(find.byKey(const Key('tx_transfer_from_account')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(
+      find.byKey(const Key('tx_account_picker_selected_pill')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(Key('tx_account_picker_item_$cashAccId')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+
+    await tester.tap(find.byKey(const Key('tx_transfer_to_account')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(
+      find.byKey(const Key('tx_account_picker_selected_pill')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(Key('tx_account_picker_item_$cashAccId')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+
+    // 再打开转出浮层确认已选态使用中性底色而非绿色高亮
+    await tester.tap(find.byKey(const Key('tx_transfer_from_account')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    final transferCashBox = tester.widget<Container>(
+      find.byKey(Key('tx_account_picker_item_$cashAccId')),
+    );
+    final transferCashDec = transferCashBox.decoration as BoxDecoration?;
+    expect(transferCashDec?.color, TreazureTheme.light.surfaceSunken);
+    expect(
+      find.descendant(
+        of: find.byKey(Key('tx_account_picker_item_$cashAccId')),
+        matching: find.byIcon(Icons.check_circle_rounded),
+      ),
+      findsNothing,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+
+    // 输入金额并点保存 -> 同账户被拦截，提示「请选择不同的转出和转入账户」
+    for (final k in ['5', '0']) {
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('tx_amount_keypad')),
+          matching: find.text(k),
+        ),
+      );
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(const Key('tx_save_button')));
+    await tester.pump();
+    expect(find.text('请选择不同的转出和转入账户'), findsOneWidget);
+    expect(
+      env.controller.activeTransactions.where(
+        (tx) => tx.txType == TxType.transfer,
+      ),
+      isEmpty,
+    );
+
+    // 改选支付宝作为转入账户 -> 有效转账保存成功并显示深棕「✓ 已保存」提示后自动消失
+    final alipayAcc = env.controller.activeAccounts.firstWhere(
+      (a) => a.name == '支付宝',
+    );
+    await tester.tap(find.byKey(const Key('tx_transfer_to_account')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    await tester.tap(find.byKey(Key('tx_account_picker_item_${alipayAcc.id}')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+
+    await tester.tap(find.byKey(const Key('tx_save_button')));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byKey(const Key('tx_editor_sheet')), findsNothing);
+    expect(
+      env.controller.activeTransactions.where(
+        (tx) => tx.txType == TxType.transfer,
+      ),
+      hasLength(1),
+    );
+    expect(find.byKey(const Key('tx_saved_toast')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 2500));
+    expect(find.byKey(const Key('tx_saved_toast')), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

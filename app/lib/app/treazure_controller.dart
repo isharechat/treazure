@@ -910,6 +910,11 @@ class TreazureController extends ChangeNotifier {
         .get();
   }
 
+  Future<void> refreshLocalBooks() async {
+    await _reloadBooksList();
+    if (!_disposed) notifyListeners();
+  }
+
   Future<void> refreshRemoteBooksAndSync() async {
     if (isGuest) return;
     try {

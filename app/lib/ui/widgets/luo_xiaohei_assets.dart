@@ -365,11 +365,46 @@ class _TwinkleStarPainter extends CustomPainter {
 ///
 /// 卡片主体为完整圆角矩形（正式稿 3x 核对：无缺口，角色叠坐右上角外沿），
 /// 底部配 0 模糊硬阴影与 `#3A2416` 描边。类名保留历史命名 Notched*。
+/// 正式原型各卡缘的透明插画，保留各帧的裁切。
+enum OfficialHeroMascot {
+  ledger('ledger_peek', top: -14.5, right: 8),
+  stats('stats_peek', top: -14.5, right: 8),
+  accounts('accounts_peek', top: -14.5, right: 8),
+  books('books_peek', top: -14.5, right: 8);
+
+  const OfficialHeroMascot(
+    this.fileName, {
+    required this.top,
+    required this.right,
+  });
+
+  final String fileName;
+  final double top;
+  final double right;
+}
+
+/// 正式「我的」游客态及登录注册复用的云朵插画（38:2082）。
+class CloudMascotIllustration extends StatelessWidget {
+  const CloudMascotIllustration({super.key, required this.width});
+
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    'assets/theme/official/cloud_pair.png',
+    width: width,
+    height: width * 95 / 116,
+    fit: BoxFit.contain,
+    excludeFromSemantics: true,
+  );
+}
+
 class NotchedMascotHeroCard extends StatelessWidget {
   const NotchedMascotHeroCard({
     super.key,
     required this.child,
     this.backgroundColor,
+    this.mascot,
     this.readOnly = false,
     this.padding = const EdgeInsets.fromLTRB(16, 14, 16, 14),
     this.notchWidth = 104,
@@ -379,6 +414,7 @@ class NotchedMascotHeroCard extends StatelessWidget {
 
   final Widget child;
   final Color? backgroundColor;
+  final OfficialHeroMascot? mascot;
   final bool readOnly;
   final EdgeInsetsGeometry padding;
   final double notchWidth;
@@ -392,6 +428,7 @@ class NotchedMascotHeroCard extends StatelessWidget {
         ? t.readOnlySurface
         : (backgroundColor ?? t.butter);
     final stroke = readOnly ? t.readOnlyInk : t.ink;
+    final art = mascot;
 
     return RepaintBoundary(
       child: Padding(
@@ -406,46 +443,61 @@ class NotchedMascotHeroCard extends StatelessWidget {
                   strokeColor: stroke,
                   shadowColor: readOnly ? Colors.transparent : t.shadowColor,
                   notchWidth: notchWidth,
-                  notchHeight: notchHeight,
+                  notchHeight: art == null ? 0 : notchHeight,
                   radius: radius,
                 ),
               ),
             ),
             Padding(padding: padding, child: child),
-            Positioned(
-              top: -16,
-              right: 8,
-              child: IgnorePointer(
-                child: SizedBox(
-                  width: 96,
-                  height: 58,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    alignment: Alignment.bottomRight,
-                    children: const [
-                      Positioned(
-                        left: 4,
-                        bottom: 0,
-                        child: LuoIllustration(
-                          asset: LuoAsset.luoXiaoheiSit,
-                          width: 62,
-                          height: 58,
+            if (art != null)
+              Positioned(
+                top: art.top,
+                right: art.right,
+                child: IgnorePointer(
+                  child: Image.asset(
+                    'assets/theme/official/${art.fileName}.png',
+                    width: 104,
+                    height: 62,
+                    fit: BoxFit.contain,
+                    excludeFromSemantics: true,
+                  ),
+                ),
+              )
+            else
+              Positioned(
+                top: -16,
+                right: 8,
+                child: IgnorePointer(
+                  child: SizedBox(
+                    width: 96,
+                    height: 58,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.bottomRight,
+                      children: const [
+                        Positioned(
+                          left: 4,
+                          bottom: 0,
+                          child: LuoIllustration(
+                            asset: LuoAsset.luoXiaoheiSit,
+                            width: 62,
+                            height: 58,
+                          ),
                         ),
-                      ),
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: LuoIllustration(
-                          asset: LuoAsset.heixiuFront,
-                          width: 34,
-                          height: 28,
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: LuoIllustration(
+                            asset: LuoAsset.heixiuFront,
+                            width: 34,
+                            height: 28,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -475,10 +527,25 @@ class _NotchedHeroCardPainter extends CustomPainter {
     final h = size.height;
     final r = radius.clamp(8.0, h / 2);
     // 正式稿为完整圆角矩形，角色叠坐右上角；不再切缺口。
-    return Path()
-      ..addRRect(
+    if (notchHeight <= 0 || w < notchWidth + r * 2 || h < notchHeight + r * 2) {
+      return Path()..addRRect(
         RRect.fromRectAndRadius(Offset.zero & Size(w, h), Radius.circular(r)),
       );
+    }
+    final step = w - notchWidth;
+    return Path()
+      ..moveTo(r, 0)
+      ..lineTo(step, 0)
+      ..lineTo(step + 12, notchHeight)
+      ..lineTo(w - r, notchHeight)
+      ..quadraticBezierTo(w, notchHeight, w, notchHeight + r)
+      ..lineTo(w, h - r)
+      ..quadraticBezierTo(w, h, w - r, h)
+      ..lineTo(r, h)
+      ..quadraticBezierTo(0, h, 0, h - r)
+      ..lineTo(0, r)
+      ..quadraticBezierTo(0, 0, r, 0)
+      ..close();
   }
 
   @override

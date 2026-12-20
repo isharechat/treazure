@@ -110,7 +110,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('共找到 2 笔账单'), findsOneWidget);
+    expect(find.text('消费'), findsOneWidget);
+    expect(find.text('已到账'), findsOneWidget);
+    expect(find.textContaining('共找到'), findsNothing);
     expect(find.text('其他账户'), findsNothing);
     Future<void> tapKey(String key) async {
       final f = find.byKey(Key(key));
@@ -130,10 +132,11 @@ void main() {
     await stage();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('共找到 2 笔账单'), findsOneWidget);
+    expect(find.text('消费'), findsOneWidget);
+    expect(find.text('已到账'), findsOneWidget);
+    expect(find.textContaining('共找到'), findsNothing);
     await stage();
     await tapKey('filter_drawer_apply_button');
-    expect(find.text('共找到 1 笔账单'), findsOneWidget);
     expect(find.text('已到账'), findsOneWidget);
     expect(find.text('消费'), findsNothing);
     await tester.tap(find.text('已到账'));
@@ -273,7 +276,7 @@ void main() {
       expect(c.activeTransactions.single.note, '确认新备注');
       expect(c.activeTransactions.single.id, id);
       await tapKey('tx_detail_delete_button');
-      await tester.tap(find.text('先不删'));
+      await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       expect(c.activeTransactions.single.id, id);
       await tapKey('tx_detail_delete_button');
@@ -354,7 +357,7 @@ void main() {
     }
 
     await flush();
-    expect(find.text('共找到 1 笔账单'), findsOneWidget);
+    expect(find.text('报销-0'), findsOneWidget);
     expect(find.text('报销-1'), findsNothing);
     expect(find.text('其他账户'), findsNothing);
     await tester.tap(find.text('报销-0'));
@@ -372,7 +375,54 @@ void main() {
     await tester.binding.handlePopRoute();
     await flush();
     expect(find.text('报销-0'), findsOneWidget);
+    expect(find.text('报销-0'), findsOneWidget);
     expect(find.text('报销-1'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('搜索空态不显示结果数量或重复提示', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final env = (await tester.runAsync(buildVisualCaptureController))!;
+    final c = env.controller;
+    addTearDown(
+      () => tester.runAsync(() async {
+        c.dispose();
+        await env.manager.closeAll();
+        await env.dir.delete(recursive: true);
+      }),
+    );
+
+    await tester.runAsync(() async {
+      await c.createBook(name: '空账本', autoSync: false);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        home: SearchFilterPage(controller: c),
+      ),
+    );
+
+    Future<void> flush() async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await flush();
+    expect(find.text('没有找到匹配账单'), findsOneWidget);
+    expect(find.textContaining('共找到'), findsNothing);
+    expect(find.text('换个关键词或放宽筛选条件试试'), findsNothing);
+
+    await tester.enterText(find.byKey(const Key('search_filter_input')), '不存在');
+    await flush();
+    expect(find.text('没有找到匹配账单'), findsOneWidget);
+    expect(find.textContaining('共找到'), findsNothing);
+    expect(find.text('换个关键词或放宽筛选条件试试'), findsNothing);
+
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

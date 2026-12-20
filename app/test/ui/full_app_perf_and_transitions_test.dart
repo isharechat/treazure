@@ -492,7 +492,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 220));
     expect(tester.takeException(), isNull);
-    expect(find.text('共找到 300 笔账单'), findsOneWidget);
+    expect(find.textContaining('共找到'), findsNothing);
     final searchRenderedRows = find
         .textContaining('高频交易样本')
         .evaluate()

@@ -3,14 +3,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:treazure/data/local/app_database.dart';
 import 'package:treazure/domain/ledger/ledger_rules.dart';
+import 'package:treazure/ui/pages/auth_page.dart';
 import 'package:treazure/ui/pages/main_shell_page.dart';
 import 'package:treazure/ui/pages/profile_mine_page.dart';
+import 'package:treazure/ui/pages/search_filter_page.dart';
 import 'package:treazure/ui/pages/stats_page.dart';
 import 'package:treazure/ui/pages/transaction_detail_page.dart';
 import 'package:treazure/ui/pages/transaction_editor_page.dart';
 import 'package:treazure/ui/widgets/luo_xiaohei_assets.dart';
+import 'package:treazure/ui/widgets/tactile_components.dart';
 
 import 'visual_capture_helper.dart';
+
+void expectHeroMascotAnchor(
+  WidgetTester tester,
+  Key cardKey,
+  String assetName,
+) {
+  final card = find.byKey(cardKey);
+  final background = find
+      .descendant(of: card, matching: find.byType(CustomPaint))
+      .first;
+  final mascot = find.descendant(
+    of: card,
+    matching: find.byWidgetPredicate((widget) {
+      if (widget is! Image) return false;
+      final asset = widget.image;
+      return asset is AssetImage && asset.assetName == assetName;
+    }),
+  );
+  expect(mascot, findsOneWidget);
+  final backgroundRect = tester.getRect(background);
+  final mascotRect = tester.getRect(mascot);
+  expect(mascotRect.top - backgroundRect.top, -14.5);
+  expect(backgroundRect.right - mascotRect.right, 8);
+}
 
 void main() {
   late VisualCaptureFontStatus fontStatus;
@@ -599,6 +626,11 @@ void main() {
 
     expect(find.byKey(const Key('stats_top_bar')), findsOneWidget);
     expect(find.byKey(const Key('stats_balance_card')), findsOneWidget);
+    expectHeroMascotAnchor(
+      tester,
+      const Key('stats_balance_card'),
+      'assets/theme/official/stats_peek.png',
+    );
     expect(
       find.byKey(const Key('stats_category_breakdown_card')),
       findsOneWidget,
@@ -638,6 +670,24 @@ void main() {
     });
 
     final now = DateTime.now();
+    const emptyBoundary = Key('visual_capture_empty_search_boundary');
+    await tester.pumpWidget(
+      buildVisualCaptureApp(
+        boundaryKey: emptyBoundary,
+        fontStatus: fontStatus,
+        home: SearchFilterPage(controller: env.controller),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('没有找到匹配账单'), findsOneWidget);
+    expect(find.textContaining('共找到'), findsNothing);
+    await captureVisualPngIfEnabled(
+      tester,
+      boundaryKey: emptyBoundary,
+      fileName: 'search_empty_ledger_390x844.png',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+
     late String origId;
     late String refundId;
     late String noNoteId;
@@ -799,6 +849,12 @@ void main() {
 
     await tap('tx_row_title_$origId');
     await shot('detail');
+    await tap('tx_detail_delete_button');
+    expect(find.text('确认删除这条账单吗？'), findsOneWidget);
+    await shot('delete_confirm');
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
     await tap('tx_detail_edit_button');
     await shot('edit');
     await back();
@@ -812,7 +868,23 @@ void main() {
     await back();
     expect(find.byType(TransactionDetailPage), findsNothing);
     await tap('ledger_search_button');
+    await tester.enterText(
+      find.byKey(const Key('search_filter_input')),
+      '降噪耳机',
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(Key('search_tx_row_$origId')), findsOneWidget);
+    expect(find.textContaining('共找到'), findsNothing);
+    expect(find.textContaining('待同步 ('), findsNothing);
     await shot('search');
+    await tester.enterText(
+      find.byKey(const Key('search_filter_input')),
+      '无匹配示例',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('没有找到匹配账单'), findsOneWidget);
+    expect(find.textContaining('换个关键词'), findsNothing);
+    await shot('search_no_matches');
     await tap('search_filter_drawer_button');
     await shot('search_filter');
     expect(tester.takeException(), isNull);
@@ -892,6 +964,11 @@ void main() {
     expect(find.byKey(const Key('accounts_add_button')), findsOneWidget);
     expect(find.byKey(const Key('accounts_profile_button')), findsOneWidget);
     expect(find.byKey(const Key('accounts_hero_card')), findsOneWidget);
+    expectHeroMascotAnchor(
+      tester,
+      const Key('accounts_hero_card'),
+      'assets/theme/official/accounts_peek.png',
+    );
     expect(find.byKey(const Key('accounts_privacy_toggle')), findsOneWidget);
     expect(find.text('其他币种净资产（独立统计，不做汇率折算）'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -910,7 +987,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('隔离视觉通道（390×869）：我的与同步状态（对照 node 38:4406）', (tester) async {
+  testWidgets('隔离视觉通道（390×869）：游客插画、登录注册与多账本（对照 node 38:2082）', (tester) async {
     tester.view.physicalSize = const Size(390, 869);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -957,6 +1034,8 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 280));
 
+    final cloud = find.byType(CloudMascotIllustration);
+    expect(tester.getSize(cloud).width, 116);
     expect(find.byKey(const Key('mine_space_card')), findsOneWidget);
     expect(find.byKey(const Key('mine_guest_login_button')), findsOneWidget);
     expect(find.byKey(const Key('mine_guest_register_button')), findsOneWidget);
@@ -976,6 +1055,67 @@ void main() {
       expect(outFile!.existsSync(), isTrue);
       debugPrint('[visual_capture] wrote ${outFile.path}');
     }
+
+    for (final (entryKey, heading, screenshot) in [
+      ('mine_guest_login_button', '登录空间账本', 'login_390x869.png'),
+      ('mine_guest_register_button', '注册云端账号', 'register_390x869.png'),
+    ]) {
+      await tester.tap(find.byKey(Key(entryKey)));
+      await tester.pumpAndSettle();
+      expect(find.byType(AuthPage), findsOneWidget);
+      expect(find.text(heading), findsOneWidget);
+      expect(tester.getSize(cloud).width, 140);
+      await captureVisualPngIfEnabled(
+        tester,
+        boundaryKey: boundaryKey,
+        fileName: screenshot,
+      );
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('账本管理'));
+    await tester.pumpAndSettle();
+    final refresh = find.byTooltip('刷新本机账本');
+    expect(refresh, findsOneWidget);
+    await tester.runAsync(() => tester.tap(refresh));
+    await tester.pumpAndSettle();
+    expect(env.controller.isGuest, isTrue);
+    expect(find.text('长按拖动排序'), findsOneWidget);
+
+    await captureVisualPngIfEnabled(
+      tester,
+      boundaryKey: boundaryKey,
+      fileName: 'books_390x869.png',
+    );
+    final create = find.widgetWithText(TactileButton, '新建账本');
+    await tester.ensureVisible(create);
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    expect(find.text('账本范围 · 仅自己'), findsOneWidget);
+    expect(find.text('账户归属 · 个人账户不随账本共享'), findsOneWidget);
+    await captureVisualPngIfEnabled(
+      tester,
+      boundaryKey: boundaryKey,
+      fileName: 'new_book_390x869.png',
+    );
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('创建并切换'), findsNothing);
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('create_book_name_field')),
+      '新合成账本',
+    );
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('create_book_confirm_button')));
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    });
+    await tester.pumpAndSettle();
+    expect(env.controller.currentBook?.name, '新合成账本');
+    expect(env.controller.activeAccounts.single.name, '日常储蓄卡');
+    expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

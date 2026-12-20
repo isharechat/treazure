@@ -104,7 +104,16 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
               borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
               side: BorderSide(color: t.ink, width: TreazureTheme.strokeRegular),
             ),
-            title: Text('新建账本', style: t.headlineMd),
+            title: Row(
+              children: [
+                Expanded(child: Text('新建账本', style: t.headlineMd)),
+                IconButton(
+                  tooltip: '关闭',
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+              ],
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -118,6 +127,10 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                       hintText: '例如 家庭日常 / 旅行账本',
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  Text('账本范围 · 仅自己', style: t.labelMd),
+                  const SizedBox(height: 6),
+                  Text('账户归属 · 个人账户不随账本共享', style: t.labelMd),
                   const SizedBox(height: 12),
                   TreazureDropdownField<String>(
                     label: '默认币种',
@@ -144,13 +157,15 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
               ),
             ),
             actions: [
-              TextButton(
+              TactileButton(
+                label: '取消',
+                compact: true,
+                variant: TactileButtonVariant.secondary,
                 onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('取消'),
               ),
               TactileButton(
                 key: const Key('create_book_confirm_button'),
-                label: '创建账本',
+                label: '创建并切换',
                 compact: true,
                 onPressed: () async {
                   final name = nameCtrl.text.trim();
@@ -420,12 +435,13 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(child: Text('多账本管理', style: t.headlineMd)),
-                    if (!c.isGuest)
-                      _TopSquareButton(
-                        icon: Icons.refresh_rounded,
-                        tooltip: '刷新云端账本',
-                        onTap: () => c.refreshRemoteBooksAndSync(),
-                      ),
+                    _TopSquareButton(
+                      icon: Icons.refresh_rounded,
+                      tooltip: c.isGuest ? '刷新本机账本' : '刷新云端账本',
+                      onTap: c.isGuest
+                          ? c.refreshLocalBooks
+                          : c.refreshRemoteBooksAndSync,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -433,6 +449,7 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                 // 异形浅绿当前账本 Hero 卡（罗小黑 + 嘿咻）
                 NotchedMascotHeroCard(
                   backgroundColor: heroMintBg,
+                  mascot: OfficialHeroMascot.books,
                   readOnly: activeReadOnly,
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                   child: Column(
@@ -516,7 +533,7 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                   children: [
                     Text('个人账本  ·  ${personal.length}', style: t.labelLg),
                     const Spacer(),
-                    if (personal.length > 1)
+                    if (personal.isNotEmpty)
                       Text(
                         '长按拖动排序',
                         style: t.labelSm.copyWith(color: t.inkSoft),
