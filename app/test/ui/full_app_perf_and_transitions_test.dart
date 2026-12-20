@@ -701,7 +701,8 @@ void main() {
     await tester.tap(find.textContaining('收入分类'));
     await tester.pump(const Duration(milliseconds: 220));
     _assertNoForbiddenVisibleText(tester);
-    await tester.pageBack();
+    // F10/F12：返回钮已统一为 TreazureBackButton（Tooltip「返回」）。
+    await tester.tap(find.byTooltip('返回'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 
@@ -733,7 +734,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 220));
     expect(find.text('测试连接'), findsOneWidget);
     _assertNoForbiddenVisibleText(tester);
-    await tester.pageBack();
+    // F10/F12：返回钮已统一为 TreazureBackButton（Tooltip「返回」）。
+    await tester.tap(find.byTooltip('返回'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 

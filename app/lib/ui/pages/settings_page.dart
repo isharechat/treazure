@@ -227,27 +227,98 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _openAboutDialog(BuildContext context) async {
-    final t = TreazureTheme.of(context);
-    await showTreazureDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
-          side: BorderSide(color: t.ink, width: TreazureTheme.strokeRegular),
-        ),
-        title: Text('关于 Treazure', style: t.headlineMd),
-        content: const Text(
-          '暖白手账 · 多人协作记账。\n离线优先本地持久化，支持多币种独立统计、多人共享账本、云端备份与冲突安全合并。',
-        ),
-        actions: [
-          TactileButton(
-            label: '知道了',
-            compact: true,
-            onPressed: () => Navigator.of(ctx).pop(),
-          ),
-        ],
+    // F13：关于弹窗改用统一 TactileCard 风格强确认壳。
+    await showCriticalConfirmDialog(
+      context,
+      title: '关于 Treazure',
+      body: const Text(
+        '暖白手账 · 多人协作记账。\n离线优先本地持久化，支持多币种独立统计、多人共享账本、云端备份与冲突安全合并。',
       ),
+      confirmLabel: '知道了',
+      cancelLabel: '关闭',
+      dangerous: false,
+    );
+  }
+
+  /// F13：导出备份提供 CSV / JSON 双格式选择，全部包裹异常兜底。
+  Future<void> _openExportSheet(BuildContext context) async {
+    final c = widget.controller;
+    Future<void> exportAs({required bool asCsv}) async {
+      try {
+        if (asCsv) {
+          final csv = await c.exportBookCsv();
+          if (context.mounted) {
+            await showExportPreviewSheet(
+              context,
+              title: '导出账本数据（CSV）',
+              subtitle: '已生成当前账本完整备份，含待确认冲突双版本',
+              content: csv,
+            );
+          }
+        } else {
+          final json = await c.exportRescueJson();
+          if (context.mounted) {
+            await showExportPreviewSheet(
+              context,
+              title: '导出账本数据（JSON 救援备份）',
+              subtitle: '用于跨设备迁移或救援恢复的完整快照',
+              content: json,
+            );
+          }
+        }
+      } on Object {
+        if (context.mounted) showTreazureToast(context, '导出失败，请稍后重试');
+      }
+    }
+
+    await showTreazureModalSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) {
+        final t = TreazureTheme.of(ctx);
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: TactileCard(
+              radius: TreazureTheme.radiusXl,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('导出数据备份', style: t.headlineMd),
+                  const SizedBox(height: 6),
+                  Text('选择一种格式导出当前账本数据，均保存在本机。', style: t.bodySm),
+                  const SizedBox(height: 14),
+                  TactileButton(
+                    key: const Key('settings_export_csv_button'),
+                    label: '导出 CSV 备份',
+                    icon: Icons.table_chart_outlined,
+                    expanded: true,
+                    onPressed: () async {
+                      Navigator.of(ctx).pop();
+                      await exportAs(asCsv: true);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TactileButton(
+                    key: const Key('settings_export_json_button'),
+                    label: '导出 JSON 救援备份',
+                    icon: Icons.data_object_rounded,
+                    variant: TactileButtonVariant.secondary,
+                    expanded: true,
+                    onPressed: () async {
+                      Navigator.of(ctx).pop();
+                      await exportAs(asCsv: false);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -279,27 +350,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 // 顶部导航栏：返回方钮 + 设置标题 + 右侧薄荷绿主题胶囊
                 Row(
                   children: [
-                    Tooltip(
-                      message: 'Back',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => Navigator.of(context).maybePop(),
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: t.surface,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: t.ink,
-                              width: TreazureTheme.strokeRegular,
-                            ),
-                            boxShadow: t.hardSm,
-                          ),
-                          child: Icon(Icons.arrow_back, size: 20, color: t.ink),
-                        ),
-                      ),
-                    ),
+                    const TreazureBackButton(),
                     const SizedBox(width: 12),
                     Expanded(child: Text('设置', style: t.headlineMd)),
                     GestureDetector(
@@ -441,17 +492,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         iconBg: t.teal.withValues(alpha: 0.35),
                         title: '导出数据备份（CSV / JSON）',
                         subtitle: '含当前账本流水与待确认冲突的两个版本',
-                        onTap: () async {
-                          final csv = await c.exportBookCsv();
-                          if (context.mounted) {
-                            await showExportPreviewSheet(
-                              context,
-                              title: '导出账本数据（CSV）',
-                              subtitle: '已生成当前账本完整备份',
-                              content: csv,
-                            );
-                          }
-                        },
+                        onTap: () => _openExportSheet(context),
                       ),
                       Divider(height: 1, thickness: 1.2, color: t.divider),
                       _SettingsItemRow(
@@ -461,14 +502,20 @@ class _SettingsPageState extends State<SettingsPage> {
                         title: '导出近 7 天同步日志',
                         subtitle: '用于排查同步问题，不含账号与密码',
                         onTap: () async {
-                          final logs = await c.exportSyncLogs();
-                          if (context.mounted) {
-                            await showExportPreviewSheet(
-                              context,
-                              title: '近 7 天同步日志',
-                              subtitle: '仅保存在本机，不会自动上传',
-                              content: logs,
-                            );
+                          try {
+                            final logs = await c.exportSyncLogs();
+                            if (context.mounted) {
+                              await showExportPreviewSheet(
+                                context,
+                                title: '近 7 天同步日志',
+                                subtitle: '仅保存在本机，不会自动上传',
+                                content: logs,
+                              );
+                            }
+                          } on Object {
+                            if (context.mounted) {
+                              showTreazureToast(context, '导出失败，请稍后重试');
+                            }
                           }
                         },
                       ),
@@ -559,11 +606,21 @@ class _SettingsPageState extends State<SettingsPage> {
                           '退出后本机账本文件仍会安全保留，随时重新登录即可恢复同步。',
                         ),
                       );
-                      if (ok) {
+                      if (!ok) return;
+                      try {
                         await c.logout();
+                      } on Object {
                         if (context.mounted) {
-                          showTreazureToast(context, '已退出当前账号');
+                          showTreazureToast(context, '退出失败，请稍后重试');
                         }
+                        return;
+                      }
+                      if (!context.mounted) return;
+                      showTreazureToast(context, '已退出当前账号');
+                      // F13：退出后返回「我的」页，此时自动切换为未登录态，
+                      // 避免停留在已失效的登录态设置页。
+                      if (Navigator.of(context).canPop()) {
+                        Navigator.of(context).pop();
                       }
                     },
                   ),
@@ -592,6 +649,10 @@ class _SettingsSquareIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
+    // F13：深色模式下 sink 底与半透明底上的深色墨色图标不可见，
+    // 此时改用 t.ink 保证高对比度。
+    final needsHighContrast = bg == t.surfaceSunken || bg.a < 1.0;
+    final resolved = needsHighContrast && t.isDark ? t.ink : t.onAccentInk;
     return Container(
       width: 38,
       height: 38,
@@ -601,7 +662,7 @@ class _SettingsSquareIcon extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: t.ink, width: 1.8),
       ),
-      child: Icon(icon, size: 19, color: t.onAccentInk),
+      child: Icon(icon, size: 19, color: resolved),
     );
   }
 }

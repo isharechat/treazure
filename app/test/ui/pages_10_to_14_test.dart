@@ -329,6 +329,8 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const Key('books_create_button')));
     await tester.tap(find.byKey(const Key('books_create_button')));
+    // 新建账本已改为贴底抽屉：先建首帧再推进入场动画，避免抽屉停在屏幕外。
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
     await tester.enterText(

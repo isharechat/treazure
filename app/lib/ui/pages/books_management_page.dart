@@ -92,106 +92,134 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
     final accountCtrl = TextEditingController(text: '日常储蓄卡');
     var currency = 'CNY';
     String? error;
+    // F14：防重入锁，避免连点「创建并切换」重复建本。
+    var creating = false;
 
-    final created = await showTreazureDialog<bool>(
+    final created = await showTreazureModalSheet<bool>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) {
           final t = TreazureTheme.of(ctx);
-          return AlertDialog(
-            backgroundColor: t.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
-              side: BorderSide(color: t.ink, width: TreazureTheme.strokeRegular),
+          final mq = MediaQuery.of(ctx);
+          return TreazureBottomSheetShell(
+            maxHeight: mq.size.height * 0.9,
+            padding: EdgeInsets.fromLTRB(
+              16,
+              10,
+              16,
+              14 + mq.viewInsets.bottom,
             ),
-            title: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: Text('新建账本', style: t.headlineMd)),
-                IconButton(
-                  tooltip: '关闭',
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  icon: const Icon(Icons.close_rounded, size: 18),
+                Text('新建账本', style: t.headlineMd),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          key: const Key('create_book_name_field'),
+                          controller: nameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: '账本名称',
+                            hintText: '例如 家庭日常 / 旅行账本',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        // F14：移除与「首个默认账户」自相矛盾的「个人账户不随账本共享」静态文案。
+                        Text('账本范围 · 仅自己', style: t.labelMd),
+                        const SizedBox(height: 12),
+                        TreazureDropdownField<String>(
+                          label: '默认币种',
+                          sheetTitle: '选择账本默认币种',
+                          value: currency,
+                          options: [
+                            for (final c in kSupportedCurrencies.values)
+                              TreazureDropdownOption(
+                                value: c.code,
+                                label: c.label,
+                              ),
+                          ],
+                          onChanged: (v) => setState(() => currency = v),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          key: const Key('create_book_account_field'),
+                          controller: accountCtrl,
+                          decoration: const InputDecoration(
+                            labelText: '首个默认账户',
+                          ),
+                        ),
+                        if (error != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            error!,
+                            style: t.bodySm.copyWith(color: t.coralInk),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TactileButton(
+                  key: const Key('create_book_confirm_button'),
+                  label: creating ? '创建中…' : '创建并切换',
+                  expanded: true,
+                  onPressed: creating
+                      ? null
+                      : () async {
+                          if (creating) return;
+                          final name = nameCtrl.text.trim();
+                          if (name.isEmpty) {
+                            setState(() => error = '请先输入账本名称');
+                            return;
+                          }
+                          setState(() {
+                            creating = true;
+                            error = null;
+                          });
+                          try {
+                            await widget.controller.createBook(
+                              name: name,
+                              currency: currency,
+                              defaultAccountName: accountCtrl.text.trim(),
+                            );
+                            if (ctx.mounted) Navigator.of(ctx).pop(true);
+                          } on SyncApiException catch (e) {
+                            if (ctx.mounted) {
+                              setState(() {
+                                creating = false;
+                                error = humanizeApiError(e.code, e.message);
+                              });
+                            }
+                          } on Object {
+                            if (ctx.mounted) {
+                              setState(() {
+                                creating = false;
+                                error = '创建账本失败，请稍后重试';
+                              });
+                            }
+                          }
+                        },
+                ),
+                const SizedBox(height: 8),
+                TactileButton(
+                  label: '取消',
+                  variant: TactileButtonVariant.secondary,
+                  expanded: true,
+                  onPressed: creating
+                      ? null
+                      : () => Navigator.of(ctx).pop(false),
                 ),
               ],
             ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    key: const Key('create_book_name_field'),
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '账本名称',
-                      hintText: '例如 家庭日常 / 旅行账本',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text('账本范围 · 仅自己', style: t.labelMd),
-                  const SizedBox(height: 6),
-                  Text('账户归属 · 个人账户不随账本共享', style: t.labelMd),
-                  const SizedBox(height: 12),
-                  TreazureDropdownField<String>(
-                    label: '默认币种',
-                    sheetTitle: '选择账本默认币种',
-                    value: currency,
-                    options: [
-                      for (final c in kSupportedCurrencies.values)
-                        TreazureDropdownOption(value: c.code, label: c.label),
-                    ],
-                    onChanged: (v) => setState(() => currency = v),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: accountCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '首个默认账户',
-                    ),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(error!, style: t.bodySm.copyWith(color: t.coralInk)),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TactileButton(
-                label: '取消',
-                compact: true,
-                variant: TactileButtonVariant.secondary,
-                onPressed: () => Navigator.of(ctx).pop(false),
-              ),
-              TactileButton(
-                key: const Key('create_book_confirm_button'),
-                label: '创建并切换',
-                compact: true,
-                onPressed: () async {
-                  final name = nameCtrl.text.trim();
-                  if (name.isEmpty) {
-                    setState(() => error = '请先输入账本名称');
-                    return;
-                  }
-                  try {
-                    await widget.controller.createBook(
-                      name: name,
-                      currency: currency,
-                      defaultAccountName: accountCtrl.text.trim(),
-                    );
-                    if (ctx.mounted) Navigator.of(ctx).pop(true);
-                  } on SyncApiException catch (e) {
-                    if (ctx.mounted) {
-                      setState(
-                        () => error = humanizeApiError(e.code, e.message),
-                      );
-                    }
-                  } on Object catch (e) {
-                    if (ctx.mounted) setState(() => error = e.toString());
-                  }
-                },
-              ),
-            ],
           );
         },
       ),
@@ -216,131 +244,161 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
     var joining = false;
 
     if (!mounted) return;
-    final joined = await showTreazureDialog<bool>(
+    final joined = await showTreazureModalSheet<bool>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) {
           final t = TreazureTheme.of(ctx);
-          return AlertDialog(
-            backgroundColor: t.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
-              side: BorderSide(color: t.ink, width: TreazureTheme.strokeRegular),
+          final mq = MediaQuery.of(ctx);
+          return TreazureBottomSheetShell(
+            maxHeight: mq.size.height * 0.9,
+            padding: EdgeInsets.fromLTRB(
+              16,
+              10,
+              16,
+              14 + mq.viewInsets.bottom,
             ),
-            title: Text('加入共享账本', style: t.headlineMd),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    '输入账本所有者发给你的 8 位邀请码。加入后你将看到该账本内的全部账户、分类和历史流水，并可与成员一起记账。',
-                    style: t.bodySm,
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: const Key('join_invite_code_field'),
-                    controller: codeCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    decoration: const InputDecoration(
-                      labelText: '8 位邀请码',
-                      hintText: '例如 A7K9P2M4',
-                    ),
-                  ),
-                  if (errorCard != null) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: t.coralSoft,
-                        borderRadius: BorderRadius.circular(
-                          TreazureTheme.radiusMd,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('加入共享账本', style: t.headlineMd),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '输入账本所有者发给你的 8 位邀请码。加入后你将看到该账本内的全部账户、分类和历史流水，并可与成员一起记账。',
+                          style: t.bodySm,
                         ),
-                        border: Border.all(
-                          color: t.coralInk,
-                          width: TreazureTheme.strokeRegular,
-                        ),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            errorCard!.icon,
-                            size: 20,
-                            color: t.coralInk,
+                        const SizedBox(height: 12),
+                        TextField(
+                          key: const Key('join_invite_code_field'),
+                          controller: codeCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: '8 位邀请码',
+                            hintText: '例如 A7K9P2M4',
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
+                        ),
+                        if (errorCard != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: t.coralSoft,
+                              borderRadius: BorderRadius.circular(
+                                TreazureTheme.radiusMd,
+                              ),
+                              border: Border.all(
+                                color: t.coralInk,
+                                width: TreazureTheme.strokeRegular,
+                              ),
+                            ),
+                            child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  errorCard!.title,
-                                  style: t.labelLg.copyWith(color: t.coralInk),
+                                Icon(
+                                  errorCard!.icon,
+                                  size: 20,
+                                  color: t.coralInk,
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  errorCard!.advice,
-                                  style: t.bodySm.copyWith(color: t.coralInk),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        errorCard!.title,
+                                        style: t.labelLg.copyWith(
+                                          color: t.coralInk,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        errorCard!.advice,
+                                        style: t.bodySm.copyWith(
+                                          color: t.coralInk,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
                           ),
                         ],
-                      ),
+                      ],
                     ),
-                  ],
-                ],
-              ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TactileButton(
+                  key: const Key('join_invite_confirm_button'),
+                  label: joining ? '加入中…' : '加入这本账本',
+                  expanded: true,
+                  onPressed: joining
+                      ? null
+                      : () async {
+                          if (joining) return;
+                          final code = codeCtrl.text.trim().toUpperCase();
+                          if (code.length < 6) {
+                            setState(
+                              () => errorCard = (
+                                title: '邀请码长度不足',
+                                advice: '请完整输入 8 位共享邀请码后重试。',
+                                icon: Icons.short_text_rounded,
+                              ),
+                            );
+                            return;
+                          }
+                          setState(() {
+                            joining = true;
+                            errorCard = null;
+                          });
+                          try {
+                            await widget.controller.joinBookByCode(code);
+                            if (ctx.mounted) Navigator.of(ctx).pop(true);
+                          } on SyncApiException catch (e) {
+                            if (ctx.mounted) {
+                              setState(() {
+                                joining = false;
+                                errorCard = _inviteErrorCard(
+                                  e.code,
+                                  e.message,
+                                );
+                              });
+                            }
+                          } on Object {
+                            if (ctx.mounted) {
+                              setState(() {
+                                joining = false;
+                                errorCard = _inviteErrorCard(
+                                  '',
+                                  '加入失败，请稍后重试',
+                                );
+                              });
+                            }
+                          }
+                        },
+                ),
+                const SizedBox(height: 8),
+                TactileButton(
+                  label: '先不加入',
+                  variant: TactileButtonVariant.secondary,
+                  expanded: true,
+                  onPressed: joining
+                      ? null
+                      : () => Navigator.of(ctx).pop(false),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: joining ? null : () => Navigator.of(ctx).pop(false),
-                child: const Text('先不加入'),
-              ),
-              TactileButton(
-                key: const Key('join_invite_confirm_button'),
-                label: joining ? '加入中…' : '加入这本账本',
-                compact: true,
-                onPressed: joining
-                    ? null
-                    : () async {
-                        final code = codeCtrl.text.trim().toUpperCase();
-                        if (code.length < 6) {
-                          setState(
-                            () => errorCard = (
-                              title: '邀请码长度不足',
-                              advice: '请完整输入 8 位共享邀请码后重试。',
-                              icon: Icons.short_text_rounded,
-                            ),
-                          );
-                          return;
-                        }
-                        setState(() {
-                          joining = true;
-                          errorCard = null;
-                        });
-                        try {
-                          await widget.controller.joinBookByCode(code);
-                          if (ctx.mounted) Navigator.of(ctx).pop(true);
-                        } on SyncApiException catch (e) {
-                          if (ctx.mounted) {
-                            setState(() {
-                              joining = false;
-                              errorCard = _inviteErrorCard(e.code, e.message);
-                            });
-                          }
-                        } on Object catch (e) {
-                          if (ctx.mounted) {
-                            setState(() {
-                              joining = false;
-                              errorCard = _inviteErrorCard('', e.toString());
-                            });
-                          }
-                        }
-                      },
-              ),
-            ],
           );
         },
       ),
@@ -428,11 +486,7 @@ class _BooksManagementPageState extends State<BooksManagementPage> {
                 // 顶栏：返回方钮 + 多账本管理 + 刷新方钮
                 Row(
                   children: [
-                    _TopSquareButton(
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: 'Back',
-                      onTap: () => Navigator.of(context).maybePop(),
-                    ),
+                    const TreazureBackButton(),
                     const SizedBox(width: 12),
                     Expanded(child: Text('多账本管理', style: t.headlineMd)),
                     _TopSquareButton(
