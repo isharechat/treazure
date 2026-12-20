@@ -124,12 +124,21 @@ void main() {
       expect(t.amountSub.fontSize, 19);
       expect(t.amountSub.height, closeTo(25 / 19, 1e-6));
       expect(t.amountSub.fontWeight, FontWeight.w800);
+      expect(t.amountSub.fontFamily, 'PlusJakartaSans');
       expect(t.amountSub.fontFamilyFallback, contains('Plus Jakarta Sans'));
 
       expect(t.amountList.fontSize, 15);
       expect(t.amountList.height, closeTo(21 / 15, 1e-6));
       expect(t.amountList.fontWeight, FontWeight.w700);
+      expect(t.amountList.fontFamily, 'PlusJakartaSans');
       expect(t.amountList.fontFamilyFallback, contains('Plus Jakarta Sans'));
+
+      expect(t.amountXl.fontFamily, 'PlusJakartaSans');
+      expect(t.amountXl.fontFamilyFallback, contains('Plus Jakarta Sans'));
+      expect(t.amountLg.fontFamily, 'PlusJakartaSans');
+      expect(t.amountLg.fontFamilyFallback, contains('Plus Jakarta Sans'));
+      expect(t.amountMd.fontFamily, 'PlusJakartaSans');
+      expect(t.amountMd.fontFamilyFallback, contains('Plus Jakarta Sans'));
     });
 
     testWidgets('AmountKeypad 按键高度 50 / 圆角 13 / 保存键 108，深色颜色选择器无硬编码纯白', (
