@@ -451,4 +451,83 @@ class SyncPushApiTest extends SyncApiTestBase {
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(resp.getBody()).containsEntry("code", "EPOCH_MISMATCH");
     }
+
+    // ---------------------------------------------------------------- F26：CREDIT 账户信用字段
+
+    @Test
+    void creditAccountAcceptsCreditLimitAndRepaymentDay() {
+        Tokens owner = register(uniqueUsername("own"), "所有者");
+        UUID bookId = registerBook(owner, "账本");
+        UUID accountId = UUID.randomUUID();
+
+        Map<String, Object> creditFields = accountFields("信用卡");
+        creditFields.put("account_type", "CREDIT");
+        creditFields.put("credit_limit", 500_000);
+        creditFields.put("repayment_day", 15);
+        ResponseEntity<Map<String, Object>> resp = push(owner, bookId, 1, UUID.randomUUID(), List.of(
+                change("accounts", accountId, 0, creditFields)));
+        assertThat(results(resp).get(0)).containsEntry("status", "ACCEPTED").containsEntry("version", 1);
+
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT account_type, credit_limit, repayment_day FROM accounts WHERE book_id = ? AND id = ?",
+                bookId, accountId);
+        assertThat(row.get("account_type")).isEqualTo("CREDIT");
+        assertThat(((Number) row.get("credit_limit")).longValue()).isEqualTo(500_000L);
+        assertThat(((Number) row.get("repayment_day")).intValue()).isEqualTo(15);
+
+        // 部分更新只改 repayment_day：credit_limit 必须保持原值（字段存在性语义）
+        ResponseEntity<Map<String, Object>> partial = push(owner, bookId, 1, UUID.randomUUID(), List.of(
+                change("accounts", accountId, 1, Map.of("repayment_day", 20))));
+        assertThat(results(partial).get(0)).containsEntry("status", "ACCEPTED").containsEntry("version", 2);
+
+        Map<String, Object> after = jdbc.queryForMap(
+                "SELECT credit_limit, repayment_day FROM accounts WHERE book_id = ? AND id = ?",
+                bookId, accountId);
+        assertThat(((Number) after.get("credit_limit")).longValue()).isEqualTo(500_000L);
+        assertThat(((Number) after.get("repayment_day")).intValue()).isEqualTo(20);
+    }
+
+    @Test
+    void creditFieldIllegalValuesAreRejectedPerRow() {
+        Tokens owner = register(uniqueUsername("own"), "所有者");
+        UUID bookId = registerBook(owner, "账本");
+
+        // credit_limit <= 0 / repayment_day 0 或 32 / 非 CREDIT 账户设值：全部行级拒收
+        Map<String, Object> zeroLimit = accountFields("额度零");
+        zeroLimit.put("account_type", "CREDIT");
+        zeroLimit.put("credit_limit", 0);
+        Map<String, Object> negativeLimit = accountFields("额度负");
+        negativeLimit.put("account_type", "CREDIT");
+        negativeLimit.put("credit_limit", -100);
+        Map<String, Object> dayZero = accountFields("还款零");
+        dayZero.put("account_type", "CREDIT");
+        dayZero.put("repayment_day", 0);
+        Map<String, Object> day32 = accountFields("还款32");
+        day32.put("account_type", "CREDIT");
+        day32.put("repayment_day", 32);
+        Map<String, Object> cashWithLimit = accountFields("现金带额度");
+        cashWithLimit.put("credit_limit", 500_000);
+        Map<String, Object> cashWithDay = accountFields("现金带还款日");
+        cashWithDay.put("repayment_day", 15);
+
+        ResponseEntity<Map<String, Object>> resp = push(owner, bookId, 1, UUID.randomUUID(), List.of(
+                change("accounts", UUID.randomUUID(), 0, zeroLimit),
+                change("accounts", UUID.randomUUID(), 0, negativeLimit),
+                change("accounts", UUID.randomUUID(), 0, dayZero),
+                change("accounts", UUID.randomUUID(), 0, day32),
+                change("accounts", UUID.randomUUID(), 0, cashWithLimit),
+                change("accounts", UUID.randomUUID(), 0, cashWithDay),
+                change("accounts", UUID.randomUUID(), 0, accountFields("正常现金"))));
+
+        List<Map<String, Object>> results = results(resp);
+        assertThat(results).hasSize(7);
+        for (int i = 0; i < 6; i++) {
+            assertThat(results.get(i)).containsEntry("status", "REJECTED")
+                    .containsEntry("reason", "VALIDATION_FAILED");
+        }
+        assertThat(results.get(6)).containsEntry("status", "ACCEPTED");
+        // 毒丸行不落库：只有合法行写入
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts WHERE book_id = ?", Integer.class, bookId))
+                .isEqualTo(1);
+    }
 }

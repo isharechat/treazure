@@ -102,4 +102,80 @@ class AuthApiTest extends AbstractApiTest {
         assertThat(attackerBooks.getBody()).hasSize(1);
         assertThat(attackerBooks.getBody().get(0).get("book_id")).isEqualTo(bookId.toString());
     }
+
+    // ---------------------------------------------------------------- F27：PATCH /api/v1/auth/me
+
+    @Test
+    void patchMeWithoutTokenIsUnauthorized() {
+        ResponseEntity<Map<String, Object>> resp = call(HttpMethod.PATCH, "/api/v1/auth/me",
+                Map.of("display_name", "新名字"), null);
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(resp.getBody()).containsEntry("code", "UNAUTHORIZED");
+    }
+
+    @Test
+    void patchMeWithEmptyBodyIsRejected() {
+        Tokens tokens = register(uniqueUsername("emp"), "空体");
+        ResponseEntity<Map<String, Object>> resp = call(HttpMethod.PATCH, "/api/v1/auth/me",
+                Map.of(), tokens.accessToken());
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(resp.getBody()).containsEntry("code", "VALIDATION_FAILED");
+    }
+
+    @Test
+    void patchMeRejectsEmptyOrOversizedDisplayName() {
+        Tokens tokens = register(uniqueUsername("dn"), "昵称");
+
+        // 空昵称
+        ResponseEntity<Map<String, Object>> empty = call(HttpMethod.PATCH, "/api/v1/auth/me",
+                Map.of("display_name", ""), tokens.accessToken());
+        assertThat(empty.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(empty.getBody()).containsEntry("code", "VALIDATION_FAILED");
+
+        // 超 64 码点昵称
+        ResponseEntity<Map<String, Object>> tooLong = call(HttpMethod.PATCH, "/api/v1/auth/me",
+                Map.of("display_name", "名".repeat(65)), tokens.accessToken());
+        assertThat(tooLong.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(tooLong.getBody()).containsEntry("code", "VALIDATION_FAILED");
+    }
+
+    @Test
+    void patchMeRejectsAvatarKeyOutsideWhitelist() {
+        Tokens tokens = register(uniqueUsername("av"), "头像");
+        ResponseEntity<Map<String, Object>> resp = call(HttpMethod.PATCH, "/api/v1/auth/me",
+                Map.of("avatar_key", "not-a-preset"), tokens.accessToken());
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(resp.getBody()).containsEntry("code", "VALIDATION_FAILED");
+    }
+
+    @Test
+    void patchMeUpdatesProfileAndMemberListEchoesNewName() {
+        Tokens owner = register(uniqueUsername("own"), "旧名字");
+        Tokens editor = register(uniqueUsername("edt"), "可编辑");
+        UUID bookId = registerBook(owner, "账本");
+        acceptInvite(editor, createInvite(owner, bookId));
+
+        ResponseEntity<Map<String, Object>> patched = call(HttpMethod.PATCH, "/api/v1/auth/me",
+                Map.of("display_name", "新名字", "avatar_key", "fox"), owner.accessToken());
+        assertThat(patched.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(patched.getBody()).containsEntry("display_name", "新名字")
+                .containsEntry("avatar_key", "fox");
+
+        // GET /me 返回新值
+        ResponseEntity<Map<String, Object>> me = call(HttpMethod.GET, "/api/v1/auth/me", null, owner.accessToken());
+        assertThat(me.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(me.getBody()).containsEntry("user_id", owner.userId().toString())
+                .containsEntry("username", owner.username())
+                .containsEntry("display_name", "新名字")
+                .containsEntry("avatar_key", "fox");
+
+        // 成员列表回显新昵称（跟随 BookMemberApiTest 的成员断言模式）
+        ResponseEntity<List<Map<String, Object>>> books = callList("/api/v1/books", owner.accessToken());
+        assertThat(books.getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, Object> book = books.getBody().get(0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> members = (List<Map<String, Object>>) book.get("members");
+        assertThat(members).extracting(m -> m.get("display_name"))
+                .containsExactlyInAnyOrder("新名字", "可编辑");
+    }
 }

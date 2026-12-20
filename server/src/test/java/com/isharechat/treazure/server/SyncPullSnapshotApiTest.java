@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -269,5 +270,104 @@ class SyncPullSnapshotApiTest extends SyncApiTestBase {
         assertThat(counts.get(SyncMetrics.FORBIDDEN)).isGreaterThanOrEqualTo(1L);
         assertThat(counts.get(SyncMetrics.FORCE_FULL_RESYNC)).isGreaterThanOrEqualTo(1L);
         assertThat(counts.get(SyncMetrics.REJECTED)).isGreaterThanOrEqualTo(1L);
+    }
+
+    // ---------------------------------------------------------------- F26：CREDIT 信用字段的下发与快照往返
+
+    @Test
+    void pullDeliversCreditLimitAndRepaymentDay() {
+        Tokens owner = register(uniqueUsername("own"), "所有者");
+        UUID bookId = registerBook(owner, "账本");
+        UUID accountId = UUID.randomUUID();
+
+        Map<String, Object> fields = accountFields("信用卡");
+        fields.put("account_type", "CREDIT");
+        fields.put("credit_limit", 500_000);
+        fields.put("repayment_day", 15);
+        push(owner, bookId, 1, UUID.randomUUID(), List.of(change("accounts", accountId, 0, fields)));
+
+        ResponseEntity<Map<String, Object>> resp = syncGet(
+                "/api/v1/books/" + bookId + "/sync/pull?cursor=0", owner.accessToken(), 1);
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> changes = (List<Map<String, Object>>) resp.getBody().get("changes");
+        Map<String, Object> account = changes.stream()
+                .filter(c -> "accounts".equals(c.get("table"))).findFirst().orElseThrow();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> accountFields = (Map<String, Object>) account.get("fields");
+        assertThat(accountFields).containsEntry("account_type", "CREDIT")
+                .containsEntry("credit_limit", 500_000)
+                .containsEntry("repayment_day", 15);
+    }
+
+    @Test
+    void snapshotExportRestoreRoundTripPreservesCreditFields() {
+        Tokens owner = register(uniqueUsername("own"), "所有者");
+        UUID bookId = registerBook(owner, "账本");
+        UUID accountId = UUID.randomUUID();
+
+        Map<String, Object> fields = accountFields("信用卡");
+        fields.put("account_type", "CREDIT");
+        fields.put("credit_limit", 500_000);
+        fields.put("repayment_day", 15);
+        push(owner, bookId, 1, UUID.randomUUID(), List.of(change("accounts", accountId, 0, fields)));
+
+        // 导出：快照导出行必须携带信用字段
+        assertThat(exportedAccountFields(owner, bookId, 1))
+                .containsEntry("credit_limit", 500_000)
+                .containsEntry("repayment_day", 15);
+
+        // 云端快照固化当前值
+        ResponseEntity<Map<String, Object>> snap = sync(HttpMethod.POST,
+                "/api/v1/books/" + bookId + "/sync/snapshots", null, owner.accessToken(), 1);
+        assertThat(snap.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String snapshotId = (String) snap.getBody().get("snapshot_id");
+
+        // 快照之后改动两个信用字段
+        push(owner, bookId, 1, UUID.randomUUID(), List.of(
+                change("accounts", accountId, 1, Map.of("credit_limit", 800_000, "repayment_day", 20))));
+
+        // 还原到快照
+        ResponseEntity<Map<String, Object>> restored = sync(HttpMethod.POST,
+                "/api/v1/books/" + bookId + "/sync/restore",
+                Map.of("restore_request_id", UUID.randomUUID().toString(),
+                        "snapshot_id", snapshotId, "expected_epoch", 1),
+                owner.accessToken(), null);
+        assertThat(restored.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(restored.getBody()).containsEntry("new_epoch", 2);
+
+        // 数据库与二次导出都无损回到快照时的值
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT credit_limit, repayment_day FROM accounts WHERE book_id = ? AND id = ?",
+                bookId, accountId);
+        assertThat(((Number) row.get("credit_limit")).longValue()).isEqualTo(500_000L);
+        assertThat(((Number) row.get("repayment_day")).intValue()).isEqualTo(15);
+        assertThat(exportedAccountFields(owner, bookId, 2))
+                .containsEntry("credit_limit", 500_000)
+                .containsEntry("repayment_day", 15);
+    }
+
+    /** 分页拉取 GET /sync/snapshot 导出，返回第一条 accounts 行的 fields。 */
+    private Map<String, Object> exportedAccountFields(Tokens owner, UUID bookId, int epoch) {
+        List<Map<String, Object>> all = new java.util.ArrayList<>();
+        String cursor = null;
+        boolean hasMore = true;
+        while (hasMore) {
+            String path = "/api/v1/books/" + bookId + "/sync/snapshot?limit=10"
+                    + (cursor == null ? "" : "&cursor=" + cursor);
+            ResponseEntity<Map<String, Object>> resp = syncGet(path, owner.accessToken(), epoch);
+            assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> rows = (List<Map<String, Object>>) resp.getBody().get("rows");
+            all.addAll(rows);
+            cursor = (String) resp.getBody().get("next_cursor");
+            hasMore = Boolean.TRUE.equals(resp.getBody().get("has_more"));
+        }
+        Map<String, Object> account = all.stream()
+                .filter(r -> "accounts".equals(r.get("table"))).findFirst().orElseThrow();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> accountFields = (Map<String, Object>) account.get("fields");
+        return accountFields;
     }
 }
