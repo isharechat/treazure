@@ -1333,7 +1333,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('mine_profile_sheet')), findsOneWidget);
     expect(find.text('个人资料'), findsOneWidget);
-    expect(find.text('昵称：罗小黑'), findsOneWidget);
+    final nameField = tester.widget<TextField>(
+      find.byKey(const Key('mine_profile_display_name_field')),
+    );
+    expect(nameField.controller?.text, '罗小黑');
+    // 无改动时保存按钮禁用（F27 接线后仍可编辑昵称）
+    final saveButton = tester.widget<TactileButton>(
+      find.byKey(const Key('mine_profile_save_button')),
+    );
+    expect(saveButton.onPressed, isNull);
     expect(find.text('头像：默认角色'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
