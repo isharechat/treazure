@@ -561,6 +561,8 @@ void main() {
     }
     await tester.tap(find.byKey(Key('month_picker_m_${prevMonth.month}')));
     await tester.pump();
+    await tester.tap(find.byKey(const Key('month_picker_confirm')));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 280));
     expect(find.byKey(const Key('ledger_month_picker_sheet')), findsNothing);
     await tester.tap(find.byKey(const Key('hero_month_picker')));

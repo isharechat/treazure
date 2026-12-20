@@ -1,12 +1,18 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:treazure/data/local/registry_database.dart';
 import 'package:treazure/domain/ledger/ledger_rules.dart';
+import 'package:treazure/ui/pages/books_management_page.dart';
+import 'package:treazure/ui/pages/ledger_home_page.dart';
 import 'package:treazure/ui/pages/search_filter_page.dart';
 import 'package:treazure/ui/pages/main_shell_page.dart';
 import 'package:treazure/ui/pages/transaction_editor_page.dart';
+import 'package:treazure/ui/widgets/luo_xiaohei_assets.dart';
 import 'package:treazure/ui/widgets/money_widgets.dart';
 import 'package:treazure/ui/widgets/filter_drawer_sheet.dart';
 import 'package:treazure/ui/pages/transaction_detail_page.dart';
+import 'package:treazure/ui/widgets/transaction_row.dart';
 import 'package:treazure/ui/theme/treazure_theme.dart';
 
 import 'visual_capture_helper.dart';
@@ -420,8 +426,301 @@ void main() {
     await tester.enterText(find.byKey(const Key('search_filter_input')), '不存在');
     await flush();
     expect(find.text('没有找到匹配账单'), findsOneWidget);
+    expect(find.byKey(const Key('search_empty_card')), findsOneWidget);
+    expect(find.byType(LuoIllustration), findsWidgets);
+    expect(find.byKey(const Key('search_empty_reset_button')), findsOneWidget);
     expect(find.textContaining('共找到'), findsNothing);
     expect(find.text('换个关键词或放宽筛选条件试试'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('search_empty_reset_button')));
+    await flush();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('search_filter_input')))
+          .controller
+          ?.text,
+      isEmpty,
+    );
+    expect(find.byKey(const Key('search_empty_reset_button')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('F01: 月度预算 5 态、贴底抽屉按月隔离与 SummaryMoneyCell 复用', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final env = (await tester.runAsync(buildVisualCaptureController))!;
+    final c = env.controller;
+    addTearDown(
+      () => tester.runAsync(() async {
+        c.dispose();
+        await env.manager.closeAll();
+        await env.dir.delete(recursive: true);
+      }),
+    );
+
+    late String accId;
+    await tester.runAsync(() async {
+      await c.createBook(name: '预算测试', autoSync: false);
+      accId = c.activeAccounts.first.id;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        home: Scaffold(
+          body: LedgerHomePage(controller: c, onOpenSyncTab: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 复用 SummaryMoneyCell
+    expect(
+      tester.widget(find.byKey(const Key('ledger_income_card'))),
+      isA<SummaryMoneyCell>(),
+    );
+    expect(
+      tester.widget(find.byKey(const Key('ledger_expense_card'))),
+      isA<SummaryMoneyCell>(),
+    );
+
+    // 态 5：未设置预算不渲染进度条容器
+    expect(find.text('月度预算 未设置'), findsOneWidget);
+    expect(find.text('设置预算 ▾'), findsOneWidget);
+    expect(find.byKey(const Key('ledger_budget_progress_bar')), findsNothing);
+
+    // 通过贴底抽屉设置本月预算 8000
+    await tester.tap(find.byKey(const Key('ledger_budget_bar')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ledger_budget_sheet')), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    await tester.enterText(find.byKey(const Key('ledger_budget_input')), '8000');
+    await tester.tap(find.byKey(const Key('ledger_budget_save_button')));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 80)),
+    );
+    await tester.pumpAndSettle();
+
+    // 态 2：预算 8000 支出 0 -> 进度条 widthFactor == 0.0，剩余 100%
+    expect(find.text('剩余 100%'), findsOneWidget);
+    expect(find.byKey(const Key('ledger_budget_progress_bar')), findsOneWidget);
+    final zeroFill = tester.widget<AnimatedFractionallySizedBox>(
+      find.byKey(const Key('ledger_budget_progress_fill')),
+    );
+    expect(zeroFill.widthFactor, 0.0);
+
+    // 态 4：支出 8500 -> 超预算 ¥ 500.00，进度条填满 1.0
+    final now = DateTime.now();
+    await tester.runAsync(() async {
+      await c.createTransaction(
+        accountId: accId,
+        txType: TxType.expense,
+        amount: 850000,
+        occurredAtMs: DateTime(now.year, now.month, 10, 12).millisecondsSinceEpoch,
+        note: '大额支出',
+      );
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('超预算 ¥ 500.00'), findsOneWidget);
+    final overFill = tester.widget<AnimatedFractionallySizedBox>(
+      find.byKey(const Key('ledger_budget_progress_fill')),
+    );
+    expect(overFill.widthFactor, 1.0);
+    // F02 日分组头净支出文案
+    expect(find.textContaining('净支出'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('F02: 账本快切抽屉切换/管理跳转，日期选择器按月/按年且取消不改月份', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final env = (await tester.runAsync(buildVisualCaptureController))!;
+    final c = env.controller;
+    addTearDown(
+      () => tester.runAsync(() async {
+        c.dispose();
+        await env.manager.closeAll();
+        await env.dir.delete(recursive: true);
+      }),
+    );
+
+    late String bookA;
+    late String bookB;
+    await tester.runAsync(() async {
+      bookA = await c.createBook(name: '小黑日常', autoSync: false);
+      bookB = await c.createBook(name: '旅行日记', autoSync: false);
+      await c.switchBook(bookA);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        home: Scaffold(
+          body: LedgerHomePage(controller: c, onOpenSyncTab: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 点账本胶囊先出快切抽屉，可快速切账本
+    await tester.tap(find.byKey(const Key('ledger_book_switcher')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ledger_book_switcher_sheet')), findsOneWidget);
+    expect(find.byType(BooksManagementPage), findsNothing);
+    await tester.tap(find.byKey(Key('book_switcher_item_$bookB')));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pumpAndSettle();
+    expect(c.activeBookId, bookB);
+
+    // 2. 再点账本胶囊 -> 点「管理账本」进入 BooksManagementPage
+    await tester.tap(find.byKey(const Key('ledger_book_switcher')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('book_switcher_manage_button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(BooksManagementPage), findsOneWidget);
+    Navigator.of(tester.element(find.byType(BooksManagementPage))).pop();
+    await tester.pumpAndSettle();
+
+    // 3. 日期选择器草稿态取消不改变当前月份，按年确定才切换为年份显示
+    final now = DateTime.now();
+    final initialLabel = '${now.year}年${now.month}月';
+    final otherMonth = now.month == 1 ? 2 : now.month - 1;
+    expect(find.text(initialLabel), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('hero_month_picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('month_picker_m_$otherMonth')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('month_picker_cancel')));
+    await tester.pumpAndSettle();
+    expect(find.text(initialLabel), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('hero_month_picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('month_picker_mode_year')));
+    await tester.pump();
+    await tester.tap(find.byKey(Key('month_picker_y_${now.year}')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('month_picker_confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('${now.year}年'), findsOneWidget);
+    expect(find.text('年结余'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('F05: 搜索页跨账本外账本账户名回显与按行独立只读态', (tester) async {
+    tester.view.physicalSize = const Size(390, 869);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final env = (await tester.runAsync(buildVisualCaptureController))!;
+    final c = env.controller;
+    addTearDown(
+      () => tester.runAsync(() async {
+        c.dispose();
+        await env.manager.closeAll();
+        await env.dir.delete(recursive: true);
+      }),
+    );
+
+    late String writableBookId;
+    late String readOnlyBookId;
+    late String writableTxId;
+    late String readOnlyTxId;
+    late String remoteAccId;
+    await tester.runAsync(() async {
+      readOnlyBookId = await c.createBook(name: '只读档案本', autoSync: false);
+      remoteAccId = await c.createAccount(
+        name: '外账本招行卡',
+        accountType: 'DEBIT',
+        currency: 'CNY',
+        initialBalance: 100000,
+      );
+      readOnlyTxId = await c.createTransaction(
+        accountId: remoteAccId,
+        txType: TxType.expense,
+        amount: 3200,
+        occurredAtMs: DateTime(2026, 12, 15, 10).millisecondsSinceEpoch,
+        note: '档案本记录',
+      );
+      final reg = await env.manager.openRegistry(c.currentUserId);
+      await (reg.update(reg.bookRegistry)
+            ..where((t) => t.bookId.equals(readOnlyBookId)))
+          .write(const BookRegistryCompanion(readOnly: Value(true)));
+
+      writableBookId = await c.createBook(name: '日常本', autoSync: false);
+      final localAccId = c.activeAccounts.first.id;
+      writableTxId = await c.createTransaction(
+        accountId: localAccId,
+        txType: TxType.expense,
+        amount: 1800,
+        occurredAtMs: DateTime(2026, 12, 16, 10).millisecondsSinceEpoch,
+        note: '日常本记录',
+      );
+      await c.initialize(autoSync: false);
+      await c.switchBook(writableBookId);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        home: SearchFilterPage(
+          controller: c,
+          initialSelection: TreazureFilterSelection(
+            bookIds: {writableBookId, readOnlyBookId},
+            txTypes: const {},
+            accountIds: const {},
+            actorNames: const {},
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 160)),
+    );
+    await tester.pumpAndSettle();
+
+    // 跨账本结果中，只读账本行 readOnly == true，可写账本行 readOnly == false
+    final roRow = tester.widget<TreazureTransactionRow>(
+      find.byKey(Key('search_tx_row_$readOnlyTxId')),
+    );
+    final rwRow = tester.widget<TreazureTransactionRow>(
+      find.byKey(Key('search_tx_row_$writableTxId')),
+    );
+    expect(roRow.readOnly, isTrue);
+    expect(rwRow.readOnly, isFalse);
+
+    // 选中外账本账户后，胶囊准确回显外账本账户名而非「已选账户 ▾」
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTreazureMaterialTheme(TreazureTheme.light),
+        home: SearchFilterPage(
+          key: const ValueKey('search_with_remote_account'),
+          controller: c,
+          initialSelection: TreazureFilterSelection(
+            bookIds: {writableBookId, readOnlyBookId},
+            txTypes: const {},
+            accountIds: {remoteAccId},
+            actorNames: const {},
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 160)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('外账本招行卡 ▾'), findsOneWidget);
+    expect(find.text('已选账户 ▾'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

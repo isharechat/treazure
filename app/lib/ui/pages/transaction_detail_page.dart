@@ -5,9 +5,13 @@
 /// - 关联入口（关联退款 / 关联原账单）复用同款 `TreazureTransactionRow` 流水行。
 library;
 
+import 'dart:async';
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/treazure_controller.dart';
+import '../../core/local_note_images.dart';
 import '../../data/local/app_database.dart';
 import '../../domain/ledger/ledger_rules.dart';
 import '../../domain/ledger/ledger_exceptions.dart';
@@ -16,6 +20,7 @@ import '../../domain/ledger/money.dart';
 import '../theme/treazure_theme.dart';
 import '../theme/treazure_transitions.dart';
 import '../widgets/book_input_selector_bar.dart';
+import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/note_image_sheet.dart';
 import '../widgets/money_widgets.dart';
 import '../widgets/tactile_components.dart';
@@ -75,6 +80,7 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
       builder: (_) => _RefundEditorSheet(
         mode: _RefundSheetMode.create,
         controller: c,
+        originalItem: item,
         originalTxId: row.id,
         maxAmount: remaining,
         initialAmount: remaining,
@@ -130,8 +136,10 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
       builder: (_) => _RefundEditorSheet(
         mode: _RefundSheetMode.edit,
         controller: c,
+        originalItem: original,
         originalTxId: original.row.id,
         editingRefundId: row.id,
+        sourceRefundId: row.id,
         maxAmount: maxAllowed,
         initialAmount: row.amount,
         initialArrivedAt: DateTime.fromMillisecondsSinceEpoch(row.occurredAtMs),
@@ -186,7 +194,9 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
       builder: (_) => _RefundEditorSheet(
         mode: _RefundSheetMode.duplicate,
         controller: c,
+        originalItem: original,
         originalTxId: original.row.id,
+        sourceRefundId: row.id,
         maxAmount: original.refundableRemaining,
         initialAmount: row.amount,
         initialArrivedAt: DateTime.now(),
@@ -244,16 +254,33 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
     );
     if (!ok || !mounted || _deleting || c.activeBookId != row.bookId) return;
     setState(() => _deleting = true);
+    final t = TreazureTheme.of(context);
     try {
       await c.softDeleteTransaction(row.id);
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       final messenger = ScaffoldMessenger.of(context);
       if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+      SnackBar buildStyledBar(String text, {SnackBarAction? action}) {
+        return SnackBar(
+          behavior: SnackBarBehavior.floating,
+          elevation: 0,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          backgroundColor: t.isDark ? t.surfaceSunken : t.ink,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
+            side: BorderSide(color: t.ink, width: TreazureTheme.strokeRegular),
+          ),
+          content: Text(text, style: t.labelMd.copyWith(color: t.butterLight)),
+          action: action,
+        );
+      }
+
       messenger.showSnackBar(
-        SnackBar(
-          content: Text('已删除$noun'),
+        buildStyledBar(
+          '已删除$noun',
           action: SnackBarAction(
             label: '撤销',
+            textColor: t.mint,
             onPressed: () async {
               try {
                 if (c.activeBookId != row.bookId ||
@@ -265,12 +292,10 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
               } on Object catch (error) {
                 if (messenger.mounted) {
                   messenger.showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        error is LedgerValidationException
-                            ? error.message
-                            : '恢复失败，请检查账本权限后重试',
-                      ),
+                    buildStyledBar(
+                      error is LedgerValidationException
+                          ? error.message
+                          : '恢复失败，请检查账本权限后重试',
                     ),
                   );
                 }
@@ -297,8 +322,64 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
         final item = c.transactionViewById(widget.transactionId);
         if (item == null) {
           return Scaffold(
-            appBar: AppBar(title: const Text('账单详情')),
-            body: const Center(child: Text('未找到该账单记录')),
+            backgroundColor: t.canvas,
+            body: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 8),
+                    Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Text('账单详情', style: t.headlineSm),
+                        Row(
+                          children: [
+                            TreazureBackButton(
+                              onPressed: () => Navigator.of(context).maybePop(),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: TactileCard(
+                          key: const Key('tx_detail_not_found_card'),
+                          radius: TreazureTheme.radiusXl,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const LuoIllustration(
+                                asset: LuoAsset.luoXiaoheiSit,
+                                width: 80,
+                                height: 80,
+                              ),
+                              const SizedBox(height: 10),
+                              Text('未找到该账单记录', style: t.headlineSm),
+                              const SizedBox(height: 6),
+                              Text(
+                                '这条记录可能已被删除，或属于其他账本。',
+                                style: t.bodySm,
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 16),
+                              TactileButton(
+                                key: const Key('tx_detail_not_found_back_button'),
+                                label: '返回',
+                                expanded: true,
+                                onPressed: () =>
+                                    Navigator.of(context).maybePop(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           );
         }
 
@@ -391,10 +472,8 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _SquareIconButton(
-                            icon: Icons.chevron_left_rounded,
-                            tooltip: '返回',
-                            onTap: () => Navigator.of(context).maybePop(),
+                          TreazureBackButton(
+                            onPressed: () => Navigator.of(context).maybePop(),
                           ),
                           TactileButton(
                             key: const Key('tx_detail_edit_button'),
@@ -770,9 +849,7 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
                                 key: const Key('tx_detail_refund_button'),
                                 label: '记退款',
                                 variant: TactileButtonVariant.gold,
-                                backgroundColor: t.isDark
-                                    ? null
-                                    : const Color(0xFFF6D972),
+                                backgroundColor: t.isDark ? null : t.softButter,
                                 expanded: true,
                                 subtle: true,
                                 onPressed: () => _openRefundSheet(item),
@@ -813,9 +890,7 @@ class _TransactionDetailPageState extends State<TransactionDetailPage> {
                               key: const Key('tx_detail_delete_button'),
                               label: isRefund ? '删除退款' : '删除账单',
                               variant: TactileButtonVariant.danger,
-                              backgroundColor: t.isDark
-                                  ? null
-                                  : const Color(0xFFFDF3F0),
+                              backgroundColor: t.isDark ? null : t.coralSoft,
                               expanded: true,
                               subtle: true,
                               onPressed: () => _deleteTx(item),
@@ -858,40 +933,6 @@ class _DetailPanel extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
       ),
       child: child,
-    );
-  }
-}
-
-class _SquareIconButton extends StatelessWidget {
-  const _SquareIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = TreazureTheme.of(context);
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(19),
-        onTap: onTap,
-        child: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: t.surface,
-            borderRadius: BorderRadius.circular(19),
-            border: Border.all(color: t.divider),
-          ),
-          child: Icon(icon, size: 20, color: t.ink),
-        ),
-      ),
     );
   }
 }
@@ -947,6 +988,7 @@ class _RefundEditorSheet extends StatefulWidget {
   const _RefundEditorSheet({
     required this.mode,
     required this.controller,
+    required this.originalItem,
     required this.originalTxId,
     required this.maxAmount,
     required this.initialAmount,
@@ -954,14 +996,17 @@ class _RefundEditorSheet extends StatefulWidget {
     required this.accounts,
     required this.initialAccountId,
     this.editingRefundId,
+    this.sourceRefundId,
     this.initialArrivedAt,
     this.initialNote = '',
   });
 
   final _RefundSheetMode mode;
   final TreazureController controller;
+  final TransactionViewItem originalItem;
   final String originalTxId;
   final String? editingRefundId;
+  final String? sourceRefundId;
   final int maxAmount;
   final int initialAmount;
   final DateTime? initialArrivedAt;
@@ -979,12 +1024,40 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
   late DateTime _arrivedAt;
   late String _rawAmount;
   late final TextEditingController _noteCtrl;
+  late final String _imageUser;
+  late final int _imageSession;
+  final _pendingPicks = <String, File>{};
+  List<File> _noteImages = [];
+  bool _imagesLoaded = false;
+  bool _imagesChanged = false;
   String? _errorText;
   bool _submitting = false;
+
+  static IconData _accountIconForType(String accountType) =>
+      switch (accountType) {
+        'EWALLET' => Icons.account_balance_wallet_rounded,
+        'DEBIT' => Icons.savings_rounded,
+        'CREDIT' => Icons.credit_card_rounded,
+        'CASH' => Icons.payments_rounded,
+        'INVEST' => Icons.trending_up_rounded,
+        _ => Icons.wallet_rounded,
+      };
+
+  static Color _accountBadgeBgForType(TreazureTheme t, String accountType) =>
+      switch (accountType) {
+        'EWALLET' => t.mint,
+        'DEBIT' => t.butter,
+        'CREDIT' => t.coralSoft,
+        'CASH' => t.butterLight,
+        'INVEST' => t.lavenderSoft,
+        _ => t.surfaceSunken,
+      };
 
   @override
   void initState() {
     super.initState();
+    _imageUser = widget.controller.currentUserId;
+    _imageSession = widget.controller.workspaceSessionId;
     _selectedAccountId = widget.initialAccountId;
     _arrivedAt = widget.initialArrivedAt ?? DateTime.now();
     // 仅作草稿预填，不落库；用户确认提交时才写入。
@@ -999,8 +1072,73 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
 
   @override
   void dispose() {
+    unawaited(LocalNoteImages.discardPickerCopies(_pendingPicks.values));
     _noteCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadImages() async {
+    if (_imagesLoaded) return;
+    final srcId = widget.sourceRefundId;
+    final bookId = widget.controller.activeBookId;
+    if (srcId != null && bookId != null) {
+      _noteImages = await LocalNoteImages.instance.list(
+        _imageUser,
+        bookId,
+        srcId,
+      );
+    }
+    _imagesLoaded = true;
+  }
+
+  Future<void> _editNoteImages() async {
+    final c = widget.controller;
+    if (_submitting || c.isReadOnlyBook) return;
+    final book = c.activeBookId;
+    try {
+      await _loadImages();
+      if (!mounted ||
+          c.currentUserId != _imageUser ||
+          c.workspaceSessionId != _imageSession ||
+          c.activeBookId != book) {
+        return;
+      }
+      final result = await showTreazureModalSheet<NoteImageChoice>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => NoteImageSheet(
+          initialNote: _noteCtrl.text,
+          initialImages: _noteImages,
+        ),
+      );
+      if (result == null) return;
+      if (!mounted ||
+          c.currentUserId != _imageUser ||
+          c.workspaceSessionId != _imageSession ||
+          c.activeBookId != book) {
+        await LocalNoteImages.discardPickerCopies(result.pickedCopies);
+        return;
+      }
+      for (final f in result.pickedCopies) {
+        _pendingPicks[f.path] = f;
+      }
+      setState(() {
+        if (result.files.length != _noteImages.length ||
+            List.generate(
+                  result.files.length,
+                  (i) => result.files[i].path,
+                ).join('|') !=
+                _noteImages.map((f) => f.path).join('|')) {
+          _imagesChanged = true;
+        }
+        _noteImages = result.files;
+        _noteCtrl.text = result.note;
+      });
+    } on Object {
+      if (mounted) {
+        setState(() => _errorText = '无法读取本机备注图片');
+      }
+    }
   }
 
   Account get _selectedAccount => widget.accounts.firstWhere(
@@ -1020,47 +1158,117 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
   }
 
   Future<void> _pickAccount() async {
+    final c = widget.controller;
+    final balances = c.accountBalances;
+    final masked = c.privacyMasked;
     final selected = await showTreazureModalSheet<String>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: false,
       builder: (ctx) {
         final t = TreazureTheme.of(ctx);
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: TactileCard(
-              radius: TreazureTheme.radiusXl,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('选择退回账户', style: t.headlineMd),
-                  const SizedBox(height: 8),
-                  Flexible(
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: widget.accounts.length,
-                      itemBuilder: (ctx, index) {
-                        final acc = widget.accounts[index];
-                        return ListTile(
-                          leading: Icon(
-                            Icons.account_balance_wallet_outlined,
-                            color: t.ink,
+        final maxHeight = MediaQuery.sizeOf(ctx).height * 0.72;
+        return TreazureBottomSheetShell(
+          containerKey: const Key('refund_account_picker_sheet'),
+          maxHeight: maxHeight,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('选择退回账户', style: t.headlineMd),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: widget.accounts.length,
+                  itemBuilder: (ctx, index) {
+                    final acc = widget.accounts[index];
+                    final bal = balances[acc.id] ?? acc.initialBalance;
+                    final limit = acc.creditLimit;
+                    final hasCreditLimit =
+                        acc.accountType == 'CREDIT' &&
+                        limit != null &&
+                        limit > 0;
+                    final used = bal < 0 ? -bal : 0;
+                    final available = hasCreditLimit && used <= limit
+                        ? limit - used
+                        : 0;
+                    final isSelected = acc.id == _selectedAccountId;
+                    return Container(
+                      key: Key('refund_account_picker_item_${acc.id}'),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? (t.isDark
+                                  ? t.mint.withValues(alpha: 0.14)
+                                  : t.mint.withValues(alpha: 0.18))
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          leading: Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: _accountBadgeBgForType(t, acc.accountType),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: t.ink,
+                                width: TreazureTheme.strokeHairline,
+                              ),
+                            ),
+                            child: Icon(
+                              _accountIconForType(acc.accountType),
+                              size: 16,
+                              color: t.onAccentInk,
+                            ),
                           ),
                           title: Text('${acc.name} (${acc.currency})'),
-                          trailing: acc.id == _selectedAccountId
+                          subtitle: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                masked
+                                    ? '余额 ****'
+                                    : '余额 ${formatMoney(bal, currency: acc.currency)}',
+                                style: t.labelSm.copyWith(
+                                  color: t.inkSoft,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              if (hasCreditLimit)
+                                Text(
+                                  masked
+                                      ? '总额度 **** · 可用：****'
+                                      : '总额度 ${formatMoney(limit, currency: acc.currency)} · 可用：${formatMoney(available, currency: acc.currency)}',
+                                  style: t.labelSm.copyWith(
+                                    color: t.inkFaint,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                          trailing: isSelected
                               ? Icon(
                                   Icons.check_circle_rounded,
                                   color: t.mintInk,
                                 )
                               : null,
                           onTap: () => Navigator.of(ctx).pop(acc.id),
-                        );
-                      },
-                    ),
-                  ),
-                ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
-            ),
+            ],
           ),
         );
       },
@@ -1110,22 +1318,50 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
       _errorText = null;
     });
     try {
+      final bookId = c.activeBookId;
+      if (widget.mode == _RefundSheetMode.duplicate &&
+          widget.sourceRefundId != null) {
+        await _loadImages();
+      }
       if (widget.mode == _RefundSheetMode.edit) {
-        await c.updateRefundTransaction(
+        Future<void> writeRefund() => c.updateRefundTransaction(
           refundTxId: widget.editingRefundId!,
           amount: parsed,
           occurredAtMs: _arrivedAt.toUtc().millisecondsSinceEpoch,
           accountId: _selectedAccountId,
           note: _noteCtrl.text,
         );
+        if (_imagesChanged && bookId != null) {
+          await LocalNoteImages.instance.save(
+            user: _imageUser,
+            book: bookId,
+            tx: widget.editingRefundId!,
+            photos: _noteImages,
+            writeBill: writeRefund,
+          );
+        } else {
+          await writeRefund();
+        }
       } else {
-        await c.createRefundTransaction(
+        final createdId = await c.createRefundTransaction(
           originalTxId: widget.originalTxId,
           amount: parsed,
           occurredAtMs: _arrivedAt.toUtc().millisecondsSinceEpoch,
           accountId: _selectedAccountId,
           note: _noteCtrl.text,
         );
+        if ((_imagesChanged ||
+                (widget.mode == _RefundSheetMode.duplicate &&
+                    _noteImages.isNotEmpty)) &&
+            bookId != null) {
+          await LocalNoteImages.instance.save(
+            user: _imageUser,
+            book: bookId,
+            tx: createdId,
+            photos: _noteImages,
+            writeBill: () async {},
+          );
+        }
       }
       if (mounted && ModalRoute.isCurrentOf(context) == true) {
         Navigator.of(context).pop(true);
@@ -1137,6 +1373,8 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
           _errorText = switch (e) {
             LedgerValidationException() => e.message,
             InsufficientRoleException() => '当前权限无法修改退款',
+            FileSystemException() => '本机图片保存失败，请重试',
+            FormatException() => e.message,
             _ => '退款保存失败，请稍后重试',
           };
         });
@@ -1147,6 +1385,8 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
+    final c = widget.controller;
+    final masked = c.privacyMasked;
     final mediaSize = MediaQuery.sizeOf(context);
     final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
     final softKeyboardOpen = viewInsetsBottom > 0;
@@ -1174,6 +1414,25 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
     final limitCaption = widget.mode == _RefundSheetMode.edit
         ? '可退上限 ${formatMoney(widget.maxAmount, currency: widget.currency)}'
         : '剩余可退 ${formatMoney(widget.maxAmount, currency: widget.currency)}';
+    final isBlockedByLimit = widget.maxAmount <= 0;
+    final effectiveErrorText =
+        _errorText ??
+        (isBlockedByLimit
+            ? (widget.mode == _RefundSheetMode.edit
+                  ? '当前可退上限为 0，无法保存退款修改'
+                  : '原账单已全额退款，无法再记退款')
+            : null);
+    final showThreePartSummary =
+        widget.mode == _RefundSheetMode.create &&
+        widget.originalItem.refundedAmount > 0;
+    final showOriginalSummary =
+        widget.mode == _RefundSheetMode.edit ||
+        widget.mode == _RefundSheetMode.duplicate;
+    final orig = widget.originalItem;
+    final origCategoryLabel =
+        orig.leafCategoryName != null && orig.leafCategoryName!.isNotEmpty
+        ? '${orig.parentCategoryName ?? '未分类'} · ${orig.leafCategoryName}'
+        : (orig.categoryName ?? '未分类');
     final confirmLabel = _submitting ? '保存中…' : '保存';
     final quickFullLabel = widget.mode == _RefundSheetMode.edit
         ? '用可退上限'
@@ -1197,7 +1456,7 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                 key: const Key('refund_editor_sheet'),
                 width: double.infinity,
                 decoration: BoxDecoration(
-                  color: t.canvas,
+                  color: t.sheetCanvas,
                   borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(TreazureTheme.radiusXl),
                   ),
@@ -1229,13 +1488,13 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // 顶部居中拖柄
+                          // 顶部居中拖柄（对齐 Wave 1 TreazureBottomSheetShell 40×4）
                           Padding(
                             padding: const EdgeInsets.only(top: 8, bottom: 4),
                             child: Center(
                               child: Container(
                                 key: const Key('refund_drag_handle'),
-                                width: 38,
+                                width: 40,
                                 height: 4,
                                 decoration: BoxDecoration(
                                   color: t.ink.withValues(alpha: 0.25),
@@ -1267,7 +1526,7 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                                             'refund_limit_caption',
                                           ),
                                           style: t.labelMd.copyWith(
-                                            color: widget.maxAmount <= 0
+                                            color: isBlockedByLimit
                                                 ? t.coralInk
                                                 : t.inkSoft,
                                           ),
@@ -1292,9 +1551,9 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                                             ),
                                             onTap: _submitting
                                                 ? null
-                                                : () =>
-                                                      Navigator.of(context)
-                                                          .pop(false),
+                                                : () => Navigator.of(
+                                                    context,
+                                                  ).pop(false),
                                             child: SizedBox(
                                               width: 28,
                                               height: 28,
@@ -1316,7 +1575,7 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                             ),
                           ),
 
-                          // 中部表单区：第二行（账户 / 时间 / 用剩余金额）-> 8px -> 备注左+金额右同行 -> 12px(+键盘顶边距16px=28px) -> 第一排按键
+                          // 中部表单区：再退三段摘要 / 编辑复制原账单摘要条 -> 账户/时间/用剩余金额 -> 备注左+金额右同行
                           Flexible(
                             child: SingleChildScrollView(
                               padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
@@ -1324,6 +1583,100 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                                 mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                  if (showThreePartSummary) ...[
+                                    Container(
+                                      key: const Key(
+                                        'refund_three_part_summary',
+                                      ),
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: t.surface,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: t.divider,
+                                          width: TreazureTheme.strokeHairline,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        masked
+                                            ? '原额 **** · 已退 **** · 可退 ****'
+                                            : '原额 ${formatMoney(orig.row.amount, currency: widget.currency)} · 已退 ${formatMoney(orig.refundedAmount, currency: widget.currency)} · 可退 ${formatMoney(widget.maxAmount, currency: widget.currency)}',
+                                        style: t.labelSm.copyWith(
+                                          color: t.inkSoft,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ),
+                                  ],
+                                  if (showOriginalSummary) ...[
+                                    Container(
+                                      key: const Key(
+                                        'refund_original_summary_card',
+                                      ),
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 9,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: t.surface,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: t.divider,
+                                          width: TreazureTheme.strokeHairline,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  '原账单 · $origCategoryLabel（${orig.accountName}）',
+                                                  style: t.controlLabel,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                masked
+                                                    ? '****'
+                                                    : formatMoney(
+                                                        -orig.row.amount,
+                                                        currency:
+                                                            widget.currency,
+                                                      ),
+                                                style: t.labelMd.copyWith(
+                                                  color: t.ink,
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '保存只更新这笔退款，不会发起真实退款',
+                                            style: t.bodySm.copyWith(
+                                              color: t.inkSoft,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                   BookInputSelectorBar(
                                     key: const Key('refund_selector_wrap'),
                                     pills: [
@@ -1362,7 +1715,7 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                                   ),
                                   const SizedBox(height: 8),
 
-                                  // 备注（左）与金额（右）同一行
+                                  // 备注（左，支持选图）与金额（右）同一行，边框风格对齐记一笔
                                   Container(
                                     key: const Key('refund_note_amount_row'),
                                     padding: const EdgeInsets.symmetric(
@@ -1371,10 +1724,10 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                                     ),
                                     decoration: BoxDecoration(
                                       color: t.surface,
-                                      borderRadius: BorderRadius.circular(14),
+                                      borderRadius: BorderRadius.circular(16),
                                       border: Border.all(
-                                        color: t.ink,
-                                        width: TreazureTheme.strokeRegular,
+                                        color: t.divider,
+                                        width: TreazureTheme.strokeHairline,
                                       ),
                                     ),
                                     child: Row(
@@ -1388,6 +1741,38 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                                             ),
                                             child: Row(
                                               children: [
+                                                Tooltip(
+                                                  message: '添加备注和图片',
+                                                  child: InkWell(
+                                                    key: const Key(
+                                                      'refund_note_image_button',
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          8,
+                                                        ),
+                                                    onTap: _submitting
+                                                        ? null
+                                                        : _editNoteImages,
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            4,
+                                                          ),
+                                                      child: Icon(
+                                                        Icons
+                                                            .add_photo_alternate_outlined,
+                                                        size: 18,
+                                                        color:
+                                                            _noteImages
+                                                                .isNotEmpty
+                                                            ? t.coralInk
+                                                            : t.inkSoft,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 4),
                                                 Expanded(
                                                   child: TextField(
                                                     key: const Key(
@@ -1489,7 +1874,7 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                                       ],
                                     ),
                                   ),
-                                  if (_errorText != null) ...[
+                                  if (effectiveErrorText != null) ...[
                                     const SizedBox(height: 8),
                                     Container(
                                       key: const Key('refund_error_banner'),
@@ -1500,7 +1885,7 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                                         border: Border.all(color: t.coralInk),
                                       ),
                                       child: Text(
-                                        _errorText!,
+                                        effectiveErrorText,
                                         style: t.labelMd.copyWith(
                                           color: t.coralInk,
                                         ),
@@ -1520,7 +1905,7 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                               readInput: () => _rawAmount,
                               currency: widget.currency,
                               confirmLabel: confirmLabel,
-                              confirmEnabled: !_submitting,
+                              confirmEnabled: !_submitting && !isBlockedByLimit,
                               onChanged: (next) {
                                 setState(() {
                                   _rawAmount = next;
@@ -1557,7 +1942,9 @@ class _RefundEditorSheetState extends State<_RefundEditorSheet> {
                                     key: const Key('refund_confirm_button'),
                                     label: confirmLabel,
                                     compact: true,
-                                    onPressed: _submitting ? null : _submit,
+                                    onPressed: (_submitting || isBlockedByLimit)
+                                        ? null
+                                        : _submit,
                                   ),
                                 ],
                               ),
