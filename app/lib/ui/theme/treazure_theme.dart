@@ -247,8 +247,8 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   }
 
   // —— 字体回退栈（中文优先思源黑体/苹方，金额优先 Plus Jakarta Sans） ——
-  // 未打包本地字体文件前保留 fontFamily 为 null，通过 fontFamilyFallback 声明优先族，
-  // 避免测试环境与未预装字体设备回退到等宽块体（Ahem）并兼容 visual_capture 字体注入。
+  // 金额样式指定打包字体 PlusJakartaSans（700/800，OFL-1.1），并用 fontFamilyFallback 声明
+  // 后续回退族，中文与未预装字体设备回退到系统字体，避免回退到等宽块体（Ahem）。
   static const List<String> cjkFontFallback = [
     'Noto Sans SC',
     'PingFang SC',
@@ -290,6 +290,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
     fontSize: 19,
     height: 25 / 19,
     fontWeight: FontWeight.w800,
+    fontFamily: 'PlusJakartaSans',
     fontFamilyFallback: amountFontFallback,
     color: ink,
     fontFeatures: const [FontFeature.tabularFigures()],
@@ -299,6 +300,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
     fontSize: 15,
     height: 21 / 15,
     fontWeight: FontWeight.w700,
+    fontFamily: 'PlusJakartaSans',
     fontFamilyFallback: amountFontFallback,
     color: ink,
     fontFeatures: const [FontFeature.tabularFigures()],
@@ -387,6 +389,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get amountXl => TextStyle(
+    fontFamily: 'PlusJakartaSans',
     fontFamilyFallback: amountFontFallback,
     fontSize: 34,
     height: 40 / 34,
@@ -397,6 +400,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get amountLg => TextStyle(
+    fontFamily: 'PlusJakartaSans',
     fontFamilyFallback: amountFontFallback,
     fontSize: 26,
     height: 32 / 26,
@@ -406,6 +410,7 @@ class TreazureTheme extends ThemeExtension<TreazureTheme> {
   );
 
   TextStyle get amountMd => TextStyle(
+    fontFamily: 'PlusJakartaSans',
     fontFamilyFallback: amountFontFallback,
     fontSize: 18,
     height: 24 / 18,
