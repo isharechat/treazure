@@ -598,7 +598,7 @@ void main() {
     expect(env.syncApi.totalNetworkCalls, 0);
     expect(env.authApi.totalCalls, 0);
 
-    await tester.tap(find.byTooltip('Back'));
+    await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
 
     // 点击「注册」直达注册模式
@@ -608,7 +608,7 @@ void main() {
     expect(find.text('注册云端账号'), findsOneWidget);
     expect(find.byKey(const Key('auth_display_name_field')), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Back'));
+    await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
 
     // 点击「连接配置」直达展开的服务器地址配置

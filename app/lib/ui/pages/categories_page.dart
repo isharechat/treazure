@@ -238,13 +238,11 @@ class _CategoriesPageState extends State<CategoriesPage> {
                     if (existing != null) ...[
                       const SizedBox(height: 8),
                       TactileButton(
+                        key: const Key('category_delete_button'),
                         label: '删除该分类',
                         variant: TactileButtonVariant.danger,
                         expanded: true,
-                        onPressed: () async {
-                          await c.softDeleteCategory(existing.id);
-                          if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-                        },
+                        onPressed: () => _confirmDeleteCategory(existing, sheetCtx),
                       ),
                     ],
                   ],
@@ -255,6 +253,37 @@ class _CategoriesPageState extends State<CategoriesPage> {
         },
       ),
     );
+  }
+
+  /// F10：删除分类前强二次确认（说明历史账单保留与子分类影响），并捕获异常反馈。
+  Future<void> _confirmDeleteCategory(
+    Category target,
+    BuildContext sheetCtx,
+  ) async {
+    final c = widget.controller;
+    final childCount = c.subCategoriesOf(target.id).length;
+    final confirmed = await showCriticalConfirmDialog(
+      context,
+      title: '删除分类「${target.name}」？',
+      confirmLabel: '确认删除分类',
+      body: Text(
+        childCount > 0
+            ? '该分类下还有 $childCount 个子分类将一并移除；历史账单不会删除，相关流水会归入「未分类」。此操作不可撤销。'
+            : '历史账单不会删除，相关流水会归入「未分类」。此操作不可撤销。',
+      ),
+    );
+    if (!confirmed) return;
+    try {
+      await c.softDeleteCategory(target.id);
+      if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
+      if (mounted) showTreazureToast(context, '已删除分类「${target.name}」');
+    } on LedgerValidationException catch (e) {
+      if (mounted) showTreazureToast(context, e.message);
+    } on InsufficientRoleException {
+      if (mounted) showTreazureToast(context, kOwnerOnlyReasonText);
+    } on Object {
+      if (mounted) showTreazureToast(context, '删除失败，请稍后重试');
+    }
   }
 
   Future<void> _onReorderParents(
@@ -329,31 +358,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                 // 顶栏：返回方钮 + 二级分类管理 + 新增分类绿胶囊
                 Row(
                   children: [
-                    Tooltip(
-                      message: 'Back',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => Navigator.of(context).maybePop(),
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: t.surface,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: t.ink,
-                              width: TreazureTheme.strokeRegular,
-                            ),
-                            boxShadow: t.hardSm,
-                          ),
-                          child: Icon(
-                            Icons.arrow_back_rounded,
-                            size: 20,
-                            color: t.ink,
-                          ),
-                        ),
-                      ),
-                    ),
+                    const TreazureBackButton(),
                     const SizedBox(width: 12),
                     Expanded(child: Text('二级分类管理', style: t.headlineMd)),
                     TactileButton(

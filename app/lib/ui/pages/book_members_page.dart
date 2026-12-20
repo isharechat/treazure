@@ -98,6 +98,15 @@ class _BookMembersPageState extends State<BookMembersPage> {
     if (invite == null || !widget.controller.isOwner || widget.controller.isReadOnlyBook) {
       return;
     }
+    final confirmed = await showCriticalConfirmDialog(
+      context,
+      title: '作废当前邀请码？',
+      confirmLabel: '确认作废',
+      body: const Text(
+        '作废后，这张 8 位邀请码将立即失效，尚未加入的成员无法再用它进入账本；已加入的成员不受影响。',
+      ),
+    );
+    if (!confirmed) return;
     try {
       await widget.controller.revokeInvite(invite.inviteId);
       if (mounted) {
@@ -107,6 +116,34 @@ class _BookMembersPageState extends State<BookMembersPage> {
     } on SyncApiException catch (e) {
       if (mounted) {
         setState(() => _error = humanizeApiError(e.code, e.message));
+      }
+    } on Object {
+      if (mounted) {
+        setState(() => _error = '作废失败，请稍后重试');
+      }
+    }
+  }
+
+  /// F10：取消所有权转让前强二次确认，并捕获异常反馈。
+  Future<void> _cancelTransfer(String transferId) async {
+    final confirmed = await showCriticalConfirmDialog(
+      context,
+      title: '取消这次所有权转让？',
+      confirmLabel: '确认取消转让',
+      body: const Text(
+        '取消后转让邀请立即作废，你仍是账本所有者；如需再次转让可随时重新发起。',
+      ),
+    );
+    if (!confirmed) return;
+    try {
+      await widget.controller.cancelOwnershipTransfer(transferId);
+    } on SyncApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = humanizeApiError(e.code, e.message));
+      }
+    } on Object {
+      if (mounted) {
+        setState(() => _error = '取消转让失败，请稍后重试');
       }
     }
   }
@@ -242,42 +279,97 @@ class _BookMembersPageState extends State<BookMembersPage> {
 
   Future<void> _respondTransferDialog() async {
     final reqCtrl = TextEditingController();
+    String? inputError;
     final action = await showTreazureDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('处理所有权转让请求'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('输入所有者发来的转让编号，选择接受成为新的账本所有者，或婉拒本次转让。'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reqCtrl,
-              decoration: const InputDecoration(labelText: '转让请求编号'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          final t = TreazureTheme.of(ctx);
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(TreazureTheme.spaceMd),
+              child: Material(
+                color: Colors.transparent,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: TactileCard(
+                    radius: TreazureTheme.radiusXl,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('处理所有权转让请求', style: t.headlineMd),
+                        const SizedBox(height: 8),
+                        Text(
+                          '输入所有者发来的转让编号，选择接受成为新的账本所有者，或婉拒本次转让。',
+                          style: t.bodySm,
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          key: const Key('members_transfer_code_field'),
+                          controller: reqCtrl,
+                          decoration: InputDecoration(
+                            labelText: '转让请求编号',
+                            errorText: inputError,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TactileButton(
+                                label: '拒绝',
+                                variant: TactileButtonVariant.danger,
+                                expanded: true,
+                                onPressed: () {
+                                  if (reqCtrl.text.trim().isEmpty) {
+                                    setState(
+                                      () => inputError = '请先输入转让请求编号',
+                                    );
+                                    return;
+                                  }
+                                  Navigator.of(ctx).pop('decline');
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TactileButton(
+                                key: const Key('members_transfer_accept_button'),
+                                label: '接受成为所有者',
+                                expanded: true,
+                                onPressed: () {
+                                  if (reqCtrl.text.trim().isEmpty) {
+                                    setState(
+                                      () => inputError = '请先输入转让请求编号',
+                                    );
+                                    return;
+                                  }
+                                  Navigator.of(ctx).pop('accept');
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        TactileButton(
+                          label: '关闭',
+                          variant: TactileButtonVariant.secondary,
+                          expanded: true,
+                          onPressed: () => Navigator.of(ctx).pop(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('关闭'),
-          ),
-          TactileButton(
-            label: '拒绝',
-            compact: true,
-            variant: TactileButtonVariant.danger,
-            onPressed: () => Navigator.of(ctx).pop('decline'),
-          ),
-          TactileButton(
-            label: '接受成为所有者',
-            compact: true,
-            onPressed: () => Navigator.of(ctx).pop('accept'),
-          ),
-        ],
+          );
+        },
       ),
     );
     final reqId = reqCtrl.text.trim();
+    reqCtrl.dispose();
     if (action == null || reqId.isEmpty) return;
     try {
       if (action == 'accept') {
@@ -288,6 +380,10 @@ class _BookMembersPageState extends State<BookMembersPage> {
     } on SyncApiException catch (e) {
       if (mounted) {
         setState(() => _error = humanizeApiError(e.code, e.message));
+      }
+    } on Object {
+      if (mounted) {
+        setState(() => _error = '处理转让请求失败，请稍后重试');
       }
     }
   }
@@ -332,31 +428,7 @@ class _BookMembersPageState extends State<BookMembersPage> {
                 // 顶栏：返回方钮 + 成员与共享 + 奶油黄当前账本名胶囊
                 Row(
                   children: [
-                    Tooltip(
-                      message: 'Back',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => Navigator.of(context).maybePop(),
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: t.surface,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: t.ink,
-                              width: TreazureTheme.strokeRegular,
-                            ),
-                            boxShadow: t.hardSm,
-                          ),
-                          child: Icon(
-                            Icons.arrow_back_rounded,
-                            size: 20,
-                            color: t.ink,
-                          ),
-                        ),
-                      ),
-                    ),
+                    const TreazureBackButton(),
                     const SizedBox(width: 12),
                     Expanded(child: Text('成员与共享', style: t.headlineMd)),
                     Container(
@@ -630,8 +702,7 @@ class _BookMembersPageState extends State<BookMembersPage> {
                         ClipboardData(text: pendingTransfer.id),
                       ),
                       secondaryLabel: '取消转让',
-                      onSecondary: () =>
-                          c.cancelOwnershipTransfer(pendingTransfer.id),
+                      onSecondary: () => _cancelTransfer(pendingTransfer.id),
                     ),
                   ),
 

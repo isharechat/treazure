@@ -1070,7 +1070,7 @@ void main() {
         boundaryKey: boundaryKey,
         fileName: screenshot,
       );
-      await tester.tap(find.byTooltip('Back'));
+      await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
     }
 
@@ -1093,13 +1093,14 @@ void main() {
     await tester.tap(create);
     await tester.pumpAndSettle();
     expect(find.text('账本范围 · 仅自己'), findsOneWidget);
-    expect(find.text('账户归属 · 个人账户不随账本共享'), findsOneWidget);
+    // F14：自相矛盾的「个人账户不随账本共享」静态文案已移除。
+    expect(find.text('账户归属 · 个人账户不随账本共享'), findsNothing);
     await captureVisualPngIfEnabled(
       tester,
       boundaryKey: boundaryKey,
       fileName: 'new_book_390x869.png',
     );
-    await tester.tap(find.byTooltip('关闭'));
+    await tester.tap(find.widgetWithText(TactileButton, '取消'));
     await tester.pumpAndSettle();
     expect(find.text('创建并切换'), findsNothing);
     await tester.tap(create);

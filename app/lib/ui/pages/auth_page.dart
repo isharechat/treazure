@@ -44,7 +44,8 @@ class _AuthPageState extends State<AuthPage> {
 
   bool _isRegister = false;
   bool _obscurePassword = true;
-  bool _claimGuest = true;
+  // F12：默认不认领，离线账本必须用户显式勾选/确认后才随登录上传。
+  bool _claimGuest = false;
   bool _serverExpanded = false;
   bool _testingServer = false;
   bool? _serverReachable;
@@ -78,9 +79,17 @@ class _AuthPageState extends State<AuthPage> {
     super.dispose();
   }
 
+  /// F12：严格校验服务器地址：必须为 http/https 协议且含非空主机。
+  bool _isValidServerUrl(String raw) {
+    final parsed = Uri.tryParse(raw);
+    if (parsed == null) return false;
+    return (parsed.isScheme('http') || parsed.isScheme('https')) &&
+        parsed.host.isNotEmpty;
+  }
+
   Future<void> _applyServerUrl() async {
     final next = _serverUrlCtrl.text.trim();
-    if (next.isEmpty) {
+    if (!_isValidServerUrl(next)) {
       setState(() {
         _serverReachable = false;
         _serverStatusText = '请输入有效的 http:// 或 https:// 地址';
@@ -91,20 +100,28 @@ class _AuthPageState extends State<AuthPage> {
     if (mounted) {
       setState(() {
         _serverStatusText = '已保存地址：${widget.controller.apiBaseUrl}';
+        _serverReachable = null;
       });
       showTreazureToast(context, '已保存服务器地址');
     }
   }
 
   Future<void> _testConnection() async {
+    final candidate = _serverUrlCtrl.text.trim().isEmpty
+        ? widget.controller.apiBaseUrl
+        : _serverUrlCtrl.text.trim();
+    if (!_isValidServerUrl(candidate)) {
+      setState(() {
+        _serverReachable = false;
+        _serverStatusText = '请输入有效的 http:// 或 https:// 地址';
+      });
+      return;
+    }
     setState(() {
       _testingServer = true;
       _serverStatusText = '正在检测连接…';
       _serverReachable = null;
     });
-    final candidate = _serverUrlCtrl.text.trim().isEmpty
-        ? widget.controller.apiBaseUrl
-        : _serverUrlCtrl.text.trim();
     await widget.controller.setApiBaseUrl(candidate);
     final ok = await widget.controller.testServerConnection(candidate);
     if (mounted) {
@@ -121,7 +138,9 @@ class _AuthPageState extends State<AuthPage> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     final candidate = _serverUrlCtrl.text.trim();
-    if (candidate.isNotEmpty && candidate != widget.controller.apiBaseUrl) {
+    if (candidate.isNotEmpty &&
+        candidate != widget.controller.apiBaseUrl &&
+        _isValidServerUrl(candidate)) {
       await widget.controller.setApiBaseUrl(candidate);
     }
     setState(() {
@@ -172,30 +191,10 @@ class _AuthPageState extends State<AuthPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 0. 顶栏（对齐 08 正式原型，保留 Back tooltip 兼容返回手势与测试）
+                // 0. 顶栏（对齐 08 正式原型，复用共用返回钮，Tooltip 为「返回」）
                 Row(
                   children: [
-                    Tooltip(
-                      message: 'Back',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => Navigator.of(context).maybePop(),
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: t.surface,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: t.ink,
-                              width: TreazureTheme.strokeRegular,
-                            ),
-                            boxShadow: t.hardSm,
-                          ),
-                          child: Icon(Icons.arrow_back, size: 20, color: t.ink),
-                        ),
-                      ),
-                    ),
+                    const TreazureBackButton(),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
@@ -390,7 +389,7 @@ class _AuthPageState extends State<AuthPage> {
                               style: t.labelLg.copyWith(color: t.onAccentInk),
                             ),
                             subtitle: Text(
-                              '把「${_guestBooks.map((b) => b.displayName).join('、')}」归入当前账号并上传到云端',
+                              '默认不上传。勾选后才会把「${_guestBooks.map((b) => b.displayName).join('、')}」归入当前账号并上传到云端',
                               style: t.bodySm.copyWith(
                                 color: t.onAccentInk.withValues(alpha: 0.78),
                               ),
