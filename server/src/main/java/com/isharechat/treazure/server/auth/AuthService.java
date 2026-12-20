@@ -11,6 +11,7 @@ import com.isharechat.treazure.server.util.UuidV7;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -23,8 +24,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class AuthService {
 
     private static final int REFRESH_TOKEN_BYTES = 32;
+    private static final Set<String> AVATAR_KEYS = Set.of(
+            "default", "luo_xiaohei", "heixiu", "luo_xiaohei_avatar_sync", "heixiu_front",
+            "cat", "fox", "bear", "rabbit");
 
     private final UserRepository users;
+    private final UserProfileRepository profiles;
     private final RefreshTokenRepository refreshTokens;
     private final JwtService jwt;
     private final PasswordEncoder passwordEncoder;
@@ -33,12 +38,14 @@ public class AuthService {
     private final SecureRandom random = new SecureRandom();
 
     public AuthService(UserRepository users,
+                       UserProfileRepository profiles,
                        RefreshTokenRepository refreshTokens,
                        JwtService jwt,
                        PasswordEncoder passwordEncoder,
                        TreazureProperties props,
                        TransactionTemplate tx) {
         this.users = users;
+        this.profiles = profiles;
         this.refreshTokens = refreshTokens;
         this.jwt = jwt;
         this.passwordEncoder = passwordEncoder;
@@ -127,6 +134,33 @@ public class AuthService {
         return users.findById(principal.userId())
                 .map(u -> new AuthPrincipal(u.id(), u.username(), u.displayName()))
                 .orElseThrow(() -> ApiException.of(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "账号不存在"));
+    }
+
+    public UserProfile profile(AuthPrincipal principal) {
+        return profiles.findById(principal.userId())
+                .orElseThrow(() -> ApiException.of(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "账号不存在"));
+    }
+
+    @Transactional
+    public UserProfile updateProfile(AuthPrincipal principal, ProfileUpdateRequest req) {
+        if (req == null || (req.displayName() == null && req.avatarKey() == null)) {
+            throw ApiException.of(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "至少提供 displayName 或 avatarKey");
+        }
+        String displayName = req.displayName() == null ? null : req.displayName().trim();
+        if (displayName != null) {
+            int codePoints = displayName.codePointCount(0, displayName.length());
+            if (codePoints < 1 || codePoints > 64) {
+                throw ApiException.of(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "displayName 长度 1–64");
+            }
+        }
+        String avatarKey = req.avatarKey();
+        if (avatarKey != null && !AVATAR_KEYS.contains(avatarKey)) {
+            throw ApiException.of(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "avatarKey 不在预设头像白名单中");
+        }
+        if (profiles.update(principal.userId(), displayName, avatarKey) != 1) {
+            throw ApiException.of(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "账号不存在");
+        }
+        return profile(principal);
     }
 
     private Issued issue(User user, UUID familyId, String deviceId) {

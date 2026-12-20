@@ -22,8 +22,10 @@ class Accounts extends Table with SyncableTable {
   IntColumn get initialBalance => integer().withDefault(const Constant(0))();
 
   /// 信用卡额度（最小货币单位，可空；仅 CREDIT 有意义）。
-  /// 客户端专用字段：不进同步 schema，同步协议随阶段 2 一并评估。
   IntColumn get creditLimit => integer().nullable()();
+
+  /// 信用卡每月还款日（1–31；仅 CREDIT 有意义）。
+  IntColumn get repaymentDay => integer().nullable()();
 
   BoolColumn get includeInNet => boolean().withDefault(const Constant(true))();
   IntColumn get sortOrder => integer().withDefault(const Constant(0))();

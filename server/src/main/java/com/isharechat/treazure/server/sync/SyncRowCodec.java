@@ -130,6 +130,17 @@ public final class SyncRowCodec {
                 if (type != null && !List.of("CASH", "DEBIT", "CREDIT", "EWALLET", "INVEST").contains(type)) {
                     throw RowRejected.validation("account_type 取值非法: " + type);
                 }
+                Long creditLimit = longOf(row.get("credit_limit"));
+                if (creditLimit != null && (creditLimit <= 0 || creditLimit > MAX_AMOUNT)) {
+                    throw RowRejected.validation("credit_limit 必须在 1 ~ " + MAX_AMOUNT + " 之间");
+                }
+                Integer repaymentDay = intOf(row.get("repayment_day"));
+                if (repaymentDay != null && (repaymentDay < 1 || repaymentDay > 31)) {
+                    throw RowRejected.validation("repayment_day 必须在 1 ~ 31 之间");
+                }
+                if ((creditLimit != null || repaymentDay != null) && !"CREDIT".equals(type)) {
+                    throw RowRejected.validation("credit_limit / repayment_day 仅 CREDIT 账户可设置");
+                }
             }
             case CATEGORIES -> {
                 Integer txType = intOf(row.get("tx_type"));
@@ -184,6 +195,10 @@ public final class SyncRowCodec {
 
     private static Integer intOf(Object value) {
         return value == null ? null : ((Number) value).intValue();
+    }
+
+    private static Long longOf(Object value) {
+        return value == null ? null : ((Number) value).longValue();
     }
 
     // ---------------------------------------------------------------- 读取侧

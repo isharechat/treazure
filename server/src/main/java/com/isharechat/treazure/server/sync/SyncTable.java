@@ -33,6 +33,8 @@ public enum SyncTable {
             new Column("account_type", ColumnType.STRING, 24, true, true),
             new Column("currency", ColumnType.STRING, 8, false, true),
             new Column("initial_balance", ColumnType.BIGINT, 0, false, true),
+            new Column("credit_limit", ColumnType.BIGINT, 0, false, false),
+            new Column("repayment_day", ColumnType.SMALLINT, 0, false, false),
             new Column("include_in_net", ColumnType.BOOLEAN, 0, false, true),
             new Column("sort_order", ColumnType.INT, 0, false, true),
             new Column("is_deleted", ColumnType.BOOLEAN, 0, false, true),

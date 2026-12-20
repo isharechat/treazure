@@ -158,7 +158,7 @@ void main() {
     addTearDown(registry.close);
 
     expect(registry.schemaVersion, 2);
-    expect(AppDatabase.latestSchemaVersion, 3);
+    expect(AppDatabase.latestSchemaVersion, 4);
     expect(
       await tableNames(registry),
       unorderedEquals(['book_registry', 'account_auth_states']),
@@ -180,6 +180,16 @@ void main() {
         'open_conflict_count',
       ]),
     );
+  });
+
+  test('v4 accounts 表包含可空信用卡额度与每月还款日', () async {
+    final columns = await db.customSelect('PRAGMA table_info(accounts)').get();
+    final byName = {
+      for (final column in columns) column.read<String>('name'): column,
+    };
+    expect(byName.keys, containsAll(['credit_limit', 'repayment_day']));
+    expect(byName['credit_limit']!.read<int>('notnull'), 0);
+    expect(byName['repayment_day']!.read<int>('notnull'), 0);
   });
 
   test('onCreate 不写业务种子数据', () async {
