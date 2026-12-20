@@ -15,6 +15,7 @@ import '../../data/local/app_database.dart';
 import '../../domain/ledger/ledger_rules.dart';
 import '../../domain/ledger/money.dart';
 import '../../domain/sync/app_terminology.dart';
+import '../../domain/sync/sync_api.dart';
 import '../theme/treazure_theme.dart';
 import '../widgets/luo_xiaohei_assets.dart';
 import '../widgets/money_widgets.dart';
@@ -34,6 +35,7 @@ class RejectedRowsPage extends StatefulWidget {
 class _RejectedRowsPageState extends State<RejectedRowsPage> {
   String? _selectedTxId;
   String? _selectedAccountId;
+  String? _selectedToAccountId;
   String? _selectedCategoryId;
   final TextEditingController _amountCtrl = TextEditingController();
   final TextEditingController _noteCtrl = TextEditingController();
@@ -65,6 +67,12 @@ class _RejectedRowsPageState extends State<RejectedRowsPage> {
     _selectedAccountId = activeAccounts.any((a) => a.id == tx.accountId)
         ? tx.accountId
         : (activeAccounts.isNotEmpty ? activeAccounts.first.id : null);
+    _selectedToAccountId =
+        tx.txType == TxType.transfer &&
+            tx.toAccountId != null &&
+            activeAccounts.any((a) => a.id == tx.toAccountId)
+        ? tx.toAccountId
+        : null;
     _selectedCategoryId =
         tx.categoryId != null &&
             activeCategories.any((cat) => cat.id == tx.categoryId)
@@ -99,6 +107,20 @@ class _RejectedRowsPageState extends State<RejectedRowsPage> {
       setState(() => _error = '请先选择一个未删除的有效账户');
       return;
     }
+    final toAccountId = tx.txType == TxType.transfer
+        ? _selectedToAccountId
+        : null;
+    if (tx.txType == TxType.transfer) {
+      if (toAccountId == null ||
+          !activeAccounts.any((a) => a.id == toAccountId)) {
+        setState(() => _error = '原转入账户已失效，请重新选择转入账户');
+        return;
+      }
+      if (toAccountId == accId) {
+        setState(() => _error = '转入账户不能与转出账户相同，请重新选择');
+        return;
+      }
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -108,7 +130,7 @@ class _RejectedRowsPageState extends State<RejectedRowsPage> {
         txId: tx.id,
         amount: parsed,
         accountId: accId,
-        toAccountId: tx.toAccountId,
+        toAccountId: toAccountId,
         categoryId: _selectedCategoryId,
         toAmount: tx.toAmount,
         note: _noteCtrl.text.trim(),
@@ -117,8 +139,10 @@ class _RejectedRowsPageState extends State<RejectedRowsPage> {
         _selectedTxId = null;
         showTreazureToast(context, '已保存修改并重新同步');
       }
-    } on Object catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+    } on SyncApiException catch (e) {
+      if (mounted) setState(() => _error = humanizeApiError(e.code, e.message));
+    } on Object {
+      if (mounted) setState(() => _error = '保存失败，请稍后重试');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -143,9 +167,18 @@ class _RejectedRowsPageState extends State<RejectedRowsPage> {
       body: const Text('已为你提供备份导出。删除后仅移除本条问题记录，其余正常账单不受影响。'),
     );
     if (!confirmed || !mounted) return;
-    await c.discardRejectedRow('transactions', tx.id);
-    if (mounted) {
-      setState(() => _selectedTxId = null);
+    try {
+      await c.discardRejectedRow('transactions', tx.id);
+      if (mounted) {
+        setState(() => _selectedTxId = null);
+        showTreazureToast(context, '已删除该本地记录');
+      }
+    } on SyncApiException catch (e) {
+      if (mounted) {
+        showTreazureToast(context, humanizeApiError(e.code, e.message));
+      }
+    } on Object {
+      if (mounted) showTreazureToast(context, '删除失败，请稍后重试');
     }
   }
 
@@ -182,7 +215,7 @@ class _RejectedRowsPageState extends State<RejectedRowsPage> {
                 Row(
                   children: [
                     Tooltip(
-                      message: 'Back',
+                      message: '返回',
                       child: InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: () => Navigator.of(context).maybePop(),
@@ -481,6 +514,27 @@ class _RejectedRowsPageState extends State<RejectedRowsPage> {
                   if (v != null) setState(() => _selectedAccountId = v);
                 },
               ),
+              if (tx.txType == TxType.transfer) ...[
+                const SizedBox(height: 12),
+                TreazureDropdownField<String?>(
+                  key: const Key('rejected_fix_to_account_dropdown'),
+                  label: '重新选择转入账户',
+                  sheetTitle: '选择转入账户',
+                  value:
+                      activeAccounts.any((a) => a.id == _selectedToAccountId)
+                      ? _selectedToAccountId
+                      : null,
+                  options: [
+                    for (final a in activeAccounts)
+                      if (a.id != _selectedAccountId)
+                        TreazureDropdownOption<String?>(
+                          value: a.id,
+                          label: '${a.name} (${a.currency})',
+                        ),
+                  ],
+                  onChanged: (v) => setState(() => _selectedToAccountId = v),
+                ),
+              ],
               if (tx.txType != TxType.transfer) ...[
                 const SizedBox(height: 12),
                 TreazureDropdownField<String?>(
@@ -594,7 +648,20 @@ class _RejectedRowsPageState extends State<RejectedRowsPage> {
                       body: const Text('撤销后将放弃这条无法上传的结构修改，其余账单不受影响。'),
                     );
                     if (!ok) return;
-                    await c.discardRejectedRow(entityWire, rowId);
+                    try {
+                      await c.discardRejectedRow(entityWire, rowId);
+                    } on SyncApiException catch (e) {
+                      if (context.mounted) {
+                        showTreazureToast(
+                          context,
+                          humanizeApiError(e.code, e.message),
+                        );
+                      }
+                    } on Object {
+                      if (context.mounted) {
+                        showTreazureToast(context, '撤销失败，请稍后重试');
+                      }
+                    }
                   },
                 ),
               ],

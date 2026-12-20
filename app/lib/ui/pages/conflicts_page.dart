@@ -37,6 +37,17 @@ class _ConflictsPageState extends State<ConflictsPage> {
   int _tabIndex = 0;
   String? _bannerNotice;
 
+  /// 正在处理的工单 ID（防连点锁）；非空期间禁用全部合并操作按钮。
+  String? _resolvingTicketId;
+
+  /// 按冲突行携带的 `account_id` 查账户币种，查不到回退当前账本币种。
+  String _currencyForAccount(Object? accountId) {
+    final acc = widget.controller.accountById(
+      accountId is String ? accountId : null,
+    );
+    return acc?.currency ?? widget.controller.currentBook?.currency ?? 'CNY';
+  }
+
   Future<void> _handleResolve(
     SyncConflict ticket, {
     required String resolution,
@@ -77,6 +88,7 @@ class _ConflictsPageState extends State<ConflictsPage> {
     }
 
     try {
+      setState(() => _resolvingTicketId = ticket.id);
       final outcome = await widget.controller.resolveConflict(
         localTicketId: ticket.id,
         resolution: resolution,
@@ -101,21 +113,41 @@ class _ConflictsPageState extends State<ConflictsPage> {
       if (mounted) {
         setState(() => _bannerNotice = humanizeApiError(e.code, e.message));
       }
+    } finally {
+      if (mounted) setState(() => _resolvingTicketId = null);
     }
   }
 
   Future<void> _handleRecreateGone(SyncConflict ticket) async {
+    if (_resolvingTicketId != null) return;
+    final ok = await showCriticalConfirmDialog(
+      context,
+      title: '将这条修改重建为新账单？',
+      confirmLabel: '确认重建为新账单',
+      body: const Text(
+        '云端已删除这条记录。重建后会按一笔新账单重新创建并计入账户余额，原对比记录仍保留 90 天可供核对。',
+      ),
+    );
+    if (!ok) return;
+    setState(() => _resolvingTicketId = ticket.id);
     try {
       await widget.controller.recreateGoneTicket(ticket);
       if (mounted) setState(() => _bannerNotice = null);
+    } on SyncApiException catch (e) {
+      if (mounted) {
+        setState(() => _bannerNotice = humanizeApiError(e.code, e.message));
+      }
     } on Object {
       if (mounted) {
         setState(() => _bannerNotice = '重建记录失败，请检查关联账户或分类后重试。');
       }
+    } finally {
+      if (mounted) setState(() => _resolvingTicketId = null);
     }
   }
 
   Future<void> _handleDiscardGone(SyncConflict ticket) async {
+    if (_resolvingTicketId != null) return;
     final ok = await showCriticalConfirmDialog(
       context,
       title: '放弃这条本机修改？',
@@ -123,11 +155,20 @@ class _ConflictsPageState extends State<ConflictsPage> {
       body: const Text('云端已删除这条记录。放弃后将移除本机的对应修改，原对比记录仍保留 90 天可供核对。'),
     );
     if (!ok) return;
+    setState(() => _resolvingTicketId = ticket.id);
     try {
       await widget.controller.discardGoneTicket(ticket);
       if (mounted) setState(() => _bannerNotice = null);
-    } on Object catch (e) {
-      if (mounted) setState(() => _bannerNotice = e.toString());
+    } on SyncApiException catch (e) {
+      if (mounted) {
+        setState(() => _bannerNotice = humanizeApiError(e.code, e.message));
+      }
+    } on Object {
+      if (mounted) {
+        setState(() => _bannerNotice = '清理失败，请稍后重试');
+      }
+    } finally {
+      if (mounted) setState(() => _resolvingTicketId = null);
     }
   }
 
@@ -154,7 +195,7 @@ class _ConflictsPageState extends State<ConflictsPage> {
                 Row(
                   children: [
                     Tooltip(
-                      message: 'Back',
+                      message: '返回',
                       child: InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: () => Navigator.of(context).maybePop(),
@@ -343,12 +384,13 @@ class _ConflictsPageState extends State<ConflictsPage> {
               ? '${serverMap!['note']}'
               : ((localMap['name'] as String?) ?? '账单冲突'));
 
-    final currency = c.currentBook?.currency ?? 'CNY';
+    final currency = _currencyForAccount(localMap['account_id']);
     final localAmt = localMap['amount'];
     final serverAmt = serverMap?['amount'];
     final combinedTotal = (localAmt is int && serverAmt is int)
         ? formatMoney(localAmt + serverAmt, currency: currency)
         : null;
+    final resolving = _resolvingTicketId == ticket.id;
 
     final summaryBg = isHistory || isInvalidated
         ? t.readOnlySurface
@@ -469,11 +511,14 @@ class _ConflictsPageState extends State<ConflictsPage> {
                                 label: '采用我的',
                                 compact: true,
                                 expanded: true,
-                                onPressed: () => _handleResolve(
-                                  ticket,
-                                  resolution: ConflictResolution.keepIncoming,
-                                  keepBoth: false,
-                                ),
+                                onPressed: resolving
+                                    ? null
+                                    : () => _handleResolve(
+                                        ticket,
+                                        resolution: ConflictResolution
+                                            .keepIncoming,
+                                        keepBoth: false,
+                                      ),
                               )
                             : null,
                       ),
@@ -521,12 +566,15 @@ class _ConflictsPageState extends State<ConflictsPage> {
                                       compact: true,
                                       expanded: true,
                                       variant: TactileButtonVariant.secondary,
-                                      onPressed: () => _handleResolve(
-                                        ticket,
-                                        resolution:
-                                            ConflictResolution.keepServer,
-                                        keepBoth: false,
-                                      ),
+                                      onPressed: resolving
+                                          ? null
+                                          : () => _handleResolve(
+                                              ticket,
+                                              resolution:
+                                                  ConflictResolution
+                                                  .keepServer,
+                                              keepBoth: false,
+                                            ),
                                     )
                                   : null,
                             ),
@@ -556,16 +604,20 @@ class _ConflictsPageState extends State<ConflictsPage> {
                   if (ticket.entity == 'transactions')
                     TactileButton(
                       key: Key('conflict_recreate_${ticket.id}'),
-                      label: '保留修改并作为新账单重建',
+                      label: resolving ? '处理中…' : '保留修改并作为新账单重建',
                       compact: true,
-                      onPressed: () => _handleRecreateGone(ticket),
+                      onPressed: resolving
+                          ? null
+                          : () => _handleRecreateGone(ticket),
                     ),
                   TactileButton(
                     key: Key('conflict_discard_${ticket.id}'),
                     label: '确认一并删除（放弃本地）',
                     compact: true,
                     variant: TactileButtonVariant.danger,
-                    onPressed: () => _handleDiscardGone(ticket),
+                    onPressed: resolving
+                        ? null
+                        : () => _handleDiscardGone(ticket),
                   ),
                 ],
               ),
@@ -576,11 +628,13 @@ class _ConflictsPageState extends State<ConflictsPage> {
                 icon: Icons.library_add_outlined,
                 variant: TactileButtonVariant.secondary,
                 expanded: true,
-                onPressed: () => _handleResolve(
-                  ticket,
-                  resolution: ConflictResolution.keepIncoming,
-                  keepBoth: true,
-                ),
+                onPressed: resolving
+                    ? null
+                    : () => _handleResolve(
+                        ticket,
+                        resolution: ConflictResolution.keepIncoming,
+                        keepBoth: true,
+                      ),
               ),
               if (combinedTotal != null) ...[
                 const SizedBox(height: 6),
@@ -607,6 +661,7 @@ class _ConflictsPageState extends State<ConflictsPage> {
     Widget? actionButton,
   }) {
     final t = TreazureTheme.of(context);
+    final rowCurrency = _currencyForAccount(rowMap['account_id']);
     final displayFields = [
       if (rowMap.containsKey('amount')) 'amount',
       if (rowMap.containsKey('to_amount') && rowMap['to_amount'] != null)
@@ -653,6 +708,7 @@ class _ConflictsPageState extends State<ConflictsPage> {
             field: field,
             value: rowMap[field],
             highlighted: diffFields.contains(field),
+            currency: rowCurrency,
           ),
         if (actionButton != null) ...[
           const Spacer(),
@@ -668,12 +724,13 @@ class _ConflictsPageState extends State<ConflictsPage> {
     required String field,
     required Object? value,
     required bool highlighted,
+    String? currency,
   }) {
-    final currency = widget.controller.currentBook?.currency ?? 'CNY';
+    final resolvedCurrency = currency ?? 'CNY';
     final isAmount = field == 'amount' || field == 'to_amount';
     String display;
     if (isAmount && value is int) {
-      display = formatMoney(value, currency: currency);
+      display = formatMoney(value, currency: resolvedCurrency);
     } else if (field == 'is_deleted') {
       final del = value == true || value == 1;
       display = del ? '已删除' : '正常保留';
