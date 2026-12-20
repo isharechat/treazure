@@ -60,6 +60,10 @@ class SessionSnapshot {
   final String? activeBookId;
   final String themeMode; // system | light | dark
   final String? apiBaseUrl;
+  /// 月度预算按账本或账本月份键存储。
+  ///
+  /// 新键使用 `$bookId:$yearMonth`，旧版本仅使用 `$bookId`。保留旧键让升级
+  /// 后的会话继续可读，控制器在按月读取时负责兼容回退。
   final Map<String, int> monthlyBudgets;
   final bool privacyMasked;
   final Map<String, PendingRestoreIntent> pendingRestores;
