@@ -245,6 +245,20 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
   // 账户（仅 OWNER）
   // ------------------------------------------------------------------
 
+  void _checkRepaymentDay(int? repaymentDay, {required String accountType}) {
+    if (repaymentDay == null) return;
+    if (accountType != 'CREDIT') {
+      throw const LedgerValidationException(
+        'accounts.repaymentDay 仅 CREDIT 账户可设置',
+      );
+    }
+    if (repaymentDay < 1 || repaymentDay > 31) {
+      throw LedgerValidationException(
+        'accounts.repaymentDay 必须在 1..31 之间，实际为 $repaymentDay',
+      );
+    }
+  }
+
   /// 新增账户。仅 OWNER。返回新行 ID。
   Future<String> createAccount({
     required String name,
@@ -255,6 +269,7 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
     int sortOrder = 0,
     String? id,
     int? creditLimit,
+    int? repaymentDay,
   }) {
     return transaction(() async {
       await _assertOwner('accounts.insert');
@@ -282,6 +297,7 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
         accountType: accountType,
         field: 'accounts.creditLimit',
       );
+      _checkRepaymentDay(repaymentDay, accountType: accountType);
 
       final now = _now;
       final rowId = id ?? newUuidV7();
@@ -298,6 +314,7 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
           createdAtMs: now,
           updatedAtMs: now,
           creditLimit: Value(creditLimit),
+          repaymentDay: Value(repaymentDay),
         ),
       );
 
@@ -316,10 +333,14 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
     bool? includeInNet,
     int? sortOrder,
     int? creditLimit,
+    int? repaymentDay,
+    bool clearCreditLimit = false,
+    bool clearRepaymentDay = false,
   }) {
     return transaction(() async {
       await _assertOwner('accounts.update');
       final row = await _requireAccount(id);
+      final effectiveType = accountType ?? row.accountType;
 
       if (name != null) {
         checkTextLength(name, FieldLength.name, field: 'accounts.name');
@@ -342,17 +363,23 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
       if (initialBalance != null) {
         checkAccountInitialBalance(
           initialBalance,
-          accountType: accountType ?? row.accountType,
+          accountType: effectiveType,
           field: 'accounts.initialBalance',
         );
       }
       if (creditLimit != null) {
         checkCreditLimit(
           creditLimit,
-          accountType: accountType ?? row.accountType,
+          accountType: effectiveType,
           field: 'accounts.creditLimit',
         );
       }
+      if (repaymentDay != null) {
+        _checkRepaymentDay(repaymentDay, accountType: effectiveType);
+      }
+
+      final clearingForNonCredit =
+          accountType != null && accountType != 'CREDIT';
 
       await (update(accounts)..where((t) => t.id.equals(id))).write(
         AccountsCompanion(
@@ -370,9 +397,16 @@ class LedgerDao extends DatabaseAccessor<AppDatabase> with _$LedgerDaoMixin {
           sortOrder: sortOrder == null
               ? const Value.absent()
               : Value(sortOrder),
-          creditLimit: creditLimit == null
-              ? const Value.absent()
-              : Value(creditLimit),
+          creditLimit: (clearCreditLimit || clearingForNonCredit)
+              ? const Value(null)
+              : (creditLimit == null
+                    ? const Value.absent()
+                    : Value(creditLimit)),
+          repaymentDay: (clearRepaymentDay || clearingForNonCredit)
+              ? const Value(null)
+              : (repaymentDay == null
+                    ? const Value.absent()
+                    : Value(repaymentDay)),
           updatedAtMs: Value(_now),
           localRev: Value(row.localRev + 1),
           syncStatus: const Value(SyncStatus.pending),

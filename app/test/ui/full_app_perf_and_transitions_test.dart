@@ -705,8 +705,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 
-    // 资产 -> 新建账户页再返回
+    // 资产 -> E5 选择账户类型 -> 新建账户页再返回
     await tester.tap(find.byKey(const Key('accounts_add_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('accounts_create_type_sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('accounts_create_type_funds')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(AccountEditorPage), findsOneWidget);

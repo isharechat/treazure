@@ -554,8 +554,12 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 200));
 
-    // 点右上角打开 P1-2 独立账户编辑器
+    // 点右上角先弹 E5 选择账户类型抽屉，再进入 P1-2 独立账户编辑器
     await tester.tap(find.byKey(const Key('accounts_add_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('accounts_create_type_sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('accounts_create_type_funds')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(AccountEditorPage), findsOneWidget);

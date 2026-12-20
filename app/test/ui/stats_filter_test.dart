@@ -1613,14 +1613,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(tester.takeException(), isNull);
 
-    // 无收入时：支出占收入比例显示「暂无收入」且无除零异常；收入为 ¥ 0.00，净支出为 ¥ 80.00，结余 -¥ 80.00
+    // 无收入有支出时（F07 6 态规范）：隐藏进度条、显示「本期支出 ¥ 80.00」且无除零异常；收入为 ¥ 0.00，净支出为 ¥ 80.00，结余 -¥ 80.00
     expect(
       find.descendant(
         of: find.byKey(const Key('stats_expense_ratio_row')),
-        matching: find.text('暂无收入'),
+        matching: find.text('本期支出 ¥ 80.00'),
       ),
       findsOneWidget,
     );
+    expect(find.byKey(const Key('stats_expense_ratio_bar')), findsNothing);
     final incomeMoney = tester.widget<MoneyText>(
       find.byKey(const Key('stats_income_amount')),
     );

@@ -27,10 +27,12 @@ class AccountEditorPage extends StatefulWidget {
     super.key,
     required this.controller,
     this.existing,
+    this.initialAccountType,
   });
 
   final TreazureController controller;
   final Account? existing;
+  final String? initialAccountType;
 
   @override
   State<AccountEditorPage> createState() => _AccountEditorPageState();
@@ -40,6 +42,7 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
   late TextEditingController _nameCtrl;
   late TextEditingController _balCtrl;
   late TextEditingController _limitCtrl;
+  late TextEditingController _repaymentDayCtrl;
   late String _accountType;
   late String _currency;
   late bool _includeInNet;
@@ -52,7 +55,7 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
     super.initState();
     final ex = widget.existing;
     _nameCtrl = TextEditingController(text: ex?.name ?? '');
-    _accountType = ex?.accountType ?? 'DEBIT';
+    _accountType = ex?.accountType ?? widget.initialAccountType ?? 'DEBIT';
     _currency =
         ex?.currency ?? (widget.controller.currentBook?.currency ?? 'CNY');
     _includeInNet = ex?.includeInNet ?? true;
@@ -67,6 +70,9 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
           ? ''
           : minorUnitsToEditableString(ex.creditLimit!, currency: _currency),
     );
+    _repaymentDayCtrl = TextEditingController(
+      text: ex?.repaymentDay?.toString() ?? '',
+    );
   }
 
   @override
@@ -74,6 +80,7 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
     _nameCtrl.dispose();
     _balCtrl.dispose();
     _limitCtrl.dispose();
+    _repaymentDayCtrl.dispose();
     super.dispose();
   }
 
@@ -101,28 +108,24 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
       context: context,
       builder: (ctx) {
         final t = TreazureTheme.of(ctx);
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: TactileCard(
-              radius: TreazureTheme.radiusXl,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('选择账户类型', style: t.headlineMd),
-                  const SizedBox(height: 10),
-                  for (final type in kAccountTypes)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(accountTypeLabel(type), style: t.labelLg),
-                      trailing: _accountType == type
-                          ? Icon(Icons.check_rounded, color: t.mintInk)
-                          : null,
-                      onTap: () => Navigator.of(ctx).pop(type),
-                    ),
-                ],
-              ),
+        return TreazureBottomSheetShell(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('选择账户类型', style: t.headlineMd),
+                const SizedBox(height: 10),
+                for (final type in kAccountTypes)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(accountTypeLabel(type), style: t.labelLg),
+                    trailing: _accountType == type
+                        ? Icon(Icons.check_rounded, color: t.mintInk)
+                        : null,
+                    onTap: () => Navigator.of(ctx).pop(type),
+                  ),
+              ],
             ),
           ),
         );
@@ -138,39 +141,31 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
       context: context,
       builder: (ctx) {
         final t = TreazureTheme.of(ctx);
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: TactileCard(
-              radius: TreazureTheme.radiusXl,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 380),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+        return TreazureBottomSheetShell(
+          maxHeight: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('选择默认币种', style: t.headlineMd),
+              const SizedBox(height: 10),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
                   children: [
-                    Text('选择默认币种', style: t.headlineMd),
-                    const SizedBox(height: 10),
-                    Flexible(
-                      child: ListView(
-                        shrinkWrap: true,
-                        children: [
-                          for (final spec in kSupportedCurrencies.values)
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(spec.label, style: t.labelLg),
-                              trailing: _currency == spec.code
-                                  ? Icon(Icons.check_rounded, color: t.mintInk)
-                                  : null,
-                              onTap: () => Navigator.of(ctx).pop(spec.code),
-                            ),
-                        ],
+                    for (final spec in kSupportedCurrencies.values)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(spec.label, style: t.labelLg),
+                        trailing: _currency == spec.code
+                            ? Icon(Icons.check_rounded, color: t.mintInk)
+                            : null,
+                        onTap: () => Navigator.of(ctx).pop(spec.code),
                       ),
-                    ),
                   ],
                 ),
               ),
-            ),
+            ],
           ),
         );
       },
@@ -186,93 +181,25 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
     final currentComputed =
         widget.controller.accountBalances[ex.id] ?? ex.initialBalance;
     final txDelta = currentComputed - ex.initialBalance;
-    final ctrl = TextEditingController(
-      text: minorUnitsToEditableString(currentComputed, currency: _currency),
-    );
-    var negative = currentComputed < 0;
-    String? err;
-    await showTreazureDialog<void>(
+    final targetInitial = await showTreazureModalSheet<int>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) {
-          final t = TreazureTheme.of(ctx);
-          return AlertDialog(
-            backgroundColor: t.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(TreazureTheme.radiusXl),
-              side: BorderSide(color: t.ink, width: TreazureTheme.strokeRegular),
-            ),
-            title: Text('按当前实际余额反推期初', style: t.headlineMd),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '输入该账户现在的真实余额，系统会自动调整期初余额以抵消历史流水差额，不会生成假账单。',
-                  style: t.bodySm,
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: ctrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: InputDecoration(
-                          labelText:
-                              '当前真实余额 (${currencySpecOf(_currency).code})',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilterChip(
-                      label: const Text('负(欠款)'),
-                      selected: negative,
-                      onSelected: (v) => setDlgState(() => negative = v),
-                    ),
-                  ],
-                ),
-                if (err != null) ...[
-                  const SizedBox(height: 6),
-                  Text(err!, style: t.bodySm.copyWith(color: t.coralInk)),
-                ],
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('取消'),
-              ),
-              TactileButton(
-                label: '应用校准',
-                compact: true,
-                onPressed: () {
-                  final parsed = parseMinorUnitsInput(
-                    ctrl.text.trim().isEmpty ? '0' : ctrl.text,
-                    currency: _currency,
-                  );
-                  if (parsed == null || parsed > kMaxAmount) {
-                    setDlgState(() => err = '金额格式不正确或超出上限');
-                    return;
-                  }
-                  final actual = negative ? -parsed : parsed;
-                  final targetInitial = actual - txDelta;
-                  setState(() {
-                    _isNegativeInitial = targetInitial < 0;
-                    _balCtrl.text = minorUnitsToEditableString(
-                      targetInitial,
-                      currency: _currency,
-                    );
-                  });
-                  Navigator.of(ctx).pop();
-                },
-              ),
-            ],
-          );
-        },
+      isScrollControlled: true,
+      useSafeArea: false,
+      builder: (_) => _CalibrateActualBalanceSheet(
+        currency: _currency,
+        currentComputed: currentComputed,
+        txDelta: txDelta,
       ),
     );
+    if (targetInitial != null && mounted) {
+      setState(() {
+        _isNegativeInitial = targetInitial < 0;
+        _balCtrl.text = minorUnitsToEditableString(
+          targetInitial,
+          currency: _currency,
+        );
+      });
+    }
   }
 
   Future<void> _save() async {
@@ -293,6 +220,7 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
     }
     final signedInitial = _isNegativeInitial ? -parsed : parsed;
     int? creditLimit;
+    int? repaymentDay;
     if (_accountType == 'CREDIT') {
       final limitText = _limitCtrl.text.trim();
       if (limitText.isNotEmpty) {
@@ -307,6 +235,15 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
           return;
         }
         creditLimit = parsedLimit;
+      }
+      final dayText = _repaymentDayCtrl.text.trim();
+      if (dayText.isNotEmpty) {
+        final parsedDay = int.tryParse(dayText);
+        if (parsedDay == null || parsedDay < 1 || parsedDay > 31) {
+          setState(() => _error = '每月还款日需为 1–31 之间的整数（留空表示不设置）');
+          return;
+        }
+        repaymentDay = parsedDay;
       }
     }
     setState(() {
@@ -323,6 +260,7 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
           initialBalance: signedInitial,
           includeInNet: _includeInNet,
           creditLimit: creditLimit,
+          repaymentDay: repaymentDay,
         );
       } else {
         await c.updateAccount(
@@ -333,6 +271,15 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
           initialBalance: signedInitial,
           includeInNet: _includeInNet,
           creditLimit: creditLimit,
+          repaymentDay: repaymentDay,
+          clearCreditLimit:
+              _accountType == 'CREDIT' &&
+              creditLimit == null &&
+              ex.creditLimit != null,
+          clearRepaymentDay:
+              _accountType == 'CREDIT' &&
+              repaymentDay == null &&
+              ex.repaymentDay != null,
         );
       }
       if (mounted) {
@@ -354,12 +301,17 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
     final c = widget.controller;
     final ex = widget.existing;
     final canManage = c.isOwner && !c.isReadOnlyBook;
-    final heroMintBg = t.isDark ? t.surface : const Color(0xFFE3F4DF);
+    final heroMintBg = t.softMint;
 
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) {
         final deletedWithTxs = c.deletedAccountsWithTransactions();
+        final migratableDeleted = (ex != null && !ex.isDeleted)
+            ? deletedWithTxs
+                  .where((item) => item.account.id != ex.id)
+                  .toList(growable: false)
+            : const <({Account account, int txCount})>[];
         final signedInitial = _signedInitialPreview();
         final txDelta = _txDelta();
         final liveBalance = signedInitial + txDelta;
@@ -376,30 +328,8 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                 // 顶栏：返回方钮 + 编辑账户 + 保存绿胶囊
                 Row(
                   children: [
-                    Tooltip(
-                      message: 'Back',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => Navigator.of(context).pop(),
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: t.surface,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: t.ink,
-                              width: TreazureTheme.strokeRegular,
-                            ),
-                            boxShadow: t.hardSm,
-                          ),
-                          child: Icon(
-                            Icons.arrow_back_rounded,
-                            size: 20,
-                            color: t.ink,
-                          ),
-                        ),
-                      ),
+                    TreazureBackButton(
+                      onPressed: () => Navigator.of(context).pop(),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -570,6 +500,7 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                                 key: const Key('account_credit_limit_field'),
                                 controller: _limitCtrl,
                                 enabled: canManage,
+                                onChanged: (_) => setState(() {}),
                                 keyboardType:
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
@@ -582,9 +513,98 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                                   hintText: '例如：20000（留空表示不设置）',
                                 ),
                               ),
+                              const SizedBox(height: 10),
+                              Builder(
+                                builder: (_) {
+                                  final limitText = _limitCtrl.text.trim();
+                                  final parsedLimit = limitText.isEmpty
+                                      ? null
+                                      : parseMinorUnitsInput(
+                                          limitText,
+                                          currency: _currency,
+                                        );
+                                  final validLimit =
+                                      parsedLimit != null &&
+                                      parsedLimit > 0 &&
+                                      parsedLimit <= kMaxAmount;
+                                  final used = liveBalance < 0
+                                      ? -liveBalance
+                                      : 0;
+                                  final over =
+                                      validLimit && used > parsedLimit;
+                                  final previewText = !validLimit
+                                      ? '未设置额度'
+                                      : (over
+                                            ? '超出额度（已用 ${formatMoney(used, currency: _currency)}）'
+                                            : formatMoney(
+                                                parsedLimit - used,
+                                                currency: _currency,
+                                              ));
+                                  return Container(
+                                    key: const Key(
+                                      'account_available_credit_preview',
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: t.surfaceSunken,
+                                      borderRadius: BorderRadius.circular(
+                                        TreazureTheme.radiusMd,
+                                      ),
+                                      border: Border.all(
+                                        color: t.divider,
+                                        width: 1.2,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Text('可用额度', style: t.labelMd),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            previewText,
+                                            textAlign: TextAlign.right,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: t.labelMd.copyWith(
+                                              color: over
+                                                  ? t.coralInk
+                                                  : (validLimit
+                                                        ? t.ink
+                                                        : t.inkSoft),
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 12),
+                              Text('每月还款日（1–31 日）', style: t.bodySm),
+                              const SizedBox(height: 6),
+                              TextField(
+                                key: const Key('account_repayment_day_field'),
+                                controller: _repaymentDayCtrl,
+                                enabled: canManage,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  prefixIcon: Icon(
+                                    Icons.event_repeat_rounded,
+                                    size: 20,
+                                  ),
+                                  hintText: '例如：5（留空表示不设置）',
+                                  suffixText: '日',
+                                ),
+                              ),
                               const SizedBox(height: 4),
                               Text(
-                                '额度仅用于本额度展示与可用额度计算，不上传同步。',
+                                '用于展示信用额度、还款日与可用额度计算，已纳入端云同步。',
                                 style: t.bodySm.copyWith(color: t.inkSoft),
                               ),
                             ],
@@ -678,10 +698,11 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                         ),
                 ),
 
-                // 3. 已删除账户离线账单迁移卡片
-                if (deletedWithTxs.isNotEmpty) ...[
+                // 3. 已删除账户离线账单迁移卡片（仅在编辑有效账户且存在其他已删账户时展示）
+                if (migratableDeleted.isNotEmpty && ex != null) ...[
                   const SizedBox(height: 16),
                   TactileCard(
+                    key: const Key('account_deleted_migration_card'),
                     radius: TreazureTheme.radiusXl,
                     backgroundColor: t.coralSoft,
                     child: Column(
@@ -692,7 +713,7 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                           style: t.labelLg.copyWith(color: t.coralInk),
                         ),
                         const SizedBox(height: 8),
-                        for (final item in deletedWithTxs) ...[
+                        for (final item in migratableDeleted) ...[
                           Container(
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.symmetric(
@@ -722,22 +743,28 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
                                     ],
                                   ),
                                 ),
-                                if (ex != null && canManage)
+                                if (canManage)
                                   TactileButton(
                                     label: '迁移账单',
                                     compact: true,
                                     variant: TactileButtonVariant.danger,
                                     onPressed: () async {
-                                      final count = await c
-                                          .migrateDeletedAccountTransactions(
-                                            fromAccountId: item.account.id,
-                                            toAccountId: ex.id,
+                                      try {
+                                        final count = await c
+                                            .migrateDeletedAccountTransactions(
+                                              fromAccountId: item.account.id,
+                                              toAccountId: ex.id,
+                                            );
+                                        if (context.mounted) {
+                                          showTreazureToast(
+                                            context,
+                                            '已迁移 $count 笔账单至「${ex.name}」',
                                           );
-                                      if (context.mounted) {
-                                        showTreazureToast(
-                                          context,
-                                          '已迁移 $count 笔账单至「${ex.name}」',
-                                        );
+                                        }
+                                      } on LedgerValidationException catch (e) {
+                                        if (context.mounted) {
+                                          showTreazureToast(context, e.message);
+                                        }
                                       }
                                     },
                                   ),
@@ -788,6 +815,139 @@ class _AccountEditorPageState extends State<AccountEditorPage> {
           ),
         );
       },
+    );
+  }
+}
+
+class _CalibrateActualBalanceSheet extends StatefulWidget {
+  const _CalibrateActualBalanceSheet({
+    required this.currency,
+    required this.currentComputed,
+    required this.txDelta,
+  });
+
+  final String currency;
+  final int currentComputed;
+  final int txDelta;
+
+  @override
+  State<_CalibrateActualBalanceSheet> createState() =>
+      _CalibrateActualBalanceSheetState();
+}
+
+class _CalibrateActualBalanceSheetState
+    extends State<_CalibrateActualBalanceSheet> {
+  late final TextEditingController _ctrl;
+  late bool _negative;
+  String? _err;
+
+  @override
+  void initState() {
+    super.initState();
+    _negative = widget.currentComputed < 0;
+    _ctrl = TextEditingController(
+      text: minorUnitsToEditableString(
+        widget.currentComputed,
+        currency: widget.currency,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TreazureTheme.of(context);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: TreazureBottomSheetShell(
+        containerKey: const Key('account_calibrate_sheet'),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('按当前实际余额反推期初', style: t.headlineMd),
+              const SizedBox(height: 6),
+              Text(
+                '输入该账户现在的真实余额，系统会自动调整期初余额以抵消历史流水差额，不会生成假账单。',
+                style: t.bodySm.copyWith(color: t.inkSoft),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('account_calibrate_actual_field'),
+                      controller: _ctrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText:
+                            '当前真实余额 (${currencySpecOf(widget.currency).code})',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    label: const Text('负(欠款)'),
+                    selected: _negative,
+                    onSelected: (v) => setState(() => _negative = v),
+                  ),
+                ],
+              ),
+              if (_err != null) ...[
+                const SizedBox(height: 6),
+                Text(_err!, style: t.bodySm.copyWith(color: t.coralInk)),
+              ],
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: TactileButton(
+                      label: '取消',
+                      variant: TactileButtonVariant.secondary,
+                      expanded: true,
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TactileButton(
+                      key: const Key('account_calibrate_apply_button'),
+                      label: '应用校准',
+                      expanded: true,
+                      onPressed: () {
+                        final parsed = parseMinorUnitsInput(
+                          _ctrl.text.trim().isEmpty ? '0' : _ctrl.text,
+                          currency: widget.currency,
+                        );
+                        if (parsed == null || parsed > kMaxAmount) {
+                          setState(() => _err = '金额格式不正确或超出上限');
+                          return;
+                        }
+                        final actual = _negative ? -parsed : parsed;
+                        final targetInitial = actual - widget.txDelta;
+                        if (targetInitial.abs() > kMaxAmount) {
+                          setState(() => _err = '反推后的期初余额超出上限');
+                          return;
+                        }
+                        Navigator.of(context).pop(targetInitial);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

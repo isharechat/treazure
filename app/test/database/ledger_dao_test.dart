@@ -614,4 +614,108 @@ void main() {
       throwsA(isA<LedgerValidationException>()),
     );
   });
+
+  group('信用卡额度与每月还款日（F09 / v4）', () {
+    test('createAccount 支持可选 repaymentDay 与 null，且拒绝非法值与非信用卡账户', () async {
+      final creditWithDay = await dao.createAccount(
+        name: '招行信用卡',
+        accountType: 'CREDIT',
+        creditLimit: 2000000,
+        repaymentDay: 5,
+      );
+      final row1 =
+          await (db.select(db.accounts)
+                ..where((t) => t.id.equals(creditWithDay)))
+              .getSingle();
+      expect(row1.creditLimit, 2000000);
+      expect(row1.repaymentDay, 5);
+
+      final creditNullDay = await dao.createAccount(
+        name: '工行信用卡',
+        accountType: 'CREDIT',
+        creditLimit: null,
+        repaymentDay: null,
+      );
+      final row2 =
+          await (db.select(db.accounts)
+                ..where((t) => t.id.equals(creditNullDay)))
+              .getSingle();
+      expect(row2.creditLimit, isNull);
+      expect(row2.repaymentDay, isNull);
+
+      for (final invalidDay in [0, -1, 32, 100]) {
+        await expectLater(
+          dao.createAccount(
+            name: '非法还款日',
+            accountType: 'CREDIT',
+            repaymentDay: invalidDay,
+          ),
+          throwsA(isA<LedgerValidationException>()),
+        );
+      }
+
+      await expectLater(
+        dao.createAccount(
+          name: '储蓄卡不可设还款日',
+          accountType: 'DEBIT',
+          repaymentDay: 10,
+        ),
+        throwsA(isA<LedgerValidationException>()),
+      );
+    });
+
+    test('updateAccount 支持更新/清空 repaymentDay 与 creditLimit，且转非信用卡自动清空', () async {
+      final id = await dao.createAccount(
+        name: '招行信用卡',
+        accountType: 'CREDIT',
+        creditLimit: 1000000,
+        repaymentDay: 5,
+      );
+
+      // 不传时保持原值（向后兼容）
+      await dao.updateAccount(id, name: '招行白金卡');
+      var row = await (db.select(db.accounts)..where((t) => t.id.equals(id)))
+          .getSingle();
+      expect(row.name, '招行白金卡');
+      expect(row.creditLimit, 1000000);
+      expect(row.repaymentDay, 5);
+
+      // 更新合法还款日与额度
+      await dao.updateAccount(id, creditLimit: 3000000, repaymentDay: 31);
+      row = await (db.select(db.accounts)..where((t) => t.id.equals(id)))
+          .getSingle();
+      expect(row.creditLimit, 3000000);
+      expect(row.repaymentDay, 31);
+
+      // 非法还款日被拒绝
+      await expectLater(
+        dao.updateAccount(id, repaymentDay: 0),
+        throwsA(isA<LedgerValidationException>()),
+      );
+      await expectLater(
+        dao.updateAccount(id, repaymentDay: 32),
+        throwsA(isA<LedgerValidationException>()),
+      );
+
+      // 显式清空
+      await dao.updateAccount(
+        id,
+        clearCreditLimit: true,
+        clearRepaymentDay: true,
+      );
+      row = await (db.select(db.accounts)..where((t) => t.id.equals(id)))
+          .getSingle();
+      expect(row.creditLimit, isNull);
+      expect(row.repaymentDay, isNull);
+
+      // 再次设置后切换为 DEBIT，自动清空 creditLimit 与 repaymentDay
+      await dao.updateAccount(id, creditLimit: 500000, repaymentDay: 15);
+      await dao.updateAccount(id, accountType: 'DEBIT');
+      row = await (db.select(db.accounts)..where((t) => t.id.equals(id)))
+          .getSingle();
+      expect(row.accountType, 'DEBIT');
+      expect(row.creditLimit, isNull);
+      expect(row.repaymentDay, isNull);
+    });
+  });
 }

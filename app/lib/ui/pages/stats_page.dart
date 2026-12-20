@@ -80,7 +80,7 @@ class _StatsComputedData {
     required this.expenseTotal,
     required this.incomeTotal,
     required this.balanceTotal,
-    required this.expenseRatioPercent,
+    required this.expenseRatioTenths,
     required this.breakdownType,
     required this.breakdownTotal,
     required this.buckets,
@@ -100,8 +100,9 @@ class _StatsComputedData {
   final int incomeTotal;
   final int balanceTotal;
 
-  /// 支出占收入整数百分比；无收入（`incomeTotal <= 0`）时为 `null`（防除零）。
-  final int? expenseRatioPercent;
+  /// 支出占收入十分位纯整数百分比（如 465 表示 46.5%，400 表示 40%）；
+  /// 无收入（`incomeTotal <= 0`）时为 `null`（防除零）。
+  final int? expenseRatioTenths;
   final int breakdownType;
   final int breakdownTotal;
   final List<_TrendBucket> buckets;
@@ -111,7 +112,7 @@ class _StatsComputedData {
 }
 
 class _StatsPageState extends State<StatsPage> {
-  static const double _kTopControlHeight = 40.0;
+  static const double _kTopControlHeight = 38.0;
   static const Set<int> _kDefaultTxTypes = <int>{TxType.expense, TxType.income};
 
   _StatsPeriod _period = _StatsPeriod.month;
@@ -342,224 +343,169 @@ class _StatsPageState extends State<StatsPage> {
           final t = TreazureTheme.of(ctx);
           final now = DateTime.now();
           final maxHeight = MediaQuery.sizeOf(ctx).height * 0.8;
-          return Align(
-            alignment: Alignment.bottomCenter,
-            heightFactor: 1.0,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxHeight),
-              child: Container(
-                key: const Key('stats_date_mode_sheet'),
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: t.surface,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(TreazureTheme.radiusXl),
+          return TreazureBottomSheetShell(
+            containerKey: const Key('stats_date_mode_sheet'),
+            maxHeight: maxHeight,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Text('选择统计时间', style: t.headlineSm),
+                      const Spacer(),
+                      TextButton(
+                        key: const Key('stats_date_back_this_month'),
+                        onPressed: () {
+                          _resetSelectionState();
+                          setState(() {
+                            _period = _StatsPeriod.month;
+                            _year = now.year;
+                            _month = now.month;
+                          });
+                          Navigator.of(ctx).pop(false);
+                        },
+                        child: const Text('回到本月'),
+                      ),
+                    ],
                   ),
-                  border: Border(
-                    top: BorderSide(
-                      color: t.ink,
-                      width: TreazureTheme.strokeRegular,
-                    ),
-                    left: BorderSide(
-                      color: t.ink,
-                      width: TreazureTheme.strokeRegular,
-                    ),
-                    right: BorderSide(
-                      color: t.ink,
-                      width: TreazureTheme.strokeRegular,
-                    ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _PeriodModeButton(
+                          key: const Key('stats_date_mode_month'),
+                          label: '按月',
+                          selected: sheetMode == _StatsPeriod.month,
+                          onTap: () => setSheetState(
+                            () => sheetMode = _StatsPeriod.month,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _PeriodModeButton(
+                          key: const Key('stats_date_mode_year'),
+                          label: '按年',
+                          selected: sheetMode == _StatsPeriod.year,
+                          onTap: () => setSheetState(
+                            () => sheetMode = _StatsPeriod.year,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _PeriodModeButton(
+                          key: const Key('stats_date_mode_custom'),
+                          label: '日期范围',
+                          selected: sheetMode == _StatsPeriod.custom,
+                          onTap: () => Navigator.of(ctx).pop(true),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                  const SizedBox(height: 12),
+                  if (sheetMode == _StatsPeriod.custom && _customRange != null)
+                    TactileButton(
+                      key: const Key('stats_date_current_range'),
+                      label: formatFullYearDateRange(
+                        _customRange!.start,
+                        _customRange!.end,
+                      ),
+                      variant: TactileButtonVariant.secondary,
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                    )
+                  else
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Center(
-                          child: Container(
-                            width: 36,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: t.divider,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
+                        IconButton(
+                          key: const Key('stats_date_prev_year'),
+                          onPressed: () => setSheetState(() => pickingYear--),
+                          icon: Icon(Icons.chevron_left_rounded, color: t.ink),
+                        ),
+                        Text(
+                          '$pickingYear 年',
+                          style: t.headlineSm.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Text('选择统计时间', style: t.headlineSm),
-                            const Spacer(),
-                            TextButton(
-                              key: const Key('stats_date_back_this_month'),
-                              onPressed: () {
-                                _resetSelectionState();
-                                setState(() {
-                                  _period = _StatsPeriod.month;
-                                  _year = now.year;
-                                  _month = now.month;
-                                });
-                                Navigator.of(ctx).pop(false);
-                              },
-                              child: const Text('回到本月'),
-                            ),
-                          ],
+                        IconButton(
+                          key: const Key('stats_date_next_year'),
+                          onPressed: () => setSheetState(() => pickingYear++),
+                          icon: Icon(Icons.chevron_right_rounded, color: t.ink),
                         ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _PeriodModeButton(
-                                key: const Key('stats_date_mode_month'),
-                                label: '按月',
-                                selected: sheetMode == _StatsPeriod.month,
-                                onTap: () => setSheetState(
-                                  () => sheetMode = _StatsPeriod.month,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _PeriodModeButton(
-                                key: const Key('stats_date_mode_year'),
-                                label: '按年',
-                                selected: sheetMode == _StatsPeriod.year,
-                                onTap: () => setSheetState(
-                                  () => sheetMode = _StatsPeriod.year,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _PeriodModeButton(
-                                key: const Key('stats_date_mode_custom'),
-                                label: '日期范围',
-                                selected: sheetMode == _StatsPeriod.custom,
-                                onTap: () => Navigator.of(ctx).pop(true),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        if (sheetMode == _StatsPeriod.custom &&
-                            _customRange != null)
-                          TactileButton(
-                            key: const Key('stats_date_current_range'),
-                            label: formatFullYearDateRange(
-                              _customRange!.start,
-                              _customRange!.end,
-                            ),
-                            variant: TactileButtonVariant.secondary,
-                            onPressed: () => Navigator.of(ctx).pop(true),
-                          )
-                        else
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              IconButton(
-                                key: const Key('stats_date_prev_year'),
-                                onPressed: () =>
-                                    setSheetState(() => pickingYear--),
-                                icon: Icon(
-                                  Icons.chevron_left_rounded,
-                                  color: t.ink,
-                                ),
-                              ),
-                              Text(
-                                '$pickingYear 年',
-                                style: t.headlineSm.copyWith(
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                key: const Key('stats_date_next_year'),
-                                onPressed: () =>
-                                    setSheetState(() => pickingYear++),
-                                icon: Icon(
-                                  Icons.chevron_right_rounded,
-                                  color: t.ink,
-                                ),
-                              ),
-                            ],
-                          ),
-                        if (sheetMode == _StatsPeriod.month) ...[
-                          const SizedBox(height: 6),
-                          GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: 12,
-                            gridDelegate:
-                                const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 4,
-                                  mainAxisSpacing: 8,
-                                  crossAxisSpacing: 8,
-                                  mainAxisExtent: 40,
-                                ),
-                            itemBuilder: (ctx, index) {
-                              final m = index + 1;
-                              final isSelected =
-                                  _period == _StatsPeriod.month &&
-                                  pickingYear == _year &&
-                                  m == _month;
-                              return GestureDetector(
-                                key: Key('stats_month_opt_$m'),
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  _resetSelectionState();
-                                  setState(() {
-                                    _period = _StatsPeriod.month;
-                                    _year = pickingYear;
-                                    _month = m;
-                                  });
-                                  Navigator.of(ctx).pop(false);
-                                },
-                                child: Container(
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: isSelected
-                                        ? t.mint
-                                        : t.surfaceSunken,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: t.ink,
-                                      width: TreazureTheme.strokeHairline,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    '$m月',
-                                    style: t.labelMd.copyWith(
-                                      color: isSelected ? t.onAccentInk : t.ink,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ] else if (sheetMode == _StatsPeriod.year) ...[
-                          const SizedBox(height: 10),
-                          TactileButton(
-                            key: const Key('stats_date_confirm_year'),
-                            label: '查看 $pickingYear 年统计',
-                            expanded: true,
-                            onPressed: () {
-                              _resetSelectionState();
-                              setState(() {
-                                _period = _StatsPeriod.year;
-                                _year = pickingYear;
-                              });
-                              Navigator.of(ctx).pop(false);
-                            },
-                          ),
-                        ],
                       ],
                     ),
-                  ),
-                ),
+                  if (sheetMode == _StatsPeriod.month) ...[
+                    const SizedBox(height: 6),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: 12,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 4,
+                            mainAxisSpacing: 8,
+                            crossAxisSpacing: 8,
+                            mainAxisExtent: 40,
+                          ),
+                      itemBuilder: (ctx, index) {
+                        final m = index + 1;
+                        final isSelected =
+                            _period == _StatsPeriod.month &&
+                            pickingYear == _year &&
+                            m == _month;
+                        return GestureDetector(
+                          key: Key('stats_month_opt_$m'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            _resetSelectionState();
+                            setState(() {
+                              _period = _StatsPeriod.month;
+                              _year = pickingYear;
+                              _month = m;
+                            });
+                            Navigator.of(ctx).pop(false);
+                          },
+                          child: Container(
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: isSelected ? t.mint : t.surfaceSunken,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: t.ink,
+                                width: TreazureTheme.strokeHairline,
+                              ),
+                            ),
+                            child: Text(
+                              '$m月',
+                              style: t.labelMd.copyWith(
+                                color: isSelected ? t.onAccentInk : t.ink,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ] else if (sheetMode == _StatsPeriod.year) ...[
+                    const SizedBox(height: 10),
+                    TactileButton(
+                      key: const Key('stats_date_confirm_year'),
+                      label: '查看 $pickingYear 年统计',
+                      expanded: true,
+                      onPressed: () {
+                        _resetSelectionState();
+                        setState(() {
+                          _period = _StatsPeriod.year;
+                          _year = pickingYear;
+                        });
+                        Navigator.of(ctx).pop(false);
+                      },
+                    ),
+                  ],
+                ],
               ),
             ),
           );
@@ -809,9 +755,11 @@ class _StatsPageState extends State<StatsPage> {
         .where((item) => item.accountCurrency == activeCurrency)
         .toList(growable: false);
     final balanceTotal = incomeTotal - expenseTotal;
-    final int? expenseRatioPercent = incomeTotal <= 0
+    final int? expenseRatioTenths = incomeTotal <= 0
         ? null
-        : ((expenseTotal * 100 + incomeTotal ~/ 2) ~/ incomeTotal);
+        : (expenseTotal <= 0
+              ? 0
+              : ((expenseTotal * 1000 + incomeTotal ~/ 2) ~/ incomeTotal));
 
     final breakdownItems = currencyItems
         .where((item) {
@@ -858,7 +806,7 @@ class _StatsPageState extends State<StatsPage> {
       expenseTotal: expenseTotal,
       incomeTotal: incomeTotal,
       balanceTotal: balanceTotal,
-      expenseRatioPercent: expenseRatioPercent,
+      expenseRatioTenths: expenseRatioTenths,
       breakdownType: effectiveBreakdownType,
       breakdownTotal: breakdownTotal,
       buckets: List<_TrendBucket>.unmodifiable(buckets),
@@ -885,6 +833,8 @@ class _StatsPageState extends State<StatsPage> {
         }
 
         final stats = _resolveStatsData(c);
+        final masked = c.privacyMasked;
+        final readOnly = c.isReadOnlyBook;
         final isBreakdownExpense = stats.breakdownType == TxType.expense;
 
         final periodSummaryText = switch (_period) {
@@ -1151,187 +1101,222 @@ class _StatsPageState extends State<StatsPage> {
                 ],
                 const SizedBox(height: 12),
 
-                // 2. 紧凑结余卡（账本摘要、当前期间结余、本期收入、净支出、支出占收入比例进度）
-                _CompactBalanceSummaryCard(
-                  key: const Key('stats_balance_card'),
-                  bookSummary: bookSummaryLabel,
-                  onSelectBooks: () => _openFilterDrawer(c),
-                  currency: stats.activeCurrency,
-                  balanceTotal: stats.balanceTotal,
-                  incomeTotal: stats.incomeTotal,
-                  expenseTotal: stats.expenseTotal,
-                  expenseRatioPercent: stats.expenseRatioPercent,
-                  direction: _periodDirection,
-                  switchKey: switchKey,
-                  balanceLabel: _period == _StatsPeriod.month
-                      ? '本月结余'
-                      : '本期结余',
-                ),
-                const SizedBox(height: 12),
+                if (c.activeBookId == null) ...[
+                  TactileCard(
+                    key: const Key('stats_empty_book_card'),
+                    padding: const EdgeInsets.all(TreazureTheme.spaceLg),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const LuoIllustration(
+                          asset: LuoAsset.luoXiaoheiSit,
+                          width: 72,
+                          height: 72,
+                        ),
+                        const SizedBox(height: 12),
+                        Text('还没有可用的记账本', style: t.headlineSm),
+                        const SizedBox(height: 6),
+                        Text(
+                          '创建或加入记账本并记录收支后，这里会自动展示结余、分类占比与趋势统计。',
+                          textAlign: TextAlign.center,
+                          style: t.bodySm.copyWith(color: t.inkSoft),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  // 2. 紧凑结余卡（账本摘要、当前期间结余、本期收入、净支出、支出占收入比例 6 态）
+                  _CompactBalanceSummaryCard(
+                    key: const Key('stats_balance_card'),
+                    bookSummary: bookSummaryLabel,
+                    onSelectBooks: () => _openFilterDrawer(c),
+                    currency: stats.activeCurrency,
+                    balanceTotal: stats.balanceTotal,
+                    incomeTotal: stats.incomeTotal,
+                    expenseTotal: stats.expenseTotal,
+                    expenseRatioTenths: stats.expenseRatioTenths,
+                    masked: masked,
+                    readOnly: readOnly,
+                    direction: _periodDirection,
+                    switchKey: switchKey,
+                    balanceLabel: _period == _StatsPeriod.month
+                        ? '本月结余'
+                        : '本期结余',
+                  ),
+                  const SizedBox(height: 12),
 
-                // 3. 分类构成卡（左环图 + 右明细，支出/收入切换位于卡内右上角）
-                _CategoryBreakdownCard(
-                  key: const Key('stats_category_breakdown_card'),
-                  breakdownType: stats.breakdownType,
-                  breakdownTotal: stats.breakdownTotal,
-                  currency: stats.activeCurrency,
-                  groups: stats.groups,
-                  isEmpty: stats.isBreakdownEmpty,
-                  onSelectGroup: (group) {
-                    _expandedGroupsNotifier.value = {
-                      ..._expandedGroupsNotifier.value,
-                      group.key,
-                    };
-                    final rankContext = _rankingAnchor.currentContext;
-                    if (rankContext != null) {
-                      Scrollable.ensureVisible(
-                        rankContext,
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 180),
-                      );
-                    }
-                  },
-                  onToggleType: (nextType) {
-                    if (stats.breakdownType == nextType) return;
-                    _resetSelectionState();
-                    setState(() {
-                      _periodDirection = nextType == TxType.income ? 1 : -1;
-                      _breakdownTxType = nextType;
-                      if (_selectedTxTypes.length == 1 &&
-                          !_selectedTxTypes.contains(nextType)) {
-                        _selectedTxTypes = <int>{nextType};
+                  // 3. 分类构成卡（左环图 + 右明细，支出/收入切换位于卡内右上角）
+                  _CategoryBreakdownCard(
+                    key: const Key('stats_category_breakdown_card'),
+                    breakdownType: stats.breakdownType,
+                    breakdownTotal: stats.breakdownTotal,
+                    currency: stats.activeCurrency,
+                    groups: stats.groups,
+                    isEmpty: stats.isBreakdownEmpty,
+                    masked: masked,
+                    onSelectGroup: (group) {
+                      _expandedGroupsNotifier.value = {
+                        ..._expandedGroupsNotifier.value,
+                        group.key,
+                      };
+                      final rankContext = _rankingAnchor.currentContext;
+                      if (rankContext != null) {
+                        Scrollable.ensureVisible(
+                          rankContext,
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 180),
+                        );
                       }
-                      _computedCache = null;
-                    });
-                  },
-                ),
-                const SizedBox(height: 12),
-
-                // 4. 每日/每月真实收支趋势卡
-                RepaintBoundary(
-                  child: ValueListenableBuilder<int?>(
-                    valueListenable: _selectedBucketNotifier,
-                    builder: (context, selectedBucketIndex, _) {
-                      var activeBucketIdx = selectedBucketIndex;
-                      if (activeBucketIdx == null ||
-                          activeBucketIdx >= stats.buckets.length) {
-                        activeBucketIdx = stats.defaultBucketIdx;
-                      }
-                      return _TrendChartCard(
-                        key: const Key('stats_trend_card'),
-                        title: _period == _StatsPeriod.year
-                            ? '每月收支趋势'
-                            : '每日收支趋势',
-                        currency: stats.activeCurrency,
-                        buckets: stats.buckets,
-                        selectedIndex: activeBucketIdx ?? 0,
-                        hasAnyActivity: hasAnyTrendActivity,
-                        onSelectBucket: (idx) =>
-                            _selectedBucketNotifier.value = idx,
-                      );
+                    },
+                    onToggleType: (nextType) {
+                      if (stats.breakdownType == nextType) return;
+                      _resetSelectionState();
+                      setState(() {
+                        _periodDirection = nextType == TxType.income ? 1 : -1;
+                        _breakdownTxType = nextType;
+                        if (_selectedTxTypes.length == 1 &&
+                            !_selectedTxTypes.contains(nextType)) {
+                          _selectedTxTypes = <int>{nextType};
+                        }
+                        _computedCache = null;
+                      });
                     },
                   ),
-                ),
-                const SizedBox(height: 12),
+                  const SizedBox(height: 12),
 
-                // 5. 分类排行卡（支持展开二级子类并点击下钻到明细筛选页）
-                TactileCard(
-                  key: const Key('stats_category_ranking_card'),
-                  padding: const EdgeInsets.all(TreazureTheme.spaceMd),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('分类排行', key: _rankingAnchor, style: t.headlineSm),
-                      const SizedBox(height: 12),
-                      if (stats.groups.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            '暂无${stats.activeCurrency} ${isBreakdownExpense ? '支出' : '收入'}分类排行',
-                            style: t.bodySm.copyWith(color: t.inkSoft),
-                          ),
-                        )
-                      else
-                        ValueListenableBuilder<Set<String>>(
-                          valueListenable: _expandedGroupsNotifier,
-                          builder: (context, expandedSet, _) {
-                            return Column(
-                              children: [
-                                for (
-                                  var i = 0;
-                                  i < stats.groups.length;
-                                  i++
-                                ) ...[
-                                  if (i > 0)
-                                    Divider(
-                                      height: 20,
-                                      thickness: 1,
-                                      color: t.divider,
-                                    ),
-                                  RepaintBoundary(
-                                    child: _CategoryRankRow(
-                                      key: Key(
-                                        'stats_rank_row_${stats.groups[i].key}',
-                                      ),
-                                      group: stats.groups[i],
-                                      totalAmount: stats.breakdownTotal,
-                                      currency: stats.activeCurrency,
-                                      expanded: expandedSet.contains(
-                                        stats.groups[i].key,
-                                      ),
-                                      onToggleExpand: () {
-                                        final next = Set<String>.from(
-                                          _expandedGroupsNotifier.value,
-                                        );
-                                        if (!next.remove(stats.groups[i].key)) {
-                                          next.add(stats.groups[i].key);
-                                        }
-                                        _expandedGroupsNotifier.value = next;
-                                      },
-                                      onTapCategory: (categoryId) {
-                                        Navigator.of(context).push(
-                                          MaterialPageRoute(
-                                            builder: (_) => SearchFilterPage(
-                                              controller: c,
-                                              initialCategoryId: categoryId,
-                                              initialCurrency:
-                                                  stats.activeCurrency,
-                                              initialSelection:
-                                                  TreazureFilterSelection(
-                                                    bookIds: Set.of(
-                                                      _selectedBookIds,
-                                                    ),
-                                                    txTypes: {
-                                                      stats.breakdownType,
-                                                    },
-                                                    accountIds: Set.of(
-                                                      _selectedAccountIds,
-                                                    ),
-                                                    actorNames: Set.of(
-                                                      _selectedActorNames,
-                                                    ),
-                                                    timePreset:
-                                                        FilterTimePreset.custom,
-                                                    customRange: DateTimeRange(
-                                                      start: stats.start,
-                                                      end: stats.endInclusive,
-                                                    ),
-                                                  ),
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            );
-                          },
-                        ),
-                    ],
+                  // 4. 每日/每月真实收支趋势卡
+                  RepaintBoundary(
+                    child: ValueListenableBuilder<int?>(
+                      valueListenable: _selectedBucketNotifier,
+                      builder: (context, selectedBucketIndex, _) {
+                        var activeBucketIdx = selectedBucketIndex;
+                        if (activeBucketIdx == null ||
+                            activeBucketIdx >= stats.buckets.length) {
+                          activeBucketIdx = stats.defaultBucketIdx;
+                        }
+                        return _TrendChartCard(
+                          key: const Key('stats_trend_card'),
+                          title: _period == _StatsPeriod.year
+                              ? '每月收支趋势'
+                              : '每日收支趋势',
+                          currency: stats.activeCurrency,
+                          buckets: stats.buckets,
+                          selectedIndex: activeBucketIdx ?? 0,
+                          hasAnyActivity: hasAnyTrendActivity,
+                          masked: masked,
+                          onSelectBucket: (idx) =>
+                              _selectedBucketNotifier.value = idx,
+                        );
+                      },
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 12),
+
+                  // 5. 分类排行卡（支持展开二级子类并点击下钻到明细筛选页）
+                  TactileCard(
+                    key: const Key('stats_category_ranking_card'),
+                    padding: const EdgeInsets.all(TreazureTheme.spaceMd),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('分类排行', key: _rankingAnchor, style: t.headlineSm),
+                        const SizedBox(height: 12),
+                        if (stats.groups.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              '暂无${stats.activeCurrency} ${isBreakdownExpense ? '支出' : '收入'}分类排行',
+                              style: t.bodySm.copyWith(color: t.inkSoft),
+                            ),
+                          )
+                        else
+                          ValueListenableBuilder<Set<String>>(
+                            valueListenable: _expandedGroupsNotifier,
+                            builder: (context, expandedSet, _) {
+                              return Column(
+                                children: [
+                                  for (
+                                    var i = 0;
+                                    i < stats.groups.length;
+                                    i++
+                                  ) ...[
+                                    if (i > 0)
+                                      Divider(
+                                        height: 20,
+                                        thickness: 1,
+                                        color: t.divider,
+                                      ),
+                                    RepaintBoundary(
+                                      child: _CategoryRankRow(
+                                        key: Key(
+                                          'stats_rank_row_${stats.groups[i].key}',
+                                        ),
+                                        group: stats.groups[i],
+                                        totalAmount: stats.breakdownTotal,
+                                        currency: stats.activeCurrency,
+                                        masked: masked,
+                                        expanded: expandedSet.contains(
+                                          stats.groups[i].key,
+                                        ),
+                                        onToggleExpand: () {
+                                          final next = Set<String>.from(
+                                            _expandedGroupsNotifier.value,
+                                          );
+                                          if (!next.remove(
+                                            stats.groups[i].key,
+                                          )) {
+                                            next.add(stats.groups[i].key);
+                                          }
+                                          _expandedGroupsNotifier.value = next;
+                                        },
+                                        onTapCategory: (categoryId) {
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute(
+                                              builder: (_) => SearchFilterPage(
+                                                controller: c,
+                                                initialCategoryId: categoryId,
+                                                initialCurrency:
+                                                    stats.activeCurrency,
+                                                initialSelection:
+                                                    TreazureFilterSelection(
+                                                      bookIds: Set.of(
+                                                        _selectedBookIds,
+                                                      ),
+                                                      txTypes: {
+                                                        stats.breakdownType,
+                                                      },
+                                                      accountIds: Set.of(
+                                                        _selectedAccountIds,
+                                                      ),
+                                                      actorNames: Set.of(
+                                                        _selectedActorNames,
+                                                      ),
+                                                      timePreset:
+                                                          FilterTimePreset
+                                                              .custom,
+                                                      customRange:
+                                                          DateTimeRange(
+                                                            start: stats.start,
+                                                            end: stats
+                                                                .endInclusive,
+                                                          ),
+                                                    ),
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1533,7 +1518,96 @@ class _StatsPageState extends State<StatsPage> {
   }
 }
 
-/// 紧凑结余卡：账本摘要、当前期间结余、本期收入、净支出与支出占收入比例进度（无收入防除零）。
+/// 统计页「已用本期收入」6 态计算结果（纯整数十分位百分比，无收入防除零）。
+@visibleForTesting
+class StatsExpenseRatioDisplay {
+  const StatsExpenseRatioDisplay({
+    required this.showBar,
+    required this.barFactor,
+    required this.isOverIncome,
+    required this.leadingText,
+    required this.labelText,
+  });
+
+  final bool showBar;
+  final double barFactor;
+  final bool isOverIncome;
+  final String? leadingText;
+  final String labelText;
+
+  static String formatTenthsPercent(int tenths) {
+    if (tenths % 10 == 0) {
+      return '${tenths ~/ 10}%';
+    }
+    return '${tenths ~/ 10}.${tenths % 10}%';
+  }
+
+  static StatsExpenseRatioDisplay compute({
+    required int incomeTotal,
+    required int expenseTotal,
+    required String currency,
+    required bool masked,
+    int? precomputedTenths,
+  }) {
+    if (incomeTotal <= 0) {
+      if (expenseTotal > 0) {
+        final amt = masked
+            ? '****'
+            : formatMoney(expenseTotal, currency: currency);
+        return StatsExpenseRatioDisplay(
+          showBar: false,
+          barFactor: 0.0,
+          isOverIncome: false,
+          leadingText: null,
+          labelText: '本期支出 $amt',
+        );
+      }
+      return const StatsExpenseRatioDisplay(
+        showBar: false,
+        barFactor: 0.0,
+        isOverIncome: false,
+        leadingText: null,
+        labelText: '本期暂无收支',
+      );
+    }
+
+    if (expenseTotal <= 0) {
+      return const StatsExpenseRatioDisplay(
+        showBar: true,
+        barFactor: 0.0,
+        isOverIncome: false,
+        leadingText: '已用本期收入',
+        labelText: '0%',
+      );
+    }
+
+    if (expenseTotal > incomeTotal) {
+      final overAmt = masked
+          ? '****'
+          : formatMoney(expenseTotal - incomeTotal, currency: currency);
+      return StatsExpenseRatioDisplay(
+        showBar: true,
+        barFactor: 1.0,
+        isOverIncome: true,
+        leadingText: null,
+        labelText: '支出超出收入 $overAmt',
+      );
+    }
+
+    final tenths =
+        precomputedTenths ??
+        ((expenseTotal * 1000 + incomeTotal ~/ 2) ~/ incomeTotal);
+    return StatsExpenseRatioDisplay(
+      showBar: true,
+      barFactor: (expenseTotal / incomeTotal).clamp(0.0, 1.0),
+      isOverIncome: false,
+      leadingText: '已用本期收入',
+      labelText: formatTenthsPercent(tenths),
+    );
+  }
+}
+
+/// 紧凑结余卡：账本摘要、当前期间结余、本期收入、净支出与「已用本期收入」6 态规范。
 class _CompactBalanceSummaryCard extends StatelessWidget {
   const _CompactBalanceSummaryCard({
     super.key,
@@ -1543,7 +1617,9 @@ class _CompactBalanceSummaryCard extends StatelessWidget {
     required this.balanceTotal,
     required this.incomeTotal,
     required this.expenseTotal,
-    required this.expenseRatioPercent,
+    required this.expenseRatioTenths,
+    required this.masked,
+    required this.readOnly,
     required this.direction,
     required this.switchKey,
     required this.balanceLabel,
@@ -1555,7 +1631,9 @@ class _CompactBalanceSummaryCard extends StatelessWidget {
   final int balanceTotal;
   final int incomeTotal;
   final int expenseTotal;
-  final int? expenseRatioPercent;
+  final int? expenseRatioTenths;
+  final bool masked;
+  final bool readOnly;
   final int direction;
   final String switchKey;
   final String balanceLabel;
@@ -1563,14 +1641,17 @@ class _CompactBalanceSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = TreazureTheme.of(context);
-    final ratioText = expenseRatioPercent == null
-        ? '暂无收入'
-        : '$expenseRatioPercent%';
-    final double barFactor = expenseRatioPercent == null
-        ? 0.0
-        : (expenseRatioPercent!.clamp(0, 100) / 100.0);
+    final heroInk = readOnly ? t.readOnlyInk : t.onAccentInk;
+    final ratio = StatsExpenseRatioDisplay.compute(
+      incomeTotal: incomeTotal,
+      expenseTotal: expenseTotal,
+      currency: currency,
+      masked: masked,
+      precomputedTenths: expenseRatioTenths,
+    );
     return NotchedMascotHeroCard(
       mascot: OfficialHeroMascot.stats,
+      readOnly: readOnly,
       backgroundColor: t.butter,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       child: Column(
@@ -1620,9 +1701,7 @@ class _CompactBalanceSummaryCard extends StatelessWidget {
           Text(
             balanceLabel,
             textAlign: TextAlign.center,
-            style: t.labelSm.copyWith(
-              color: t.onAccentInk.withValues(alpha: 0.72),
-            ),
+            style: t.labelSm.copyWith(color: heroInk.withValues(alpha: 0.72)),
           ),
           const SizedBox(height: 2),
           TreazureDirectionalSwitcher(
@@ -1630,17 +1709,23 @@ class _CompactBalanceSummaryCard extends StatelessWidget {
             alignment: Alignment.center,
             duration: const Duration(milliseconds: 170),
             child: FittedBox(
-              key: ValueKey('stats_balance_$switchKey'),
+              key: ValueKey('stats_balance_${switchKey}_$masked'),
               fit: BoxFit.scaleDown,
               alignment: Alignment.center,
-              child: MoneyText(
-                key: const Key('stats_balance_amount'),
-                minorUnits: balanceTotal,
-                currency: currency,
-                signed: false,
-                size: MoneySize.xl,
-                color: t.onAccentInk,
-              ),
+              child: masked
+                  ? Text(
+                      '****',
+                      key: const Key('stats_balance_amount'),
+                      style: t.amountXl.copyWith(color: heroInk),
+                    )
+                  : MoneyText(
+                      key: const Key('stats_balance_amount'),
+                      minorUnits: balanceTotal,
+                      currency: currency,
+                      signed: false,
+                      size: MoneySize.xl,
+                      color: heroInk,
+                    ),
             ),
           ),
           const SizedBox(height: 10),
@@ -1649,30 +1734,36 @@ class _CompactBalanceSummaryCard extends StatelessWidget {
               Expanded(
                 child: SummaryMoneyCell(
                   label: '收入',
-                  fill: Color.alphaBlend(
-                    t.mint.withValues(alpha: 0.32),
-                    t.butter,
-                  ),
+                  fill: readOnly
+                      ? t.surface
+                      : Color.alphaBlend(
+                          t.mint.withValues(alpha: 0.32),
+                          t.butter,
+                        ),
                   amountKey: const Key('stats_income_amount'),
+                  masked: masked,
                   minorUnits: incomeTotal,
                   currency: currency,
-                  labelColor: t.onAccentInk.withValues(alpha: 0.72),
-                  valueColor: t.onAccentInk,
+                  labelColor: heroInk.withValues(alpha: 0.72),
+                  valueColor: heroInk,
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: SummaryMoneyCell(
                   label: '支出',
-                  fill: Color.alphaBlend(
-                    t.coralSoft.withValues(alpha: 0.57),
-                    t.butter,
-                  ),
+                  fill: readOnly
+                      ? t.surface
+                      : Color.alphaBlend(
+                          t.coralSoft.withValues(alpha: 0.57),
+                          t.butter,
+                        ),
                   amountKey: const Key('stats_expense_amount'),
+                  masked: masked,
                   minorUnits: expenseTotal,
                   currency: currency,
-                  labelColor: t.onAccentInk.withValues(alpha: 0.72),
-                  valueColor: t.onAccentInk,
+                  labelColor: heroInk.withValues(alpha: 0.72),
+                  valueColor: heroInk,
                 ),
               ),
             ],
@@ -1682,56 +1773,78 @@ class _CompactBalanceSummaryCard extends StatelessWidget {
             key: const Key('stats_expense_ratio_row'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '已用本期收入',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.labelSm.copyWith(
-                        color: t.onAccentInk.withValues(alpha: 0.78),
+              if (ratio.leadingText != null)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        ratio.leadingText!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.labelMd.copyWith(
+                          color: heroInk.withValues(alpha: 0.78),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      ratio.labelText,
+                      key: const Key('stats_expense_ratio_label'),
+                      style: t.labelMd.copyWith(
+                        color: heroInk,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                )
+              else
+                Text(
+                  ratio.labelText,
+                  key: const Key('stats_expense_ratio_label'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.labelMd.copyWith(
+                    color: ratio.isOverIncome && !readOnly
+                        ? t.coralInk
+                        : heroInk,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              if (ratio.showBar) ...[
+                const SizedBox(height: 5),
+                Container(
+                  key: const Key('stats_expense_ratio_bar'),
+                  height: 8,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: readOnly ? t.surface : t.progressTrack,
+                    borderRadius: BorderRadius.circular(
+                      TreazureTheme.radiusPill,
+                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(
+                      TreazureTheme.radiusPill,
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: AnimatedFractionallySizedBox(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        widthFactor: ratio.barFactor,
+                        child: Container(
+                          color: readOnly
+                              ? t.readOnlyInk
+                              : (ratio.isOverIncome ? t.progressOver : t.coral),
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    ratioText,
-                    key: const Key('stats_expense_ratio_label'),
-                    style: t.labelSm.copyWith(
-                      color: t.onAccentInk,
-                      fontWeight: FontWeight.w800,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 5),
-              Container(
-                key: const Key('stats_expense_ratio_bar'),
-                height: 8,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: t.surface.withValues(alpha: 0.75),
-                  borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-                  border: Border.all(
-                    color: t.ink,
-                    width: TreazureTheme.strokeHairline,
-                  ),
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(TreazureTheme.radiusPill),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: AnimatedFractionallySizedBox(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      widthFactor: barFactor,
-                      child: Container(color: t.coral),
-                    ),
-                  ),
-                ),
-              ),
+              ],
             ],
           ),
         ],
@@ -1749,6 +1862,7 @@ class _CategoryBreakdownCard extends StatelessWidget {
     required this.currency,
     required this.groups,
     required this.isEmpty,
+    required this.masked,
     required this.onToggleType,
     required this.onSelectGroup,
   });
@@ -1758,6 +1872,7 @@ class _CategoryBreakdownCard extends StatelessWidget {
   final String currency;
   final List<_CategoryGroupStat> groups;
   final bool isEmpty;
+  final bool masked;
   final ValueChanged<int> onToggleType;
   final ValueChanged<_CategoryGroupStat> onSelectGroup;
 
@@ -1861,12 +1976,18 @@ class _CategoryBreakdownCard extends StatelessWidget {
                                   const SizedBox(height: 1),
                                   FittedBox(
                                     fit: BoxFit.scaleDown,
-                                    child: MoneyText(
-                                      minorUnits: breakdownTotal,
-                                      currency: currency,
-                                      size: MoneySize.sm,
-                                      textAlign: TextAlign.center,
-                                    ),
+                                    child: masked
+                                        ? Text(
+                                            '****',
+                                            style: t.amountList,
+                                            textAlign: TextAlign.center,
+                                          )
+                                        : MoneyText(
+                                            minorUnits: breakdownTotal,
+                                            currency: currency,
+                                            size: MoneySize.sm,
+                                            textAlign: TextAlign.center,
+                                          ),
                                   ),
                                 ],
                               ),
@@ -2186,6 +2307,7 @@ class _TrendChartCard extends StatelessWidget {
     required this.buckets,
     required this.selectedIndex,
     required this.hasAnyActivity,
+    required this.masked,
     required this.onSelectBucket,
   });
 
@@ -2194,6 +2316,7 @@ class _TrendChartCard extends StatelessWidget {
   final List<_TrendBucket> buckets;
   final int selectedIndex;
   final bool hasAnyActivity;
+  final bool masked;
   final ValueChanged<int> onSelectBucket;
 
   @override
@@ -2211,8 +2334,10 @@ class _TrendChartCard extends StatelessWidget {
         ? null
         : buckets[selectedIndex.clamp(0, buckets.length - 1)];
 
-    return TactileCard(
-      padding: const EdgeInsets.all(TreazureTheme.spaceMd),
+    return Semantics(
+      label: masked ? '$title（金额已隐藏）' : title,
+      child: TactileCard(
+        padding: const EdgeInsets.all(TreazureTheme.spaceMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2304,6 +2429,7 @@ class _TrendChartCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
       ),
     );
   }
@@ -2400,6 +2526,7 @@ class _CategoryRankRow extends StatelessWidget {
     required this.group,
     required this.totalAmount,
     required this.currency,
+    required this.masked,
     required this.expanded,
     required this.onToggleExpand,
     required this.onTapCategory,
@@ -2408,6 +2535,7 @@ class _CategoryRankRow extends StatelessWidget {
   final _CategoryGroupStat group;
   final int totalAmount;
   final String currency;
+  final bool masked;
   final bool expanded;
   final VoidCallback onToggleExpand;
   final ValueChanged<String?> onTapCategory;
@@ -2462,11 +2590,13 @@ class _CategoryRankRow extends StatelessWidget {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerRight,
-                    child: MoneyText(
-                      minorUnits: group.amount,
-                      currency: currency,
-                      size: MoneySize.sm,
-                    ),
+                    child: masked
+                        ? Text('****', style: t.amountList)
+                        : MoneyText(
+                            minorUnits: group.amount,
+                            currency: currency,
+                            size: MoneySize.sm,
+                          ),
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -2508,9 +2638,11 @@ class _CategoryRankRow extends StatelessWidget {
                         border: Border.all(color: t.ink, width: 1.5),
                       ),
                       child: Text(
-                        '${leaf.name} ${formatMoney(leaf.amount, currency: currency)}',
+                        masked
+                            ? '${leaf.name} ****'
+                            : '${leaf.name} ${formatMoney(leaf.amount, currency: currency)}',
                         style: t.labelSm.copyWith(
-                          color: const Color(0xFF3A2416),
+                          color: t.onAccentInk,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
